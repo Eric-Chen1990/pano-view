@@ -243,54 +243,58 @@ ${sourceProps}
           </div>
         </div>
       </div>
-      <fieldset className={cn(pageControlsClassName, "min-w-0")}>
-        <legend className="px-6 text-sm">{t("Little Planet Intro")}</legend>
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={introEnabled}
-            className="size-4 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2"
-            onChange={(event) => {
-              if (event.currentTarget.checked) replayIntro();
-              else setPlayback((current) => ({ ...current, options: false }));
-            }}
-          />{t("Enable intro")}</label>
-        {introEnabled && (
-          <div className="flex w-full flex-wrap items-end gap-4">
-            {introFields.map(({ key, label, unit, min, max, step }) => (
-              <label className={cn(controlLabelClassName, "w-32 max-w-full")} key={key}>
-                <span>{t(label)} <span className="font-mono normal-case">{intro[key]}{unit}</span></span>
-                <input
-                  type="range"
-                  aria-label={t(label)}
-                  min={min}
-                  max={max}
-                  step={step}
-                  value={intro[key]}
-                  className="h-7 w-full accent-brand focus-visible:outline-2 focus-visible:outline-offset-2"
-                  onChange={(event) => {
-                    const value = event.currentTarget.valueAsNumber;
-                    setIntro((current) => ({ ...current, [key]: value }));
-                  }}
-                />
-              </label>
-            ))}
-            <label className={controlLabelClassName}>{t("Easing")}<select
-                aria-label={t("Easing")}
-                value={intro.easing}
-                className={cn(controlInputClassName, "focus-visible:outline-2 focus-visible:outline-offset-2")}
+      <div className={cn(pageControlsClassName, "min-w-0")} role="group" aria-label={t("Little Planet Intro")}>
+        <div className={cn(controlLabelClassName, "w-full")}>{t("Little Planet Intro")}<div
+            className="flex flex-wrap items-end gap-4 normal-case tracking-normal text-[#e7f2f5]"
+          >
+            <label className="inline-flex min-h-9 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={introEnabled}
+                className="size-4 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2"
                 onChange={(event) => {
-                  const easing = event.currentTarget.value as keyof typeof introEasings;
-                  setIntro((current) => ({ ...current, easing }));
+                  if (event.currentTarget.checked) replayIntro();
+                  else setPlayback((current) => ({ ...current, options: false }));
                 }}
-              >
-                {Object.entries(introEasings).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
-              </select>
-            </label>
-            <button type="button" className={segmentedButtonClassName} onClick={replayIntro}>{t("Replay intro")}</button>
+              />{t("Enable intro")}</label>
+            {introEnabled && (
+              <div className="flex w-full flex-wrap items-end gap-4">
+                {introFields.map(({ key, label, unit, min, max, step }) => (
+                  <label className={cn(controlLabelClassName, "w-32 max-w-full")} key={key}>
+                    <span>{t(label)} <span className="font-mono normal-case">{intro[key]}{unit}</span></span>
+                    <input
+                      type="range"
+                      aria-label={t(label)}
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={intro[key]}
+                      className="h-7 w-full accent-brand focus-visible:outline-2 focus-visible:outline-offset-2"
+                      onChange={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        setIntro((current) => ({ ...current, [key]: value }));
+                      }}
+                    />
+                  </label>
+                ))}
+                <label className={controlLabelClassName}>{t("Easing")}<select
+                    aria-label={t("Easing")}
+                    value={intro.easing}
+                    className={cn(controlInputClassName, "focus-visible:outline-2 focus-visible:outline-offset-2")}
+                    onChange={(event) => {
+                      const easing = event.currentTarget.value as keyof typeof introEasings;
+                      setIntro((current) => ({ ...current, easing }));
+                    }}
+                  >
+                    {Object.entries(introEasings).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
+                  </select>
+                </label>
+                <button type="button" className={segmentedButtonClassName} onClick={replayIntro}>{t("Replay intro")}</button>
+              </div>
+            )}
           </div>
-        )}
-      </fieldset>
+        </div>
+      </div>
       <SourceExample key={`${renderer}:${frameloop}:${playback.key}`} source={source} renderer={renderer} frameloop={frameloop} intro={playback.options} />
       <p className="px-6 text-sm text-muted-2">{t("Single-image previews resolve beside the image. Cube and spherical tile previews and templates resolve below baseUrl. Use the template and multires values from your converted files.")}</p>
       <ExampleCode
