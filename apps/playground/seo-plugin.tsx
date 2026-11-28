@@ -70,6 +70,9 @@ function renderSeo(path: string): string {
     `<meta name="twitter:image" content="${image}" />`,
     `<meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}" />`,
   ];
+  if (path === "/") {
+    tags.push('<meta name="google-site-verification" content="GxO0rFrkf-6CjvMLC_Tf8seIluKG4tmm83X-ANWSUCg" />');
+  }
   if (alternate) {
     const alternateUrl = new URL(alternate, SITE_URL).href;
     tags.push(
