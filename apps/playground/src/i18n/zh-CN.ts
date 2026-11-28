@@ -1,5 +1,13 @@
 // English UI messages are used as translation keys.
 export const zhCN: Readonly<Record<string, string>> = {
+  "Open-source React 360° panorama viewer": "开源 React 360° 全景查看器",
+  "Build 360° image, video, and virtual tour experiences with a React viewer, an embeddable tour editor, and a Node.js tile converter.": "使用 React 查看器、可嵌入的导览编辑器和 Node.js 瓦片转换工具，构建 360° 全景图、视频和互动导览。",
+  "Integration guides": "接入指南",
+  "Browse all examples →": "浏览全部示例 →",
+  "Connect two panorama scenes with project.json, viewer.json, and clickable hotspots. Load the project in React and host it on a static server or CDN.": "使用 project.json、viewer.json 和可点击热点连接两个全景场景。在 React 中加载项目，并部署到静态服务器或 CDN。",
+  "Play 2:1 equirectangular video in React. Try captions, quality selection, and inline playback with MP4, WebM, or HLS sources.": "在 React 中播放 2:1 等距柱状全景视频，体验 MP4、WebM 或 HLS 的字幕、画质切换和内联播放。",
+  "Use the embeddable React editor to create 360° scenes, place hotspots, edit floor plans, and export projects. Connect persistent saving through host callbacks.": "用可嵌入的 React 编辑器创建 360° 场景、布置热点、编辑平面图并导出项目。通过宿主回调接入持久化保存。",
+
   "Language": "语言",
   "AI documentation": "AI 文档",
   "Loading…": "加载中…",

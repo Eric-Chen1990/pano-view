@@ -1,3 +1,5 @@
+import { demoContent } from "../public-content";
+import { GuideLinks } from "./GuideLinks";
 import { usePlaygroundLanguage } from "../i18n/language";
 import { RelatedExamples } from "./RelatedExamples";
 import { trackCta } from "../analytics";
@@ -10,9 +12,11 @@ type SiteFooterProps = {
 
 export function SiteFooter({ label }: SiteFooterProps) {
   const { locale, t } = usePlaygroundLanguage();
+  const demo = demoContent[window.location.pathname as keyof typeof demoContent];
   const linkClassName = "text-[#75cbd3] no-underline transition hover:text-[#dcecef]";
   return (
     <>
+      {demo && <GuideLinks locale={locale} paths={demo.guides} onOpen={(path) => trackCta("open_integration_guide", path)} />}
       <RelatedExamples />
       <footer className={footerClassName}>
         <span>{t(label)}</span>

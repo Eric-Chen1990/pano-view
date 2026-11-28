@@ -1,3 +1,4 @@
+import { demoContent } from "../../public-content";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import fullSource from "./BasicsPage.tsx?raw";
 import { useEffect, useState } from "react";
@@ -176,8 +177,8 @@ ${sourceProps}
   return (
     <ExamplePage
       eyebrow={t("Start")}
-      title={t("Panorama basics")}
-      description={t("Start with one panorama source. Try multiresolution cube tiles, a single 2:1 image, and multiresolution spherical tiles. Inspect the resource paths and loading state for each source.")}
+      title={t(demoContent["/basics"].title)}
+      description={t(demoContent["/basics"].description)}
     >
       <div className={pageControlsClassName}>
         <div className={controlLabelClassName}>{t("Panorama source")}<div

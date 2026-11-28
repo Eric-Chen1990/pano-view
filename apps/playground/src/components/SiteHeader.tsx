@@ -1,4 +1,6 @@
+import { chineseHome } from "../public-content";
 import { usePlaygroundLanguage } from "../i18n/language";
+import { rememberPlaygroundLocale } from "../i18n/locale-preference";
 import { playgroundLocales, type PlaygroundLocale } from "../i18n/locale";
 import { useEffect, useId, useRef, useState } from "react";
 import { trackCta } from "../analytics";
@@ -142,7 +144,7 @@ function ProjectLinks({ className }: { className?: string }) {
   );
 }
 
-function LanguageMenu() {
+function DemoLanguageMenu() {
   const { locale, setLocale, t } = usePlaygroundLanguage();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -288,8 +290,26 @@ function LanguageMenu() {
   );
 }
 
+function LanguageMenu() {
+  const { locale } = usePlaygroundLanguage();
+  const path = window.location.pathname;
+  if (path !== "/" && path !== chineseHome) return <DemoLanguageMenu />;
+  const alternate = locale === "en" ? "zh-CN" : "en";
+  return (
+    <a
+      className="inline-flex min-h-9 items-center border border-line-3 px-2 text-xs text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+      href={alternate === "en" ? "/" : chineseHome}
+      hrefLang={alternate}
+      lang={alternate}
+      onClick={() => rememberPlaygroundLocale(alternate)}
+    >
+      {alternate === "en" ? "English" : "简体中文"}
+    </a>
+  );
+}
+
 export function SiteHeader() {
-  const { t } = usePlaygroundLanguage();
+  const { locale, t } = usePlaygroundLanguage();
   const activeRoute = matchPlaygroundRoute(window.location.pathname);
   const sections = playgroundNavSections();
   const navId = useId();
@@ -376,7 +396,7 @@ export function SiteHeader() {
       <a
         aria-label={t("Pano View home")}
         className="inline-flex min-h-11 shrink-0 items-center gap-2 text-base font-extrabold tracking-[-0.06em] text-[#f5fbfc] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        href={HOME_ROUTE.path}
+        href={locale === "zh-CN" ? chineseHome : HOME_ROUTE.path}
       >
         <img
           alt=""

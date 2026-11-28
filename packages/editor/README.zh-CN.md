@@ -1,5 +1,7 @@
 # @ericchen1990/pano-editor
 
+[搭建和编辑双场景全景导览](https://pano-view-playground.vercel.app/zh-cn/guides/react-360-virtual-tour) · [AI 快速入门（英文）](https://pano-view-playground.vercel.app/ai-docs/editor.md)
+
 可嵌入的 React 漫游编辑器，支持场景、初始视角、九种热点、场景跳转，以及可选的平面图。输出沿用 `schemaVersion: 1` 的 `project.json`，可交给现有 `loadPanoProject` 与 `ProjectScenes` 播放。
 
 [English](./README.md)

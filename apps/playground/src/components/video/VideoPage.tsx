@@ -1,3 +1,4 @@
+import { demoContent } from "../../public-content";
 import { message, type LocalizedMessage } from "../../i18n/locale";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import fullSource from "./VideoPage.tsx?raw";
@@ -208,7 +209,8 @@ export function VideoPage() {
         <PageHeading
           id="video-bench-title"
           eyebrow={t("Media")}
-          title={t("Play a 360 video")}
+          title={t(demoContent["/video"].title)}
+          description={t(demoContent["/video"].description)}
         />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-6 py-4">
           <label className={controlLabelClassName}>{t("Video source")}<select

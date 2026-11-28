@@ -1,10 +1,13 @@
+import { rememberPlaygroundLocale } from "./i18n/locale-preference";
+import { captureEntrySource } from "./analytics";
+import { chineseHome } from "./public-content";
 import { usePlaygroundLanguage } from "./i18n/language";
 import { PAGE_META } from "./page-meta";
 import { SiteHeader } from "./components/SiteHeader";
 import { shellClassName } from "./ui";
 import { Suspense, useEffect } from "react";
 import { Analytics } from "@vercel/analytics/react";
-import { isKnownPlaygroundRoute, matchPlaygroundRoute } from "./routes";
+import { matchPlaygroundRoute } from "./routes";
 
 export function App() {
   const pathname = window.location.pathname;
@@ -13,21 +16,15 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = locale;
+    if (pathname === "/" || pathname === chineseHome) return;
     document.title = t(PAGE_META[path].title);
     document.querySelector('meta[name="description"]')?.setAttribute("content", t(PAGE_META[path].description));
-  }, [locale, path, t]);
+  }, [locale, path, pathname, t]);
 
   useEffect(() => {
-    if (isKnownPlaygroundRoute(pathname)) {
-      return;
-    }
-
-    window.history.replaceState(
-      null,
-      "",
-      "/" + window.location.search + window.location.hash,
-    );
-  }, [pathname]);
+    captureEntrySource();
+    if (pathname === "/" || pathname === chineseHome) rememberPlaygroundLocale(locale);
+  }, [locale, pathname]);
 
   return (
     <>

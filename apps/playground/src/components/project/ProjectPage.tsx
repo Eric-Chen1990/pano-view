@@ -1,3 +1,4 @@
+import { demoContent } from "../../public-content";
 import { message, type LocalizedMessage } from "../../i18n/locale";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import { ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
@@ -128,8 +129,8 @@ export function ProjectPage() {
         <PageHeading
           id="project-title"
           eyebrow={t("Projects & tools")}
-          title={t("Static JSON tour")}
-          description={t("One project.json connects two viewer.json files, scene links, labels spatial audio, view actions and shared popup content. No database. This integration demonstrates data-driven navigation and popup requests; use the related examples below to learn individual components.")}
+          title={t(demoContent["/project"].title)}
+          description={t(demoContent["/project"].description)}
         />
         <p
           role={error ? "alert" : "status"}
