@@ -1,3 +1,4 @@
+import { demoContent } from "../../public-content";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import { GEO_MAP_SOURCES, OPEN_STREET_MAP } from "../geo-map/geo-map-example";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
@@ -102,15 +103,16 @@ export function EditorPage() {
         <PageHeading
           id="editor-title"
           eyebrow={t("Projects & tools")}
-          title={t("Tour editor")}
-          description={
-            locale === "en"
-              ? "Select the image or video hotspot in Entrance to drag its corners or rotate it. Click the video in Preview to play it."
-              : "在入口场景选中图片或视频热点，即可拖动四角或旋转。在预览中点击视频即可播放。"
-          }
+          title={t(demoContent["/editor"].title)}
+          description={t(demoContent["/editor"].description)}
         />
       </section>
       <div className="mt-4">
+        <p className="mb-4 text-sm text-muted-2">
+          {locale === "en"
+            ? "Select the image or video hotspot in Entrance to drag its corners or rotate it. Click the video in Preview to play it."
+            : "在入口场景选中图片或视频热点，即可拖动四角或旋转。在预览中点击视频即可播放。"}
+        </p>
         {error ? (
           <p role="alert" className="m-0 text-sm text-muted-2">
             {t("Could not load the sample project.")} {t(error)}

@@ -2,10 +2,12 @@ import { usePlaygroundLanguage } from "../../i18n/language";
 import { playgroundNavSections } from "../../routes";
 import { PAGE_META } from "../../page-meta";
 import { trackCta, trackDemoOpened, trackInstallCopied } from "../../analytics";
+import { installViewer, installViewerPeers } from "../../guides/examples";
+import { GuideLinks } from "../GuideLinks";
+import { LandingIntro } from "../LandingIntro";
 import { LANDING_LINKS } from "../../links";
 import {
   cardClassName,
-  landingHeroTitleClassName,
   monoLabelClassName,
   sectionHeadingTitleClassName,
   shellClassName,
@@ -13,10 +15,6 @@ import {
 import { CodeSnippet } from "../CodeSnippet";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
-
-const installCommand = "pnpm add @ericchen1990/pano-view";
-const peerDependencies =
-  "pnpm add three @react-three/fiber @react-three/drei @react-three/xr";
 
 const featuredDemos = [
   {
@@ -45,45 +43,16 @@ const featuredDemos = [
   },
 ] as const;
 
-const primaryLinkClassName =
-  "inline-flex min-h-11 items-center justify-center border border-[#df6b42] bg-[#df6b42] px-4 text-sm font-semibold text-white no-underline transition hover:border-[#ef855e] hover:bg-[#ef855e]";
-const secondaryLinkClassName =
-  "inline-flex min-h-11 items-center justify-center border border-[#3e6c73] px-4 text-sm font-semibold text-[#f5fbfc] no-underline transition hover:border-[#75cbd3] hover:bg-[#102b31]";
-
 export function LandingPage() {
-  const { t } = usePlaygroundLanguage();
+  const { locale, t } = usePlaygroundLanguage();
   return (
     <main className={shellClassName}>
       <SiteHeader />
 
-      <section className="grid items-center gap-10 py-[clamp(3.5rem,9vw,8rem)] lg:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
-        <div>
-          <p className={monoLabelClassName}>{t("React panorama viewer")}</p>
-          <h1 className={landingHeroTitleClassName}>{t("Build the view beyond the viewport.")}</h1>
-          <p className="mt-7 max-w-[41rem] text-[1.05rem] leading-8 text-[#9ab1b7]">{t("Composable React components for equirectangular images, 360 video, and krpano-style multiresolution cube tiles—without giving your interface to a viewer runtime.")}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a
-              className={primaryLinkClassName}
-              href="/basics"
-              onClick={() => trackCta("explore_interactive_demos", "/basics")}
-            >{t("Start with panorama basics")}</a>
-            <a
-              className={secondaryLinkClassName}
-              href="#install"
-              onClick={() => trackCta("install_package", "#install")}
-            >{t("Install package")}</a>
-          </div>
-        </div>
-
-        <figure className={cardClassName + " relative m-0 overflow-hidden p-3"}>
-          <img
-            alt={t("Panorama preview from the Pano View playground")}
-            className="aspect-[1.45/1] w-full object-cover opacity-90"
-            src="/fixtures/panorama/panos/1/preview.webp"
-          />
-          <figcaption className="absolute right-7 bottom-7 max-w-[16rem] border border-[#3e6c73] bg-[#071316]/90 px-4 py-3 font-mono text-[0.68rem] leading-5 tracking-[0.06em] text-[#dcecef] uppercase">{t("One React-owned scene. Your controls, your UI, your data.")}</figcaption>
-        </figure>
-      </section>
+      <LandingIntro t={t} onAction={trackCta} />
+      <div id="guides">
+        <GuideLinks locale={locale} onOpen={(path) => trackCta("open_integration_guide", path)} />
+      </div>
 
       <section
         aria-labelledby="featured-demos"
@@ -101,7 +70,7 @@ export function LandingPage() {
             className="font-mono text-xs tracking-[0.08em] text-[#75cbd3] uppercase"
             href="#example-catalog"
             onClick={() => trackCta("browse_examples", "#example-catalog")}
-          >{t("Browse all 17 examples →")}</a>
+          >{t("Browse all examples →")}</a>
         </div>
         <div className="mt-7 grid gap-4 lg:grid-cols-3">
           {featuredDemos.map((demo) => (
@@ -180,9 +149,9 @@ export function LandingPage() {
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-3 text-sm">
             <a
               className="text-[#75cbd3]"
-              href={LANDING_LINKS.krpanoGuide}
+              href="/guides/krpano-tiles-in-react"
               onClick={() =>
-                trackCta("read_krpano_guide", LANDING_LINKS.krpanoGuide)
+                trackCta("open_integration_guide", "/guides/krpano-tiles-in-react")
               }
             >{t("Read the English migration guide →")}</a>
             <a
@@ -211,14 +180,14 @@ export function LandingPage() {
           <div className="grid gap-4">
             <CodeSnippet
               blurb={t("Add the package to an existing React application.")}
-              code={installCommand}
+              code={installViewer}
               label={t("Install Pano View")}
               language="bash"
               onCopy={() => trackInstallCopied("pnpm")}
             />
             <CodeSnippet
               blurb={t("Install these only when your app does not already provide the required peer dependencies.")}
-              code={peerDependencies}
+              code={installViewerPeers}
               label={t("Peer dependencies")}
               language="bash"
               onCopy={() => trackInstallCopied("pnpm-peer-dependencies")}
@@ -246,9 +215,9 @@ export function LandingPage() {
             onClick={() => trackCta("open_npm", LANDING_LINKS.npm)}
           >{t("npm package →")}</a>
           <a
-            href={LANDING_LINKS.videoGuide}
+            href="/guides/react-360-video-player"
             onClick={() =>
-              trackCta("read_video_guide", LANDING_LINKS.videoGuide)
+              trackCta("open_integration_guide", "/guides/react-360-video-player")
             }
           >{t("English 360 video guide →")}</a>
           <a

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Connect, Plugin } from "vite";
+import { guidesForLocale } from "./src/guides/content";
 import type { PlaygroundLocale } from "./src/i18n/locale";
 import { AI_DOC_PATHS } from "./src/links";
 import { SITE_URL, type PlaygroundPath } from "./src/page-meta";
@@ -67,6 +68,7 @@ const indexCopy = {
   en: {
     summary: "Pano View is an open-source React viewer for panoramas, 360° video, and tiled flat images, with an embeddable tour editor and a Node.js image converter.",
     version: "Check the installed version of @ericchen1990/pano-view, @ericchen1990/pano-editor, or @ericchen1990/pano-converter and use its public types and matching release documentation. The linked references track the main branch.",
+    guides: "Integration Guides",
     quickstarts: "Quickstarts",
     reference: "API Reference",
     examples: "Playground Examples",
@@ -76,6 +78,7 @@ const indexCopy = {
   "zh-CN": {
     summary: "Pano View 是面向全景图、360° 视频和平面瓦片图的开源 React 查看器，配套可嵌入的漫游编辑器与 Node.js 图像转换器。",
     version: "先确认已安装的 @ericchen1990/pano-view、@ericchen1990/pano-editor 或 @ericchen1990/pano-converter 版本，再核对该版本的公共类型和发行文档。下方参考文档随 main 分支更新。",
+    guides: "接入指南",
     quickstarts: "快速入门",
     reference: "API 参考",
     examples: "Playground 示例",
@@ -105,6 +108,10 @@ function renderIndex(locale: PlaygroundLocale): string {
     `> ${copy.summary}`,
     "",
     copy.version,
+    "",
+    `## ${copy.guides}`,
+    "",
+    ...guidesForLocale(locale).map(([path, guide]) => siteLink(guide.title, path, guide.description)),
     "",
     `## ${copy.quickstarts}`,
     "",

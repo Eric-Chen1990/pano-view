@@ -4,6 +4,8 @@ An embeddable React tour editor for scenes, all nine pano-view hotspot types, in
 
 [简体中文](./README.zh-CN.md)
 
+[Build and edit a two-scene virtual tour](https://pano-view-playground.vercel.app/guides/react-360-virtual-tour) · [AI quickstart](https://pano-view-playground.vercel.app/ai-docs/editor.md)
+
 ## Local browser editor
 
 Run the workspace with `pnpm dev` and open `/editor` to edit a ready-made two-scene tour. In Entrance, select the image or video hotspot to adjust its corners or rotate it. Download and unzip the prepared sample ZIP to try opening or dropping a directory without running the converter first.

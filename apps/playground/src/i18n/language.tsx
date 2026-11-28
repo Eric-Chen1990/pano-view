@@ -1,8 +1,8 @@
+import { localeStorageKey, rememberPlaygroundLocale } from "./locale-preference";
+import { chineseHome } from "../public-content";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { PanoUiTranslationProvider } from "@ericchen1990/pano-view";
 import { isPlaygroundLocale, translateMessage, type PlaygroundLocale, type Translate } from "./locale";
-
-const storageKey = "pano-view.playground.locale";
 
 type PlaygroundLanguage = {
   locale: PlaygroundLocale;
@@ -13,8 +13,11 @@ type PlaygroundLanguage = {
 const LanguageContext = createContext<PlaygroundLanguage | null>(null);
 
 function initialLocale(): PlaygroundLocale {
+  if (window.location.pathname === chineseHome) return "zh-CN";
+  if (window.location.pathname === "/") return "en";
+
   try {
-    const stored = window.localStorage.getItem(storageKey);
+    const stored = window.localStorage.getItem(localeStorageKey);
     return isPlaygroundLocale(stored) ? stored : "en";
   } catch {
     return "en";
@@ -27,11 +30,7 @@ export function PlaygroundLanguageProvider({ children }: { children: ReactNode }
     locale,
     setLocale(next) {
       updateLocale(next);
-      try {
-        window.localStorage.setItem(storageKey, next);
-      } catch {
-        // The active page can still switch languages.
-      }
+      rememberPlaygroundLocale(next);
     },
     t: (message, values) => translateMessage(locale, message, values),
   }), [locale]);

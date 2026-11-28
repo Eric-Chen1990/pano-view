@@ -8,6 +8,15 @@ import { assetProxy, playgroundAssets } from "./assets-plugin";
 import { playgroundSeo } from "./seo-plugin";
 
 export default defineConfig({
+  appType: "mpa",
+  build: {
+    rollupOptions: {
+      input: [
+        fileURLToPath(new URL("./index.html", import.meta.url)),
+        fileURLToPath(new URL("./guide.html", import.meta.url)),
+      ],
+    },
+  },
   plugins: [react(), tailwindcss(), basicSsl(), playgroundAssets(), playgroundSeo(), playgroundAiDocs()],
   publicDir: false,
   server: {

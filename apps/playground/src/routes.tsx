@@ -1,3 +1,4 @@
+import { chineseHome } from "./public-content";
 import type { ExampleJsonFormat } from "./components/ExampleCode";
 import { ChromaKeyPage } from "./components/chroma-key/ChromaKeyPage";
 import { lazy, type ComponentType } from "react";
@@ -315,14 +316,7 @@ const ALL_PLAYGROUND_ROUTES: readonly PlaygroundRoute[] = [
   ...PLAYGROUND_ROUTES,
 ];
 
-export function isKnownPlaygroundRoute(pathname: string): boolean {
-  return ALL_PLAYGROUND_ROUTES.some((route) => route.path === pathname);
-}
-
 export function matchPlaygroundRoute(pathname: string): PlaygroundRoute {
-  const normalized = pathname === "" ? HOME_ROUTE.path : pathname;
-  return (
-    ALL_PLAYGROUND_ROUTES.find((route) => route.path === normalized) ??
-    HOME_ROUTE
-  );
+  const normalized = pathname === chineseHome ? HOME_ROUTE.path : pathname;
+  return ALL_PLAYGROUND_ROUTES.find((route) => route.path === normalized) ?? HOME_ROUTE;
 }
