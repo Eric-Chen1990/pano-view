@@ -1,8 +1,7 @@
-import { rememberPlaygroundLocale } from "./i18n/locale-preference";
 import { captureEntrySource } from "./analytics";
-import { chineseHome } from "./public-content";
 import { usePlaygroundLanguage } from "./i18n/language";
-import { PAGE_META } from "./page-meta";
+import { getPlaygroundHomeLocale, getPlaygroundHomePath } from "./i18n/locale";
+import { getHomePageMeta, PAGE_META, SITE_URL } from "./page-meta";
 import { SiteHeader } from "./components/SiteHeader";
 import { shellClassName } from "./ui";
 import { Suspense, useEffect } from "react";
@@ -16,15 +15,22 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    if (pathname === "/" || pathname === chineseHome) return;
-    document.title = t(PAGE_META[path].title);
-    document.querySelector('meta[name="description"]')?.setAttribute("content", t(PAGE_META[path].description));
+    const isHome = getPlaygroundHomeLocale(pathname) !== undefined;
+    const { title, description } = isHome ? getHomePageMeta(t) : {
+      title: t(PAGE_META[path].title),
+      description: t(PAGE_META[path].description),
+    };
+    document.title = title;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", description);
+    if (isHome) {
+      const canonical = new URL(getPlaygroundHomePath(locale), SITE_URL).href;
+      document.querySelector('link[rel="canonical"]')?.setAttribute("href", canonical);
+    }
   }, [locale, path, pathname, t]);
 
   useEffect(() => {
     captureEntrySource();
-    if (pathname === "/" || pathname === chineseHome) rememberPlaygroundLocale(locale);
-  }, [locale, pathname]);
+  }, []);
 
   return (
     <>

@@ -1,13 +1,10 @@
-import { chineseHome } from "../public-content";
 import { usePlaygroundLanguage } from "../i18n/language";
-import { rememberPlaygroundLocale } from "../i18n/locale-preference";
-import { playgroundLocales, type PlaygroundLocale } from "../i18n/locale";
+import { getPlaygroundHomePath, isPlaygroundLocale, playgroundLocales } from "../i18n/locale";
 import { useEffect, useId, useRef, useState } from "react";
 import { trackCta } from "../analytics";
 import { cn } from "../cn";
 import { HEADER_LINKS } from "../links";
 import {
-  HOME_ROUTE,
   matchPlaygroundRoute,
   playgroundNavSections,
   type PlaygroundNavGroupId,
@@ -144,167 +141,28 @@ function ProjectLinks({ className }: { className?: string }) {
   );
 }
 
-function DemoLanguageMenu() {
-  const { locale, setLocale, t } = usePlaygroundLanguage();
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const optionRefs = useRef(new Map<PlaygroundLocale, HTMLButtonElement>());
-  const listId = useId();
-  const current = playgroundLocales.find((item) => item.id === locale) ?? playgroundLocales[0];
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function close() {
-      setOpen(false);
-    }
-
-    function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        close();
-      }
-    }
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
-        return;
-      }
-      close();
-      buttonRef.current?.focus();
-    }
-
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-
-  function openMenu() {
-    setOpen(true);
-    requestAnimationFrame(() => optionRefs.current.get(current.id)?.focus());
-  }
-
-  function selectLocale(next: PlaygroundLocale) {
-    setLocale(next);
-    setOpen(false);
-    buttonRef.current?.focus();
-  }
-
-  return (
-    <div className="relative" ref={rootRef}>
-      <button
-        aria-controls={listId}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        className="inline-flex h-9 items-center gap-1 border border-[#3e6c73] bg-canvas-2 px-2 text-xs text-ink transition hover:border-[#75cbd3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        onClick={() => {
-          if (open) {
-            setOpen(false);
-            return;
-          }
-          openMenu();
-        }}
-        onKeyDown={(event) => {
-          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) {
-            return;
-          }
-          event.preventDefault();
-          openMenu();
-        }}
-        ref={buttonRef}
-        type="button"
-      >
-        <span className="sr-only">{t("Language")}</span>
-        <span lang={current.id}>{current.nativeName}</span>
-        <ChevronIcon open={open} />
-      </button>
-      {open ? (
-        <div
-          aria-label={t("Language")}
-          className={cn(menuPanelClassName, "absolute top-[calc(100%+6px)] right-0 min-w-36")}
-          id={listId}
-          onKeyDown={(event) => {
-            const index = playgroundLocales.findIndex(
-              (item) => optionRefs.current.get(item.id) === document.activeElement,
-            );
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const nextIndex = event.key === "ArrowDown" ? index + 1 : index - 1;
-              if (nextIndex < 0) {
-                buttonRef.current?.focus();
-                return;
-              }
-              const next = playgroundLocales[Math.min(nextIndex, playgroundLocales.length - 1)];
-              if (next) {
-                optionRefs.current.get(next.id)?.focus();
-              }
-            } else if (event.key === "Home" || event.key === "End") {
-              event.preventDefault();
-              const next = event.key === "Home" ? playgroundLocales[0] : playgroundLocales.at(-1);
-              if (next) {
-                optionRefs.current.get(next.id)?.focus();
-              }
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              setOpen(false);
-              buttonRef.current?.focus();
-            }
-          }}
-          role="listbox"
-        >
-          {playgroundLocales.map((item) => {
-            const selected = item.id === locale;
-            return (
-              <button
-                aria-selected={selected}
-                className={cn(
-                  "block w-full px-3 py-2 text-left text-xs text-[#dcecef] transition hover:bg-[#102b31] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-                  selected && "bg-[#102b31] shadow-[inset_2px_0_0_0_#df6b42]",
-                )}
-                key={item.id}
-                lang={item.id}
-                onClick={() => selectLocale(item.id)}
-                ref={(node) => {
-                  if (node) {
-                    optionRefs.current.set(item.id, node);
-                  } else {
-                    optionRefs.current.delete(item.id);
-                  }
-                }}
-                role="option"
-                type="button"
-              >
-                {item.nativeName}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function LanguageMenu() {
-  const { locale } = usePlaygroundLanguage();
-  const path = window.location.pathname;
-  if (path !== "/" && path !== chineseHome) return <DemoLanguageMenu />;
-  const alternate = locale === "en" ? "zh-CN" : "en";
+  const { locale, setLocale, t } = usePlaygroundLanguage();
+
   return (
-    <a
-      className="inline-flex min-h-9 items-center border border-line-3 px-2 text-xs text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-      href={alternate === "en" ? "/" : chineseHome}
-      hrefLang={alternate}
-      lang={alternate}
-      onClick={() => rememberPlaygroundLocale(alternate)}
-    >
-      {alternate === "en" ? "English" : "简体中文"}
-    </a>
+    <div className="relative">
+      <select
+        aria-label={t("Language")}
+        className="h-9 cursor-pointer appearance-none border border-line-3 bg-canvas-2 pr-6 pl-2 text-xs text-ink scheme-dark transition hover:border-accent"
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          if (isPlaygroundLocale(next)) setLocale(next);
+        }}
+        value={locale}
+      >
+        {playgroundLocales.map(({ id, nativeName }) => (
+          <option key={id} lang={id} value={id}>{nativeName}</option>
+        ))}
+      </select>
+      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center">
+        <ChevronIcon open={false} />
+      </span>
+    </div>
   );
 }
 
@@ -396,13 +254,14 @@ export function SiteHeader() {
       <a
         aria-label={t("Pano View home")}
         className="inline-flex min-h-11 shrink-0 items-center gap-2 text-base font-extrabold tracking-[-0.06em] text-[#f5fbfc] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        href={locale === "zh-CN" ? chineseHome : HOME_ROUTE.path}
+        href={getPlaygroundHomePath(locale)}
       >
         <img
           alt=""
           className="size-9 shrink-0 rounded-full"
           height={36}
-          src="/logo.png"
+          src="/fixtures/site/v1/logo-72.webp"
+          srcSet="/fixtures/site/v1/logo-72.webp 2x, /fixtures/site/v1/logo-108.webp 3x"
           width={36}
         />
         <span>
