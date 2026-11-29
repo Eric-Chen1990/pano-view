@@ -1,4 +1,14 @@
+import type { Translate } from "./i18n/locale";
+import { homeDescription, homeTitle } from "./public-content";
+
 export const SITE_URL = "https://pano-view-playground.vercel.app";
+
+export function getHomePageMeta(t: Translate) {
+  return {
+    title: `${t(homeTitle)} | Pano View`,
+    description: t(homeDescription),
+  };
+}
 
 export const PAGE_META = {
   "/": {

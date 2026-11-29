@@ -1,13 +1,11 @@
 import { inject } from "@vercel/analytics";
 import { captureEntrySource, trackCta, trackDemoOpened, trackInstallCopied } from "../analytics";
-import { rememberPlaygroundLocale } from "../i18n/locale-preference";
 import "../styles.css";
 
 captureEntrySource();
 inject({ framework: "vite" });
 
 const chinese = document.documentElement.lang === "zh-CN";
-rememberPlaygroundLocale(chinese ? "zh-CN" : "en");
 for (const box of document.querySelectorAll("[data-guide-code]")) {
   const button = box.querySelector<HTMLButtonElement>("[data-copy-code]");
   const code = box.querySelector("code");

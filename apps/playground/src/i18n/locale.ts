@@ -1,14 +1,23 @@
+import { chineseHome } from "../public-content";
 import { zhCN } from "./zh-CN";
 
 export const playgroundLocales = [
-  { id: "en", nativeName: "English" },
-  { id: "zh-CN", nativeName: "简体中文" },
+  { id: "en", nativeName: "English", homePath: "/" },
+  { id: "zh-CN", nativeName: "简体中文", homePath: chineseHome },
 ] as const;
 
 export type PlaygroundLocale = (typeof playgroundLocales)[number]["id"];
 
 export function isPlaygroundLocale(value: string | null): value is PlaygroundLocale {
   return playgroundLocales.some((item) => item.id === value);
+}
+
+export function getPlaygroundHomeLocale(pathname: string): PlaygroundLocale | undefined {
+  return playgroundLocales.find((item) => item.homePath === pathname)?.id;
+}
+
+export function getPlaygroundHomePath(locale: PlaygroundLocale): string {
+  return playgroundLocales.find((item) => item.id === locale)?.homePath ?? "/";
 }
 
 type MessageValues = Readonly<Record<string, string | number>>;

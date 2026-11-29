@@ -2,6 +2,11 @@ import type { Translate } from "../i18n/locale";
 import { homeDescription, homeTitle } from "../public-content";
 import { cardClassName, landingHeroTitleClassName } from "../ui";
 
+const heroAsset = "/fixtures/site/v1/home-hero";
+const heroSrcSet = [480, 768, 1024, 1160].map((width) => `${heroAsset}-${width}.webp ${width}w`).join(", ");
+// Match the capped page shell, the desktop grid column, and the figure padding.
+const heroSizes = "(min-width: 1600px) 658px, (min-width: 64rem) calc(45vw - 62px), (min-width: 760px) calc(100vw - 66px), calc(100vw - 50px)";
+
 export function LandingIntro({ t, onAction }: {
   t: Translate;
   onAction?: (action: string, href: string) => void;
@@ -29,7 +34,12 @@ export function LandingIntro({ t, onAction }: {
         <img
           alt={t("Panorama preview from the Pano View playground")}
           className="aspect-[1.45/1] w-full object-cover opacity-90"
-          src="/fixtures/panorama/panos/1/preview.webp"
+          fetchPriority="high"
+          height={800}
+          sizes={heroSizes}
+          src={`${heroAsset}-768.webp`}
+          srcSet={heroSrcSet}
+          width={1160}
         />
         <figcaption className="absolute right-7 bottom-7 max-w-[16rem] border border-[#3e6c73] bg-[#071316]/90 px-4 py-3 font-mono text-[0.68rem] tracking-[0.06em] text-[#dcecef] uppercase">{t("One React-owned scene. Your controls, your UI, your data.")}</figcaption>
       </figure>

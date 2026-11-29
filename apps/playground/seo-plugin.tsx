@@ -6,9 +6,9 @@ import { DemoFallback, HomeFallback, NotFoundPage } from "./src/StaticPage";
 import { guidePages } from "./src/guides/content";
 import { GuidePage } from "./src/guides/GuidePage";
 import { translateMessage, type PlaygroundLocale } from "./src/i18n/locale";
-import { chineseHome, demoContent, homeDescription, homeTitle } from "./src/public-content";
+import { chineseHome, demoContent } from "./src/public-content";
 import { AI_DOC_PATHS } from "./src/links";
-import { PAGE_META, SITE_URL, type PlaygroundPath } from "./src/page-meta";
+import { getHomePageMeta, PAGE_META, SITE_URL, type PlaygroundPath } from "./src/page-meta";
 
 const exampleSdkVersion = "5.25.0";
 const notFoundPath = "/404";
@@ -31,8 +31,7 @@ function pageMetadata(path: string) {
   if (path === "/" || path === chineseHome) {
     const locale = pageLocale(path);
     return {
-      title: `${translateMessage(locale, homeTitle)} | Pano View`,
-      description: translateMessage(locale, homeDescription),
+      ...getHomePageMeta((message) => translateMessage(locale, message)),
       alternate: homeAlternates[path],
     };
   }

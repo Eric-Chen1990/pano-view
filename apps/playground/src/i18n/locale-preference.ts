@@ -1,6 +1,15 @@
-import type { PlaygroundLocale } from "./locale";
+import { isPlaygroundLocale, type PlaygroundLocale } from "./locale";
 
-export const localeStorageKey = "pano-view.playground.locale";
+const localeStorageKey = "pano-view.playground.locale";
+
+export function readPlaygroundLocale(): PlaygroundLocale | undefined {
+  try {
+    const stored = window.localStorage.getItem(localeStorageKey);
+    return isPlaygroundLocale(stored) ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function rememberPlaygroundLocale(locale: PlaygroundLocale) {
   try {
