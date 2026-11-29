@@ -31,7 +31,7 @@ const menuLinkActiveClassName =
   "bg-[#102b31] text-[#dcecef] shadow-[inset_2px_0_0_0_#df6b42]";
 
 const menuPanelClassName =
-  "z-40 max-h-[min(70vh,24rem)] overflow-y-auto border border-[#3e6c73] bg-[#08191d] py-1 shadow-[0_18px_40px_rgb(0_0_0_/_0.45)]";
+  "z-40 max-h-[min(70vh,24rem)] overflow-y-auto overscroll-y-contain border border-[#3e6c73] bg-[#08191d] py-1 shadow-[0_18px_40px_rgb(0_0_0_/_0.45)]";
 
 function MenuIcon() {
   return (
