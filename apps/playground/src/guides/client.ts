@@ -1,6 +1,5 @@
 import { inject } from "@vercel/analytics";
 import { captureEntrySource, trackCta, trackDemoOpened, trackInstallCopied } from "../analytics";
-import "../styles.css";
 
 captureEntrySource();
 inject({ framework: "vite" });
