@@ -2474,6 +2474,8 @@ WebXR 需要 HTTPS 与用户手势。移动端传感器访问也需要 HTTPS，i
 
 `PanoViewer` 默认启用 `MouseControls`、`TouchControls` 与 `KeyboardControls`。通过 `controls` 配置共享选项；仅当需要覆盖某通道属性时渲染对应控件组件。子实例会替换默认实例 — 无需先将通道设为 `false`。将 `controls.mouse` / `touch` / `keyboard` 设为 `false` 可关闭该通道。
 
+可以在展示过程中实时调整这三个开关。例如，`controls={{ mouse: false, keyboard: true, touch: false }}` 保留默认的键盘控制，触屏手势可用于滚动页面。用 `controls={false}` 关闭三个默认通道，用 `contextMenu={false}` 关闭查看器右键菜单。自动旋转和程序化导航仍可移动视角。若显式渲染了控件子组件，可在相应组件上设置 `enabled={false}`。
+
 ```tsx
 <PanoViewer
   controls={{

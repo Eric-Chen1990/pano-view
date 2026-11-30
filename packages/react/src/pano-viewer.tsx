@@ -51,7 +51,6 @@ import {
 } from "./fullscreen";
 import {
   acquireIphoneLandscapeFullscreen,
-  getIphoneLandscapeFullscreenSnapshot,
   isIphoneLandscapeFullscreenActive,
   releaseIphoneLandscapeFullscreen,
   subscribeIphoneLandscapeFullscreen,
@@ -749,12 +748,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => partitionPanoOverlay(children),
       [children],
     );
-    const iphoneFullscreenAllowsScroll = useSyncExternalStore(
-      subscribeIphoneLandscapeFullscreen,
-      () => getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll,
-      () => false,
-    );
-
     useEffect(() => {
       if (modalOpen) contextMenuOverlayApi.setSession(null);
     }, [contextMenuOverlayApi, modalOpen]);
@@ -1042,14 +1035,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
           }}
           dpr={dpr}
           gl={rendererRuntime.gl}
-          style={{
-            ...DEFAULT_CANVAS_STYLE,
-            touchAction: !userControlsEnabled
-              ? "auto"
-              : iphoneFullscreenAllowsScroll
-                ? "pan-y"
-                : "none",
-          }}
+          style={DEFAULT_CANVAS_STYLE}
         >
           {rendererRuntime.renderChildren && <WebGPURuntimeContext.Provider value={rendererRuntime.runtime}>
           {rendererRuntime.runtime && <WebGPUFrame passes={rendererRuntime.runtime.passes} />}

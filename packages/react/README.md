@@ -2776,6 +2776,8 @@ respond to the configured gaze or controller input.
 
 `PanoViewer` enables `MouseControls`, `TouchControls`, and `KeyboardControls` by default. Configure shared options through `controls`; render a control component only to override that channel's properties. A child instance replaces the default — you do not need to set the channel to `false` first. Set `controls.mouse` / `touch` / `keyboard` to `false` to turn a channel off.
 
+Change these flags at runtime to control which inputs viewers can use during a presentation. For example, `controls={{ mouse: false, keyboard: true, touch: false }}` keeps the default keyboard controls active and lets touch gestures scroll the surrounding page. Use `controls={false}` to disable all three default channels and `contextMenu={false}` to turn off the viewer's right-click menu. `AutoRotate` and programmatic navigation can still move the view. Set `enabled={false}` on any explicit control children you also want to disable.
+
 ```tsx
 <PanoViewer
   controls={{
