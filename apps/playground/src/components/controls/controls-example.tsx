@@ -72,6 +72,14 @@ function FullscreenButton({ toggle }: { toggle: () => void }) {
 
 export type ControlExampleKind = "navigation" | "automatic" | "gyro";
 
+const inputChannels = [
+  ["mouse", "Mouse and wheel"],
+  ["keyboard", "Keyboard"],
+  ["touch", "Touch"],
+] as const;
+
+export type UserInputSettings = Record<(typeof inputChannels)[number][0], boolean>;
+
 /** Idle wait after interaction or navigation before AutoRotate resumes. */
 export type AutoRotateResumeDelay = 0 | 3000 | false;
 
@@ -84,6 +92,8 @@ export const autoRotateResumeDelayOptions = [
 export function ControlsExample({
   example,
   onExampleChange,
+  userInput,
+  onUserInputChange,
   rotateSpeed,
   onRotateSpeedChange,
   rotateAcceleration,
@@ -99,6 +109,8 @@ export function ControlsExample({
 }: {
   example: ControlExampleKind;
   onExampleChange: (example: ControlExampleKind) => void;
+  userInput: UserInputSettings;
+  onUserInputChange: (channel: keyof UserInputSettings, enabled: boolean) => void;
   rotateSpeed: number;
   onRotateSpeedChange: (speed: number) => void;
   rotateAcceleration: number;
@@ -118,9 +130,10 @@ export function ControlsExample({
   const [autoRotate, setAutoRotate] = useState(false);
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [gyroStatus, setGyroStatus] = useState("Detecting sensor support…");
-  const [status, setStatus] = useState<LocalizedMessage>(
-    "Drag to look around. Focus the canvas to use arrow keys; scroll or pinch to zoom.",
-  );
+  const [status, setStatus] = useState<LocalizedMessage | null>(null);
+  const inputHint = Object.values(userInput).every(Boolean)
+    ? "Drag to look around. Focus the canvas to use arrow keys; scroll or pinch to zoom."
+    : "The navigation buttons and automatic rotation still work with input disabled.";
 
   const reportNavigation = (
     label: "Look north" | "Look to hotspot",
@@ -168,6 +181,22 @@ export function ControlsExample({
                   }[value]
                 }
               </button>
+            ))}
+          </div>
+        </div>
+        <div className={controlLabelClassName}>
+          {t("User input")}
+          <div className="flex flex-wrap gap-x-4" role="group" aria-label={t("User input")}>
+            {inputChannels.map(([channel, label]) => (
+              <label key={channel} className="inline-flex min-h-9 items-center gap-2 text-sm tracking-normal text-[#e7f2f5] normal-case">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2"
+                  checked={userInput[channel]}
+                  onChange={(event) => onUserInputChange(channel, event.currentTarget.checked)}
+                />
+                {t(label)}
+              </label>
             ))}
           </div>
         </div>
@@ -415,12 +444,13 @@ export function ControlsExample({
         ) : null}
       </div>
       <p role="status" className="px-6 text-sm">
-        {t(status)}
+        {t(status ?? inputHint)}
       </p>
       <PanoViewer
         ref={viewer.ref}
         aria-label={t("View controls viewer")}
-        controls={{ keyboard: true, inertia: true }}
+        controls={userInput}
+        contextMenu={userInput.mouse}
         navigation={{
           speed: navigationPreset.speed,
           ...("acceleration" in navigationPreset

@@ -21,6 +21,7 @@
 - [PlanarTileViewer](#planartileviewer)
 - [导出组件](#导出组件)
 - [PanoViewer](#panoviewer)
+  - [如何选择帧循环模式](#如何选择帧循环模式)
 - [DOM Overlay 与弹窗](#dom-overlay-与弹窗)
 - [Sphere](#sphere)
 - [PanoVideo](#panovideo)
@@ -1025,7 +1026,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `minFov` / `maxFov` — 默认 `30` / `100`。未单独配置 `viewLimits.fov` 时作为 FOV 上下限。
 - `viewLimits` — 相机中心的 yaw / pitch / fov 范围；场景级限制会覆盖对应轴。详见[相机中心范围](#相机中心范围)。
 - `dpr` — 画布像素比，默认 `[1, 2]`（按设备像素比夹在 1–2）。也可传单个数字。
-- `frameloop` — `"always"`（默认）每显示帧都渲染。`"demand"` 仅在输入、动画、媒体或其他唤醒后渲染，静止时更省电。WebVR / XR、Spatial UI 或 Compare 激活时会强制回退为 `"always"`。
+- `frameloop` — 支持 `"always"`（默认）和 `"demand"`。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮按单次位移 `deltaY * zoomSpeed` 夹到 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。
 - `cursors` — `true` / 省略使用 grab / grabbing / pointer / move；`false` 不改画布光标；对象可覆盖四个状态。
 - `contextMenu` — `true` / 省略挂载「重置视图 + 全屏」；`false` 不挂默认菜单；对象可改外观或 `items` / `prepend` / `append`。详见 [PanoContextMenu](#panocontextmenu)。
@@ -1034,6 +1035,19 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `onViewChange` — 参数为 `{ yaw, pitch, fov }`（度）。
 - `onPanoramaClick` / `onPanoramaDoubleClick` / `onPanoramaPointerMove` — 参数为全景指针事件：`position`（yaw / pitch）、`nativeEvent`、`button`、`buttons`、`clientX`、`clientY`，以及可选的 `pointerId`。
 - 其余标准 `div` 属性（如 `className`、`style`、`id`）可原样传入；类型已去掉冲突的 `onChange` 与 `contextMenu`。
+
+### 如何选择帧循环模式
+
+根据用户停下操作后，画布是否还需要更新来选。`frameloop` 是 `PanoViewer` 的属性，同一个查看器中的场景共用这个设置。
+
+| Playground 选项 | 适合的场景 |
+| --- | --- |
+| **持续渲染（Always render）**，`frameloop="always"`，默认 | 适合用户不操作时也要持续更新的画面，例如循环播放的 360° 视频、持续自动旋转，或自定义 Three.js 动画。查看器在空闲时也会每帧绘制。混合多种内容的导览，如果不确定各动画如何请求新帧，保留默认值。 |
+| **按需渲染（On demand）**，`frameloop="demand"` | 适合大部分时间画面静止的内容，例如全景照片或带静态热点的瓦片导览。画面稳定后可以暂停绘制，内置拖拽、镜头移动或场景切换会请求新帧。空闲时间越长，越有机会减少渲染开销和耗电。 |
+
+内置视频和 `AutoRotate`、`PanoWeather` 等持续效果在运行时会请求新帧，因此持续播放或运动时，按需模式能省下的渲染开销有限。自定义 React Three Fiber 代码在画布空闲时直接修改相机、材质或对象，需要调用 `invalidate()` 请求新帧，动画运行期间也要继续请求。`useFrame` 回调只会在已有帧被调度时执行。如果自定义动画停住，拖动全景后才更新，可保留 `"always"`，也可让动画主动请求新帧。
+
+WebVR / XR、Spatial UI 或 Compare 激活时，查看器会使用 `"always"`，即使传入的是 `"demand"`。
 
 ### 小行星开场
 
@@ -1056,8 +1070,10 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 
 每次挂载只播放一次。完整全景、360° 预览或完整基础瓦片层可绘制时开始，
 结束时落到首景配置的透视视角。WebGPU 和 WebGL 都支持 `Sphere`、`Tile`、`SphereTile`，
-包括 `Scenes` 与 `ProjectScenes` 的首景。手势和键盘操作可提前结束开场。
-系统减少动态效果、视频、对比视图和 VR 直接使用普通视图。重新挂载播放器即可重播。
+包括 `Scenes` 与 `ProjectScenes` 的首景。使用 `PanoCompare` 时，首组全景就绪后两侧同步播放开场。
+开场会短暂等待原图或完整的基础瓦片层，细节加载较慢时可使用已就绪的预览图。
+开场期间忽略视角操作，动画播放完毕后恢复控制。开场期间调用视角导航方法会返回 `cancelled`，
+`setView` 和 `reset` 在动画播放期间不会改变视角。系统减少动态效果、视频和 VR 直接使用普通视图。重新挂载播放器即可重播。
 
 ### 移动端媒体激活
 
@@ -1793,7 +1809,7 @@ import "@ericchen1990/pano-view/styles.css";
 说明：
 
 - `cpuTimeMs` 是从 Fiber 帧开始到绘制结束后的 JavaScript 时间，不是 GPU 耗时。
-- 在 `frameloop="demand"` 下，FPS 统计最近一秒内实际渲染的帧数。超过 1 秒的间隔视为空闲，不计入平均/最大帧时间，因此空闲查看器不会被算得很慢。
+- 在 `frameloop="demand"` 下，每次采样的 FPS 统计前一秒实际渲染的帧数。画布空闲时，监视器可能保留最后一次读数。拖动全景可恢复绘制并采集新数据。超过 1 秒的间隔不计入平均或最大帧时间。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - 监视器在 WebGL 激活时会临时将 `renderer.info.autoReset` 设为 `false`，并在每个 Fiber 帧开始时重置一次，使小行星、传送门、对比等多通道绘制累加为整帧总量。WebGPU 本身已按动画帧重置。最后一个监视器卸载后会恢复原来的 `autoReset`。
 - 可用 `viewer.getRendererBackend()` 核对实际后端；面板标签与该值一致。
 
@@ -2457,6 +2473,8 @@ WebXR 需要 HTTPS 与用户手势。移动端传感器访问也需要 HTTPS，i
 ## 鼠标、触控与键盘控件
 
 `PanoViewer` 默认启用 `MouseControls`、`TouchControls` 与 `KeyboardControls`。通过 `controls` 配置共享选项；仅当需要覆盖某通道属性时渲染对应控件组件。子实例会替换默认实例 — 无需先将通道设为 `false`。将 `controls.mouse` / `touch` / `keyboard` 设为 `false` 可关闭该通道。
+
+可以在展示过程中实时调整这三个开关。例如，`controls={{ mouse: false, keyboard: true, touch: false }}` 保留默认的键盘控制，触屏手势可用于滚动页面。用 `controls={false}` 关闭三个默认通道，用 `contextMenu={false}` 关闭查看器右键菜单。自动旋转和程序化导航仍可移动视角。若显式渲染了控件子组件，可在相应组件上设置 `enabled={false}`。
 
 ```tsx
 <PanoViewer

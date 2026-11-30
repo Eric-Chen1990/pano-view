@@ -28,6 +28,7 @@ export const guidePages: Readonly<Record<string, Guide>> = {
     reference: viewerReference,
     sections: [
       { heading: "Display a 2:1 image", body: "Serve a full 2:1 equirectangular image as /panoramas/room.webp and a smaller, same-ratio preview as /panoramas/preview.webp. The preview path resolves relative to the full image. In Next.js App Router, keep the viewer under a client boundary and import global styles at an entry point supported by the host.", example: { language: "tsx", code: pictureExample } },
+      { heading: "Choose Always render or On demand", body: "Use On demand for a photo panorama or a tour with static hotspots that spends most of its time still. The viewer can stop drawing when the view settles and resume when you drag or switch scenes. Keep Always render, the default, for continuous motion such as a looping 360° video or a custom animation that depends on each frame. The savings from On demand come from time spent idle. Try both settings in the panorama sources demo." },
       { heading: "If the viewer appears blank", body: "Give the viewer a nonzero height and open the image URLs directly. For another origin, check CORS and the response Content-Type. For high-resolution imagery that exceeds practical texture limits on target devices, try the cube and sphere tiles in the demo." },
     ],
   },
@@ -40,6 +41,7 @@ export const guidePages: Readonly<Record<string, Guide>> = {
     reference: `${repository}/packages/react/README.zh-CN.md`,
     sections: [
       { heading: "显示一张 2:1 全景图", body: "把 2:1 全景图和同一宽高比的小尺寸预览分别放在 /panoramas/room.webp 和 /panoramas/preview.webp。相对预览路径以原图地址为基准。在 Next.js App Router 中，把查看器放在客户端组件内，并在宿主支持的入口导入全局样式。", example: { language: "tsx", code: pictureExample } },
+      { heading: "选择持续渲染或按需渲染", body: "全景照片或带静态热点的导览，如果大部分时间画面静止，可选按需渲染。视角稳定后暂停绘制，拖动或切换场景时会恢复。循环播放的 360° 视频、依赖逐帧更新的自定义动画等持续运动场景，保留默认的持续渲染。按需渲染主要在画面空闲时节省资源。可在全景图源示例中切换体验。" },
       { heading: "排查白屏", body: "确认查看器容器高度大于零，并直接打开图片地址。使用其他域名时检查 CORS 和 Content-Type。如果全景图尺寸超过目标设备的纹理限制，可在示例里试用立方体瓦片或球面瓦片。" },
     ],
   },

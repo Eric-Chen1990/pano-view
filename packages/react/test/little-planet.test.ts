@@ -1,8 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createLittlePlanetIntroHost } from "../src/little-planet/host";
 import { resolveLittlePlanetIntro, sampleLittlePlanetIntro } from "../src/little-planet/options";
 
 const landing = { yaw: 30, pitch: 15, fov: 75 };
+
+test("the intro locks view input from source preparation through playback", () => {
+  const intro = createLittlePlanetIntroHost();
+  const source = { root: () => null };
+  assert.equal(intro.isInputLocked(), false);
+
+  intro.sources.add(source);
+  assert.equal(intro.isInputLocked(), true);
+  assert.equal(intro.isPlaying(), false);
+
+  let disposed = false;
+  intro.start(() => { disposed = true; });
+  assert.equal(intro.isConsumed(), true);
+  assert.equal(intro.isInputLocked(), true);
+
+  intro.finish();
+  assert.equal(disposed, true);
+  assert.equal(intro.isInputLocked(), false);
+});
 
 test("the default intro holds the nadir and eases through a half turn", () => {
   const options = resolveLittlePlanetIntro(true);

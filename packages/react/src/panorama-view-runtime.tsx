@@ -131,7 +131,7 @@ export type PanoramaViewRuntimeHandle = {
     active: boolean,
     options?: { cancelled?: boolean },
   ) => void;
-  /** Whether hotspot / transition locks currently block user input. */
+  /** Whether an interaction lock or the opening animation blocks view input. */
   isInteractionLocked: () => boolean;
   /**
    * True while pointer/keyboard input, post-drag inertia, or an interaction
@@ -309,6 +309,9 @@ export const PanoramaViewRuntime = forwardRef<
     pitchVelocityRef.current !== 0 ||
     zoomVelocityRef.current !== 0;
 
+  const isIntroInputLocked = () => introRef.current?.isInputLocked() === true;
+  const isInteractionLocked = () => interactionLockCountRef.current > 0 || isIntroInputLocked();
+
   const isUserInteracting = () =>
     mouseActiveRef.current ||
     touchActiveRef.current ||
@@ -485,7 +488,7 @@ export const PanoramaViewRuntime = forwardRef<
     targetInput: Partial<PanoViewerState>,
     options?: PanoViewNavigationOptions,
   ): Promise<PanoViewNavigationResult> => {
-    if (introRef.current?.isPlaying()) introRef.current.finish();
+    if (isIntroInputLocked()) return Promise.resolve({ status: "cancelled" });
     cancelNavigation();
     portalZoomInput.current = null;
     if (
@@ -600,7 +603,7 @@ export const PanoramaViewRuntime = forwardRef<
     delta: Partial<PanoViewerState>,
     applyOptions?: ApplyViewDeltaOptions,
   ): boolean => {
-    introRef.current?.finish();
+    if (isIntroInputLocked()) return false;
     cancelNavigation();
     if (
       interactionLockCountRef.current > 0 ||
@@ -729,6 +732,7 @@ export const PanoramaViewRuntime = forwardRef<
       },
       setView,
       reset: () => {
+        if (isIntroInputLocked()) return;
         markUserInteraction();
         setView(initialViewRef.current);
       },
@@ -737,10 +741,10 @@ export const PanoramaViewRuntime = forwardRef<
       zoomTo,
       applyViewDelta,
       setKeyboardActive: (active: boolean) => {
+        if (active && isIntroInputLocked()) return;
         const wasActive = keyboardActiveRef.current;
         keyboardActiveRef.current = active;
         if (active) {
-          introRef.current?.finish();
           cancelNavigation();
         }
         if (active !== wasActive) {
@@ -757,6 +761,7 @@ export const PanoramaViewRuntime = forwardRef<
         }
       },
       setPointerActive: (source, active, releaseOptions) => {
+        if (active && isIntroInputLocked()) return;
         const wasActive =
           source === "mouse"
             ? mouseActiveRef.current
@@ -767,7 +772,6 @@ export const PanoramaViewRuntime = forwardRef<
           touchActiveRef.current = active;
         }
         if (active) {
-          introRef.current?.finish();
           cancelNavigation();
         }
         syncInteracting();
@@ -794,7 +798,7 @@ export const PanoramaViewRuntime = forwardRef<
           snapTargetToHardLimits();
         }
       },
-      isInteractionLocked: () => interactionLockCountRef.current > 0,
+      isInteractionLocked,
       isUserInteracting,
       markUserInteraction,
       getRotationHold: () =>
@@ -802,7 +806,6 @@ export const PanoramaViewRuntime = forwardRef<
       setGyroActive: (active: boolean) => {
         if (gyroActiveRef.current !== active) pointerRevisionRef.current += 1;
         if (active) {
-          introRef.current?.finish();
           cancelNavigation();
         }
         gyroActiveRef.current = active;
@@ -818,7 +821,7 @@ export const PanoramaViewRuntime = forwardRef<
       setGyroPose: (pose: GyroPose) => {
         if (
           !gyroActiveRef.current ||
-          interactionLockCountRef.current > 0 ||
+          isInteractionLocked() ||
           !Number.isFinite(pose.yaw) ||
           !Number.isFinite(pose.pitch) ||
           !Number.isFinite(pose.roll)

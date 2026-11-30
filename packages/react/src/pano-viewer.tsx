@@ -51,7 +51,6 @@ import {
 } from "./fullscreen";
 import {
   acquireIphoneLandscapeFullscreen,
-  getIphoneLandscapeFullscreenSnapshot,
   isIphoneLandscapeFullscreenActive,
   releaseIphoneLandscapeFullscreen,
   subscribeIphoneLandscapeFullscreen,
@@ -394,16 +393,22 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     const scenesHost = useMemo(() => createScenesHost(), []);
     const sceneLoadProgress = useMemo(createSceneLoadProgressStore, []);
     const performanceHost = useMemo(createPanoPerformanceHost, []);
+    const compareHost = useMemo(createCompareHost, []);
+    const compareActive = useSyncExternalStore(
+      compareHost.subscribe,
+      () => compareHost.config !== null,
+      () => false,
+    );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
     const introEnabled = littlePlanetIntro !== false;
     useLayoutEffect(() => {
       if (introEnabled) return;
       const consumeIfReady = ({ status }: ReturnType<typeof sceneLoadProgress.getSnapshot>) => {
-        if (status === "ready" || status === "error") introHost.finish();
+        if (compareActive || status === "ready" || status === "error") introHost.finish();
       };
       consumeIfReady(sceneLoadProgress.getSnapshot());
       return sceneLoadProgress.subscribe(consumeIfReady);
-    }, [introEnabled, introHost, sceneLoadProgress]);
+    }, [compareActive, introEnabled, introHost, sceneLoadProgress]);
     const resumeView = useRef<PanoViewerState | null>(null);
     const screenshot = useMemo(() => createScreenshotHost(rootRef), []);
     const rendererRuntime = usePanoRenderer(renderer, () => {
@@ -422,12 +427,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     useEffect(() => {
       performanceHost.setBackend(rendererRuntime.backend);
     }, [performanceHost, rendererRuntime.backend]);
-    const compareHost = useMemo(createCompareHost, []);
-    const compareActive = useSyncExternalStore(
-      compareHost.subscribe,
-      () => compareHost.config !== null,
-      () => false,
-    );
     const isComparing = useCallback(() => compareHost.config !== null, [compareHost]);
     // VR / Spatial / Compare keep continuous frames; demand mode is opt-in elsewhere.
     const canvasFrameloop =
@@ -749,12 +748,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => partitionPanoOverlay(children),
       [children],
     );
-    const iphoneFullscreenAllowsScroll = useSyncExternalStore(
-      subscribeIphoneLandscapeFullscreen,
-      () => getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll,
-      () => false,
-    );
-
     useEffect(() => {
       if (modalOpen) contextMenuOverlayApi.setSession(null);
     }, [contextMenuOverlayApi, modalOpen]);
@@ -884,6 +877,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         getView: () =>
           controlsRef.current?.getView() ?? { ...fallbackViewRef.current },
         setView: (view, options) => {
+          if (introHost.isPlaying()) return;
           controlsRef.current?.markUserInteraction();
           controlsRef.current?.setView(view, options);
         },
@@ -986,6 +980,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       [
         bgmHost,
         activateMedia,
+        introHost,
         enterFullscreen,
         exitFullscreen,
         getRendererBackend,
@@ -1040,14 +1035,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
           }}
           dpr={dpr}
           gl={rendererRuntime.gl}
-          style={{
-            ...DEFAULT_CANVAS_STYLE,
-            touchAction: !userControlsEnabled
-              ? "auto"
-              : iphoneFullscreenAllowsScroll
-                ? "pan-y"
-                : "none",
-          }}
+          style={DEFAULT_CANVAS_STYLE}
         >
           {rendererRuntime.renderChildren && <WebGPURuntimeContext.Provider value={rendererRuntime.runtime}>
           {rendererRuntime.runtime && <WebGPUFrame passes={rendererRuntime.runtime.passes} />}

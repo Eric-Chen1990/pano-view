@@ -87,12 +87,15 @@ export function TouchControls({
       return;
     }
 
+    const previousTouchAction = element.style.touchAction;
+    element.style.touchAction = allowsDocumentScroll ? "pan-y" : "none";
     const unsubscribeIphone = subscribeIphoneLandscapeFullscreen(() => {
       const next = getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll;
       if (next === allowsDocumentScroll) {
         return;
       }
       allowsDocumentScroll = next;
+      element.style.touchAction = next ? "pan-y" : "none";
       if (next) {
         clearPointers();
       }
@@ -241,6 +244,7 @@ export function TouchControls({
       disposed = true;
       validateDragRef.current = undefined;
       unsubscribeIphone();
+      element.style.touchAction = previousTouchAction;
       element.removeEventListener("pointerdown", onPointerDown);
       element.removeEventListener("pointermove", onPointerMove);
       element.removeEventListener("pointerup", releasePointer);

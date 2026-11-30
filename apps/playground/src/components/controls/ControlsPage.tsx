@@ -13,10 +13,11 @@ import {
   type AutoRotateResumeDelay,
   type ControlExampleKind,
   type NavigationSpeedPreset,
+  type UserInputSettings,
 } from "./controls-example";
 import source from "./controls-example.tsx?raw";
 
-function navigationCode(preset: NavigationSpeedPreset, flyOut: boolean) {
+function navigationCode(preset: NavigationSpeedPreset, flyOut: boolean, inputProps: string) {
   const fields = [`speed: ${preset.speed}`];
   if ("acceleration" in preset) fields.push(`acceleration: ${preset.acceleration}`);
   if ("deceleration" in preset) fields.push(`deceleration: ${preset.deceleration}`);
@@ -33,7 +34,7 @@ export function ViewNavigation() {
     <button onClick={() => void viewer.lookToHotspot("target", { fov: 55 })}>Look to hotspot</button>
     <PanoViewer
       ref={viewer.ref}
-      controls={{ keyboard: true, inertia: true }}
+      ${inputProps}
       navigation={{ ${fields.join(", ")} }}
       style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
     >
@@ -55,6 +56,7 @@ function automaticCode(
   acceleration: number,
   restoreFov: boolean,
   resumeDelay: AutoRotateResumeDelay,
+  inputProps: string,
 ) {
   const fovProp = restoreFov ? "" : " fov={false}";
   const delayProp = resumeDelayProp(resumeDelay);
@@ -97,7 +99,11 @@ export function AutomaticRotation() {
           onChange={(event) => setAcceleration(event.currentTarget.valueAsNumber)}
         />
       </label>
-      <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+      <PanoViewer
+        ref={viewer.ref}
+        ${inputProps}
+        style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
+      >
         ${cubeTileJsx(undefined, "        ")}
         <GraphicHotspot id="target" ariaLabel="Navigation target" position={{ yaw: -62, pitch: 4 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} />
         <AutoRotate enabled={enabled} speed={speed} acceleration={acceleration} startDelay={1000}${delayProp}${fovProp} />
@@ -107,7 +113,8 @@ export function AutomaticRotation() {
 }`;
 }
 
-const gyroCode = `import { useRef, useState } from "react";
+function gyroCode(inputProps: string) {
+  return `import { useRef, useState } from "react";
 import { Gyro, PanoViewer, Tile, type GyroHandle } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
 
@@ -122,7 +129,10 @@ export function DeviceOrientation() {
       }}>
         {enabled ? "Disable gyro" : "Enable gyro"}
       </button>
-      <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+      <PanoViewer
+        ${inputProps}
+        style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
+      >
         ${cubeTileJsx(undefined, "        ")}
         <Gyro ref={gyro} enabled={enabled} onDenied={() => setEnabled(false)} />
       </PanoViewer>
@@ -130,15 +140,12 @@ export function DeviceOrientation() {
   );
 }`;
 
-const gyroExample = {
-  label: "Gyro",
-  blurb: "Request device motion permission from a button on an HTTPS page.",
-  code: gyroCode,
-};
+}
 
 export function ControlsPage() {
   const { t } = usePlaygroundLanguage();
   const [example, setExample] = useState<ControlExampleKind>("navigation");
+  const [userInput, setUserInput] = useState<UserInputSettings>({ mouse: true, keyboard: true, touch: true });
   const [rotateSpeed, setRotateSpeed] = useState<number>(autoRotateSpeedLimits.initial);
   const [rotateAcceleration, setRotateAcceleration] = useState<number>(
     autoRotateAccelerationLimits.initial,
@@ -149,6 +156,7 @@ export function ControlsPage() {
     navigationSpeedPresets[1],
   );
   const [flyOut, setFlyOut] = useState(false);
+  const inputProps = `controls={{ mouse: ${userInput.mouse}, keyboard: ${userInput.keyboard}, touch: ${userInput.touch} }} contextMenu={${userInput.mouse}}`;
   const reactExample =
     example === "automatic"
       ? {
@@ -160,6 +168,7 @@ export function ControlsPage() {
             rotateAcceleration,
             restoreFov,
             resumeDelay,
+            inputProps,
           ),
         }
       : example === "navigation"
@@ -167,9 +176,13 @@ export function ControlsPage() {
             label: "View navigation",
             blurb:
               "Pass the viewer handle to navigation buttons. Speed and fly-out use the viewer navigation defaults.",
-            code: navigationCode(navigationPreset, flyOut),
+            code: navigationCode(navigationPreset, flyOut, inputProps),
           }
-        : gyroExample;
+        : {
+            label: "Gyro",
+            blurb: "Request device motion permission from a button on an HTTPS page.",
+            code: gyroCode(inputProps),
+          };
   return (
     <ExamplePage
       title={t("View controls")}
@@ -178,6 +191,8 @@ export function ControlsPage() {
       <ControlsExample
         example={example}
         onExampleChange={setExample}
+        userInput={userInput}
+        onUserInputChange={(channel, enabled) => setUserInput((current) => ({ ...current, [channel]: enabled }))}
         rotateSpeed={rotateSpeed}
         onRotateSpeedChange={setRotateSpeed}
         rotateAcceleration={rotateAcceleration}
