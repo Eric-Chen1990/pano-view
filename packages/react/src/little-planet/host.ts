@@ -1,7 +1,14 @@
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import type { Object3D } from "three";
 
-export type LittlePlanetSource = { root: () => Object3D | null };
+export type LittlePlanetSource =
+  | { root: () => Object3D | null }
+  | { pair: { before: Object3D; after: Object3D; isDetailReady: () => boolean } };
+
+export const CompareIntroDetailContext = createContext<{
+  isPending: () => boolean;
+  settle: () => void;
+} | null>(null);
 
 // The viewer owns this state so changing or losing the renderer cannot replay the intro.
 export function createLittlePlanetIntroHost() {

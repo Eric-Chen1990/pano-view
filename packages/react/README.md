@@ -1120,9 +1120,12 @@ Pass `littlePlanetIntro` to enable the default animation or pass a
 The intro plays once per viewer mount. It begins when a complete image, 360°
 preview, or a complete base layer is drawable and ends at the scene's configured
 perspective view. It works with `Sphere`, `Tile`, and `SphereTile`, directly or in
-`Scenes` and `ProjectScenes`, on WebGPU and WebGL. Pointer or keyboard input can
-end it early. Reduced-motion preferences, video, comparison, and VR use the
-regular view. Remount the viewer to replay.
+`Scenes` and `ProjectScenes`, on WebGPU and WebGL. With `PanoCompare`, both sides
+animate together once the first pair is ready. The intro waits briefly for the
+full images or complete base tile layers and can start from the available
+previews if detail is slow to load. Pointer or keyboard input can end the intro
+early. Reduced-motion preferences, video, and VR use the regular view. Remount
+the viewer to replay.
 
 ### Mobile media activation
 

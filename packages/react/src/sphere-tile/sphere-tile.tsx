@@ -6,7 +6,7 @@ import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, type Box3, type Group } from "three";
 import { resolveAssetUrl } from "../asset-url";
-import { useLittlePlanetSource } from "../little-planet/host";
+import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import {
   publishSceneDetail,
@@ -222,6 +222,7 @@ function SphereTileSource({
   const sourceCamera = useMemo(() => new PerspectiveCamera(), []);
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
+  const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
   const { texture: preview, failure: previewFailure, showDetail } = usePreviewTexture(
@@ -330,6 +331,9 @@ function SphereTileSource({
   const baseFits = useMemo(() => candidates[0]!.reduce((bytes, { address }) =>
     bytes + mipmappedTextureBytes(address.width, address.height), 0) <= budget, [budget, candidates]);
   useEffect(() => {
+    if (!baseFits) introDetail?.settle();
+  }, [baseFits, introDetail]);
+  useEffect(() => {
     if (!previewUnavailable) return;
     if (loadMode === "preview") {
       load.current?.fail(previewFailure?.error ?? new Error("Tiled panorama preview is missing"));
@@ -341,22 +345,24 @@ function SphereTileSource({
   }, [baseFits, baseTileCount, load, loadMode, previewFailure, previewUnavailable, sceneLoad, useFullBase]);
   const onPaintable = useCallback((address: SphereTileAddress) => {
     if (!showDetail) return;
-    if (!requireFullCoverage) {
+    const prepareIntro = baseFits && introDetail?.isPending() === true;
+    if (!requireFullCoverage && !prepareIntro) {
       load.current?.ready();
       ready();
       return;
     }
-    if (address.level !== 0 || readyRef.current) return;
+    if (address.level !== 0 || (!prepareIntro && readyRef.current)) return;
     const key = sphereTileKey(address);
     const painted = paintedBase.current;
     painted.add(key);
     if (useFullBase) sceneLoad?.measure(painted.size, baseTileCount);
     if (painted.size === baseTileCount) {
-      handedOffWithBase.current = true;
+      if (requireFullCoverage) handedOffWithBase.current = true;
       ready();
+      introDetail?.settle();
     }
     return () => { painted.delete(key); };
-  }, [baseTileCount, load, ready, requireFullCoverage, sceneLoad, showDetail, useFullBase]);
+  }, [baseFits, baseTileCount, introDetail, load, ready, requireFullCoverage, sceneLoad, showDetail, useFullBase]);
   const previewAddress = useMemo(
     () => sphereTileAddresses({ width: 2, height: 1 }, 0, 2)[0]!,
     [],
@@ -407,7 +413,8 @@ function SphereTileSource({
     const now = performance.now(),
       dpr = gl.getPixelRatio();
     const managerChanged = scratch.manager !== manager;
-    const initialBaseOnly = useFullBase && baseFits && !readyRef.current;
+    const prepareIntro = baseFits && introDetail?.isPending() === true;
+    const initialBaseOnly = prepareIntro || (useFullBase && baseFits && !readyRef.current);
     const loadModeChanged = scratch.loadMode !== loadMode || scratch.initialBaseOnly !== initialBaseOnly;
     const viewUnchanged =
       scratch.fov === camera.fov &&

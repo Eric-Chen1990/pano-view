@@ -394,16 +394,22 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     const scenesHost = useMemo(() => createScenesHost(), []);
     const sceneLoadProgress = useMemo(createSceneLoadProgressStore, []);
     const performanceHost = useMemo(createPanoPerformanceHost, []);
+    const compareHost = useMemo(createCompareHost, []);
+    const compareActive = useSyncExternalStore(
+      compareHost.subscribe,
+      () => compareHost.config !== null,
+      () => false,
+    );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
     const introEnabled = littlePlanetIntro !== false;
     useLayoutEffect(() => {
       if (introEnabled) return;
       const consumeIfReady = ({ status }: ReturnType<typeof sceneLoadProgress.getSnapshot>) => {
-        if (status === "ready" || status === "error") introHost.finish();
+        if (compareActive || status === "ready" || status === "error") introHost.finish();
       };
       consumeIfReady(sceneLoadProgress.getSnapshot());
       return sceneLoadProgress.subscribe(consumeIfReady);
-    }, [introEnabled, introHost, sceneLoadProgress]);
+    }, [compareActive, introEnabled, introHost, sceneLoadProgress]);
     const resumeView = useRef<PanoViewerState | null>(null);
     const screenshot = useMemo(() => createScreenshotHost(rootRef), []);
     const rendererRuntime = usePanoRenderer(renderer, () => {
@@ -422,12 +428,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     useEffect(() => {
       performanceHost.setBackend(rendererRuntime.backend);
     }, [performanceHost, rendererRuntime.backend]);
-    const compareHost = useMemo(createCompareHost, []);
-    const compareActive = useSyncExternalStore(
-      compareHost.subscribe,
-      () => compareHost.config !== null,
-      () => false,
-    );
     const isComparing = useCallback(() => compareHost.config !== null, [compareHost]);
     // VR / Spatial / Compare keep continuous frames; demand mode is opt-in elsewhere.
     const canvasFrameloop =

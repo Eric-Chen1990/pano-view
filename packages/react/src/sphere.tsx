@@ -22,7 +22,7 @@ import { useSceneDetailReporter } from "./scene-detail";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "./scene-load-progress";
 import { usePreviewTexture } from "./preview-texture";
 import { CompareSourceSideContext } from "./compare/view";
-import { useLittlePlanetSource } from "./little-planet/host";
+import { CompareIntroDetailContext, useLittlePlanetSource } from "./little-planet/host";
 import type { Mesh } from "three";
 
 export type SphereProps = {
@@ -162,6 +162,7 @@ export function SphereSource({
 }: SphereProps & { previewOnly?: boolean }) {
   const gl = useThree((state) => state.gl);
   const compareSide = useContext(CompareSourceSideContext);
+  const introDetail = useContext(CompareIntroDetailContext);
   const resolvedPreviewUrl = useMemo(
     () => previewUrl ? resolveUrlAgainstFile(src, previewUrl) : "",
     [previewUrl, src],
@@ -182,6 +183,9 @@ export function SphereSource({
   useLittlePlanetSource(visible && !previewOnly && !compareSide && sceneLoad !== null, loadKey, () => mesh.current);
   const readyRef = useRef(false);
   const detailReporter = useSceneDetailReporter();
+  useEffect(() => {
+    if (showFullTexture || failure || !src) introDetail?.settle();
+  }, [failure, introDetail, showFullTexture, src]);
 
   useEffect(() => {
     readyRef.current = false;

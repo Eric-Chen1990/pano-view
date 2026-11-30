@@ -14,7 +14,7 @@ import {
   type Group,
 } from "three";
 import { resolveAssetUrl } from "../asset-url";
-import { useLittlePlanetSource } from "../little-planet/host";
+import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import {
   publishSceneDetail,
@@ -466,6 +466,7 @@ export function Tile({
   const sourceCamera = useMemo(() => new PerspectiveCamera(), []);
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
+  const introDetail = useContext(CompareIntroDetailContext);
   const multiresConfig = useMemo(() => parseMultires(multires), [multires]);
   const { levels, tileSize } = multiresConfig;
   const multiresToken = `${tileSize}:${levels.join(",")}`;
@@ -565,18 +566,23 @@ export function Tile({
     } else if (useFullBase) {
       sceneLoad?.measure(0, baseLayer.addresses.length);
     }
-  }, [baseFits, baseLayer, load, loadMode, previewFailure, previewTexture, previewUnavailable, ready, sceneLoad, useFullBase]);
+    if (!baseFits) introDetail?.settle();
+  }, [baseFits, baseLayer, introDetail, load, loadMode, previewFailure, previewTexture, previewUnavailable, ready, sceneLoad, useFullBase]);
   const reportDrawableTile = useCallback((address: TileAddress) => {
     load.current?.ready();
-    if (!useFullBase || !baseFits || address.level !== 1 || readyRef.current) return;
+    const prepareIntro = introDetail?.isPending();
+    if (!baseFits || address.level !== 1 || (!prepareIntro && (!useFullBase || readyRef.current))) return;
     const key = tileKey(address);
     const painted = paintedBase.current;
     painted.add(key);
     const total = baseLayer.addresses.length;
     sceneLoad?.measure(painted.size, total);
-    if (painted.size === total) ready();
+    if (painted.size === total) {
+      ready();
+      introDetail?.settle();
+    }
     return () => { painted.delete(key); };
-  }, [baseFits, baseLayer, load, ready, sceneLoad, useFullBase]);
+  }, [baseFits, baseLayer, introDetail, load, ready, sceneLoad, useFullBase]);
 
   const template = urlTemplate ?? buildDefaultTileUrlTemplate();
   const resolveUrl = useMemo(
@@ -670,7 +676,8 @@ export function Tile({
       lastViewport.width !== size.width ||
       lastViewport.height !== size.height ||
       lastViewport.dpr !== pixelRatio;
-    const initialBaseOnly = useFullBase && baseFits && !readyRef.current;
+    const prepareIntro = baseFits && introDetail?.isPending() === true;
+    const initialBaseOnly = prepareIntro || (useFullBase && baseFits && !readyRef.current);
     const updateLod = decideTileLodUpdate({
       loadMode,
       trackedLoadMode: trackedLoadModeRef.current,
@@ -742,7 +749,7 @@ export function Tile({
         frustumRef.current,
       );
 
-      const keepFullBase = useFullBase && baseFits && (initialBaseOnly || loadMode === "base");
+      const keepFullBase = initialBaseOnly || (useFullBase && baseFits && loadMode === "base");
       const nextLayers = keepFullBase ? [baseLayer] : buildLayers(
         targetLevel,
         levels,

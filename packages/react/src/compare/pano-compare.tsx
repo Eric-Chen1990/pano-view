@@ -9,12 +9,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ContextType,
   type ReactNode,
   type RefObject,
 } from "react";
 import type { Group } from "three";
 
 import { CompareRenderer, type PairGroups } from "./renderer";
+import { CompareIntroDetailContext, LittlePlanetIntroContext } from "../little-planet/host";
 import { PanoramaViewContext } from "../panorama-view-runtime";
 import { SceneSource, type SphereScene, type SphereTileScene, type TileScene } from "../scenes";
 import { markSceneVisited, ScenesHostContext } from "../scenes-host";
@@ -68,13 +70,16 @@ export type PanoCompareProps = CompareDividerAppearance & {
   onSceneError?: (event: PanoCompareSceneError) => void;
 };
 
+type IntroPairGroups = PairGroups & { isDetailReady: () => boolean };
+
 function CompareSource({
-  id, side, source, active, onReady, onError,
+  id, side, source, active, introDetail, onReady, onError,
 }: {
   id: string;
   side: PanoCompareSide;
   source: PanoCompareSource;
   active: boolean;
+  introDetail: ContextType<typeof CompareIntroDetailContext>;
   onReady: (side: PanoCompareSide) => void;
   onError: (side: PanoCompareSide, error: unknown) => void;
 }) {
@@ -84,42 +89,55 @@ function CompareSource({
   return (
     <CompareSourceSideContext.Provider value={side}>
       <SceneLoadSourceContext.Provider value={null}>
-        <SceneSource
-          scene={{ ...source, id }}
-          baseOnly={false}
-          previewOnly={!active}
-          visible
-          onReady={() => {
-            ready.current = true;
-            onReady(side);
-          }}
-          onError={(error) => {
-            if (ready.current) return;
-            if (source.type !== "sphere" || previewFailed.current) onError(side, error);
-            else fullFailure.current = { error };
-          }}
-          onPreviewError={() => {
-            previewFailed.current = true;
-            if (!ready.current && fullFailure.current) onError(side, fullFailure.current.error);
-          }}
-        />
+        <CompareIntroDetailContext.Provider value={introDetail}>
+          <SceneSource
+            scene={{ ...source, id }}
+            baseOnly={!active && Boolean(introDetail)}
+            previewOnly={!active && !introDetail}
+            visible
+            onReady={() => {
+              ready.current = true;
+              onReady(side);
+            }}
+            onError={(error) => {
+              if (ready.current) return;
+              if (source.type !== "sphere" || previewFailed.current) onError(side, error);
+              else fullFailure.current = { error };
+            }}
+            onPreviewError={() => {
+              previewFailed.current = true;
+              if (!ready.current && fullFailure.current) onError(side, fullFailure.current.error);
+            }}
+          />
+        </CompareIntroDetailContext.Provider>
       </SceneLoadSourceContext.Provider>
     </CompareSourceSideContext.Provider>
   );
 }
 
 const ComparePair = memo(function ComparePair({
-  scene, active, groups, onReady, onError,
+  scene, active, groups, intro, onReady, onError,
 }: {
   scene: PanoCompareScene;
   active: boolean;
-  groups: RefObject<PairGroups | null>;
+  groups: RefObject<IntroPairGroups | null>;
+  intro: ContextType<typeof LittlePlanetIntroContext>;
   onReady: (scene: PanoCompareScene) => void;
   onError: (event: PanoCompareSceneError) => void;
 }) {
   const before = useRef<Group>(null);
   const after = useRef<Group>(null);
   const ready = useRef(new Set<PanoCompareSide>());
+  const detail = useMemo(() => {
+    if (!intro || intro.isConsumed()) return null;
+    const settled = new Set<PanoCompareSide>();
+    const isPending = () => !intro.isConsumed();
+    return {
+      before: { isPending, settle: () => { settled.add("before"); } },
+      after: { isPending, settle: () => { settled.add("after"); } },
+      isReady: () => settled.size === 2,
+    };
+  }, [intro]);
   const reportReady = (side: PanoCompareSide) => {
     ready.current.add(side);
     if (ready.current.size === 2) onReady(scene);
@@ -127,19 +145,19 @@ const ComparePair = memo(function ComparePair({
   const reportError = (side: PanoCompareSide, error: unknown) => onError({ sceneId: scene.id, side, error });
   useLayoutEffect(() => {
     if (!active || !before.current || !after.current) return;
-    const pair = { before: before.current, after: after.current };
+    const pair = { before: before.current, after: after.current, isDetailReady: detail?.isReady ?? (() => true) };
     groups.current = pair;
     return () => { if (groups.current === pair) groups.current = null; };
-  }, [active, groups]);
+  }, [active, detail, groups]);
   return (
     <>
       <group ref={before} visible={active}>
         <CompareSource id={scene.id} side="before" source={scene.before}
-          active={active} onReady={reportReady} onError={reportError} />
+          active={active} introDetail={detail?.before ?? null} onReady={reportReady} onError={reportError} />
       </group>
       <group ref={after} visible={false}>
         <CompareSource id={scene.id} side="after" source={scene.after}
-          active={active} onReady={reportReady} onError={reportError} />
+          active={active} introDetail={detail?.after ?? null} onReady={reportReady} onError={reportError} />
       </group>
     </>
   );
@@ -153,6 +171,7 @@ export function PanoCompare({
   onSceneReady, onSceneError, renderHotspots,
 }: PanoCompareProps) {
   const host = useContext(CompareHostContext);
+  const intro = useContext(LittlePlanetIntroContext);
   const scenesHost = useContext(ScenesHostContext);
   const controls = useContext(PanoramaViewContext);
   const vrHost = useContext(WebVRRuntimeContext)?.host;
@@ -161,7 +180,7 @@ export function PanoCompare({
     () => vrHost?.snapshot.mode != null,
     () => false,
   );
-  const groups = useRef<PairGroups | null>(null);
+  const groups = useRef<IntroPairGroups | null>(null);
   const transitioning = useRef(false);
   const isTransitioning = useCallback(() => transitioning.current, []);
   const { resolvedId: selectedId } = useSceneSelection({
@@ -208,6 +227,13 @@ export function PanoCompare({
   useLayoutEffect(() => {
     if (compareActive && host) return () => host.setConfig(null);
   }, [compareActive, host]);
+  useLayoutEffect(() => {
+    const pair = groups.current;
+    if (!compareActive || !pair || !intro || intro.isConsumed()) return;
+    const source = { pair };
+    intro.sources.add(source);
+    return () => { intro.sources.delete(source); };
+  }, [compareActive, intro, visible]);
 
   const ready = useCallback((scene: PanoCompareScene) => {
     if (pendingId.current !== scene.id) return;
@@ -227,7 +253,8 @@ export function PanoCompare({
     <TileTextureManagerProvider>
       {[visible, pending].map((scene) => scene && (
         <ComparePair key={scene.id} scene={scene} active={visible === scene}
-          groups={groups} onReady={ready} onError={error} />
+          groups={groups} intro={!vrActive && (!visible || visible === scene) ? intro : null}
+          onReady={ready} onError={error} />
       ))}
       {visible && <Fragment key={visible.id}>{hotspots}</Fragment>}
       {compareActive && <CompareRenderer groups={groups} />}
