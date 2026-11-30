@@ -4,21 +4,43 @@ import {
   type HotspotPosition,
 } from "@ericchen1990/pano-view";
 import { useMemo } from "react";
+import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector3 } from "three";
 
 const CENTER_MARKER = {
   kind: "circle",
-  fill: "rgba(8, 22, 25, 0.28)",
-  stroke: "#fff4de",
-  strokeWidth: 36,
+  // Hotspot hit testing ignores transparent pixels. Keep the center hittable.
+  fill: "rgba(8, 22, 25, 0.08)",
+  stroke: "#627377",
+  strokeWidth: 18,
 } as const;
+const MARKER_SIZE = 44;
+const REFERENCE_FOV = 75;
 
-export function SunGuide({ position, angularSize, onMove }: {
+export function SunGuide({ position, angularSize, showOutline, onMove }: {
   position: HotspotPosition;
   angularSize: number;
+  showOutline: boolean;
   onMove: (position: HotspotPosition) => void;
 }) {
   const { t } = usePlaygroundLanguage();
+  const height = useThree((state) => state.size.height);
+  const extent = MARKER_SIZE / Math.max(MARKER_SIZE, height)
+    * Math.tan(MathUtils.degToRad(REFERENCE_FOV / 2));
+  const markerScale = MathUtils.radToDeg(2 * Math.atan(extent));
+
+  return (
+    <>
+      {showOutline && <SunOutline position={position} angularSize={angularSize} />}
+      <GraphicHotspot id="sun-center-marker" ariaLabel={t("Drag sun center")} graphic={CENTER_MARKER}
+        position={position} width={1} height={1} scale={markerScale} scaleMode="fixed"
+        referenceFov={REFERENCE_FOV} cursor="move" draggable
+        onPositionChange={({ position: next }) => onMove(next)} />
+    </>
+  );
+}
+
+function SunOutline({ position, angularSize }: { position: HotspotPosition; angularSize: number }) {
   const outline = useMemo(() => {
     const center = panoPositionToVector3(position);
     const yaw = MathUtils.degToRad(position.yaw);
@@ -42,9 +64,6 @@ export function SunGuide({ position, angularSize, onMove }: {
         stroke="#081619" strokeWidth={4} strokeOpacity={0.9} />
       <PolylineHotspot id="sun-disc-outline" vertices={outline} interactive={false}
         renderOrder={11} stroke="#fff4de" strokeWidth={2} strokeDashSize={3} strokeGapSize={3} />
-      <GraphicHotspot id="sun-center-marker" ariaLabel={t("Drag sun center")} graphic={CENTER_MARKER}
-        position={position} width={3.8} height={3.8} cursor="move" draggable
-        onPositionChange={({ position: next }) => onMove(next)} />
     </>
   );
 }

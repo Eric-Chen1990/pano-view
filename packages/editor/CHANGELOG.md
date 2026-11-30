@@ -1,5 +1,11 @@
 # @ericchen1990/pano-editor
 
+## 3.8.2
+
+### Patch Changes
+
+- Update the Chinese description of the callout look-at angle so it matches the FOV-scaled radius.
+
 ## 3.8.1
 
 ### Patch Changes

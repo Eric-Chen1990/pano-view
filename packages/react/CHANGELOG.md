@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.27.0
+
+### Minor Changes
+
+- 5970c2b: Add independent light and lens flare styles to `PanoSun`, with colored flare palettes, adjustable flare size, and the existing effect as the default.
+
 ## 5.26.0
 
 ### Minor Changes
