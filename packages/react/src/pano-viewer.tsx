@@ -884,6 +884,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         getView: () =>
           controlsRef.current?.getView() ?? { ...fallbackViewRef.current },
         setView: (view, options) => {
+          if (introHost.isPlaying()) return;
           controlsRef.current?.markUserInteraction();
           controlsRef.current?.setView(view, options);
         },
@@ -986,6 +987,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       [
         bgmHost,
         activateMedia,
+        introHost,
         enterFullscreen,
         exitFullscreen,
         getRendererBackend,

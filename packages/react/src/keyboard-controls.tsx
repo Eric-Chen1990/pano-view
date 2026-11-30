@@ -215,11 +215,10 @@ export function KeyboardControls({
         return;
       }
 
+      event.preventDefault();
       if (controlsRef.current?.isInteractionLocked()) {
         return;
       }
-
-      event.preventDefault();
 
       if (action === "reset") {
         if (!event.repeat) {

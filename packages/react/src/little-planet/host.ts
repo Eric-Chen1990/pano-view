@@ -19,6 +19,7 @@ export function createLittlePlanetIntroHost() {
     sources,
     isConsumed: () => consumed,
     isPlaying: () => disposeActive !== undefined,
+    isInputLocked: () => disposeActive !== undefined || (!consumed && sources.size === 1),
     start(dispose: () => void) {
       consumed = true;
       disposeActive = dispose;

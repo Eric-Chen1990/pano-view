@@ -1123,9 +1123,11 @@ perspective view. It works with `Sphere`, `Tile`, and `SphereTile`, directly or 
 `Scenes` and `ProjectScenes`, on WebGPU and WebGL. With `PanoCompare`, both sides
 animate together once the first pair is ready. The intro waits briefly for the
 full images or complete base tile layers and can start from the available
-previews if detail is slow to load. Pointer or keyboard input can end the intro
-early. Reduced-motion preferences, video, and VR use the regular view. Remount
-the viewer to replay.
+previews if detail is slow to load. The viewer ignores camera input during the
+intro and restores camera control when the animation ends. Camera navigation
+methods return `cancelled` during the intro, and `setView` and `reset` leave the
+view alone while it plays. Reduced-motion preferences, video, and VR use the
+regular view. Remount the viewer to replay.
 
 ### Mobile media activation
 
