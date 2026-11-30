@@ -1,5 +1,12 @@
 # @ericchen1990/pano-view
 
+## 5.28.0
+
+### Minor Changes
+
+- Play the little-planet intro on `PanoCompare`. Both sides animate together once the first pair is ready, waiting briefly for full images or complete base tile layers and starting from previews when detail is slow. Camera input is ignored until the animation ends: navigation methods return `cancelled`, and `setView` and `reset` leave the view unchanged.
+- Change `controls` mouse, keyboard, and touch at runtime. Turning touch off lets gestures scroll the surrounding page, and keyboard events stay on the viewer while camera input is locked.
+
 ## 5.27.0
 
 ### Minor Changes
