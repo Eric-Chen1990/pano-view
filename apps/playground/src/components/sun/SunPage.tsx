@@ -2,13 +2,12 @@ import { PlaygroundVRViewer } from "../webvr/PlaygroundVRViewer";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import {
   PanoSun, Scenes, WebVR, usePanoViewer,
-  type HotspotPosition, type PanoSunProps,
+  type HotspotPosition,
 } from "@ericchen1990/pano-view";
 import { useState, useSyncExternalStore } from "react";
 import { cubeTileJsx, cubeTileProps } from "../../constants";
 import { cn } from "../../cn";
 import {
-  controlInputClassName,
   controlLabelClassName,
   pageControlsClassName,
   pageSectionClassName,
@@ -16,12 +15,18 @@ import {
   segmentedButtonActiveClassName,
   segmentedButtonClassName,
   shellClassName,
+  viewerChromeButtonClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
 import { PageHeading } from "../PageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
+import { SunControls, type SunSettings } from "./SunControls";
 import { SunGuide } from "./SunGuide";
+
+const DEFAULT_APPEARANCE = {
+  lightStyle: "classic", flareStyle: "modern", flareScale: 1,
+} as const;
 
 const SCENARIOS = {
   add: {
@@ -29,6 +34,7 @@ const SCENARIOS = {
     panorama: cubeTileProps(1),
     initialView: { yaw: 120, pitch: 35, fov: 65 },
     settings: {
+      ...DEFAULT_APPEARANCE,
       position: { yaw: 140, pitch: 55 },
       angularSize: 0.55, glowAngularSize: 22, raysAngularSize: 14,
       intensity: 1, disc: 1, glow: 0.55, rays: 0.18, flare: 0.22,
@@ -39,6 +45,7 @@ const SCENARIOS = {
     panorama: cubeTileProps(4),
     initialView: { yaw: -100, pitch: 44, fov: 65 },
     settings: {
+      ...DEFAULT_APPEARANCE,
       position: { yaw: -81, pitch: 63 },
       angularSize: 1.2, glowAngularSize: 26, raysAngularSize: 16,
       intensity: 1, disc: 0, glow: 0.3, rays: 0.12, flare: 0.14,
@@ -48,48 +55,20 @@ const SCENARIOS = {
   label: string;
   panorama: ReturnType<typeof cubeTileProps>;
   initialView: { yaw: number; pitch: number; fov: number };
-  settings: PanoSunProps;
+  settings: SunSettings;
 }>;
 type Scenario = keyof typeof SCENARIOS;
-type SunSettings = typeof SCENARIOS.add.settings;
-type SunPlacement = Pick<SunSettings, "position" | "angularSize">;
-type SunEdit = SunPlacement & { preview: boolean };
+type SunEdit = {
+  settings: SunSettings;
+  placing: boolean;
+  original: boolean;
+};
 
 const SUN_SCENES = Object.entries(SCENARIOS).map(([id, { panorama }]) => ({
   id,
   type: "tile" as const,
   ...panorama,
 }));
-
-function SunSlider({ label, value, min, max, step, suffix = "", onChange }: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  suffix?: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label className={controlLabelClassName}>
-      <span>{label} <span aria-hidden="true">{value.toFixed(step < 1 ? 2 : 1)}{suffix}</span></span>
-      <input
-        className={cn(controlInputClassName, "w-32 p-0 focus-visible:outline-2 focus-visible:outline-[#75cbd3]")}
-        type="range" min={min} max={max} step={step} value={value}
-        onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-      />
-    </label>
-  );
-}
-
-const DIAMETERS = [
-  ["angularSize", "Disc size", 0.2, 6],
-  ["glowAngularSize", "Glow width", 1, 60],
-  ["raysAngularSize", "Ray span", 1, 50],
-] as const;
-const STRENGTHS = [
-  ["intensity", "Intensity"], ["disc", "Disc"], ["glow", "Glow"], ["rays", "Rays"], ["flare", "Lens flare"],
-] as const;
 
 function SunExample({ scenario }: { scenario: Scenario }) {
   const { t } = usePlaygroundLanguage();
@@ -100,21 +79,47 @@ function SunExample({ scenario }: { scenario: Scenario }) {
   const [edit, setEdit] = useState<SunEdit | null>(null);
   const viewer = usePanoViewer();
   const vr = useSyncExternalStore(viewer.subscribeVR, viewer.getVRState, viewer.getVRState);
-  const { position, ...layers } = edit
-    ? { ...settings, position: edit.position, angularSize: edit.angularSize }
-    : settings;
-  const editing = edit !== null && !vr.enabled;
+  const draft = vr.enabled ? null : edit;
+  const currentSettings = draft?.settings ?? settings;
+  const { position, ...layers } = currentSettings;
+  const placing = draft?.placing === true;
 
-  function focusSun(target: HotspotPosition) {
-    void viewer.lookTo(target, { fov: Math.min(12, viewer.getView().fov), duration: 0 });
+  function updateSettings(patch: Partial<SunSettings>) {
+    setEdit((current) => current && { ...current, settings: { ...current.settings, ...patch } });
   }
 
-  function moveSun(next: HotspotPosition) {
-    setEdit((current) => current && { ...current, position: next });
+  function moveSun(position: HotspotPosition) {
+    updateSettings({ position });
+  }
+
+  function renderEditActions(draft: SunEdit) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 [&>button]:focus-visible:outline-2 [&>button]:focus-visible:outline-[#75cbd3]"
+        role="group" aria-label={t("Sun editing controls")}>
+        <button type="button" className={segmentedButtonClassName} aria-pressed={draft.original}
+          onClick={() => setEdit((current) => current && { ...current, original: !current.original, placing: false })}>
+          {t("Show original")}
+        </button>
+        <button type="button" className={segmentedButtonClassName} onClick={() => setEdit(null)}>{t("Cancel")}</button>
+        <button type="button" className={cn(segmentedButtonClassName, segmentedButtonActiveClassName)}
+          onClick={() => {
+            setSettings(draft.settings);
+            setEdit(null);
+          }}>{t("Done")}</button>
+      </div>
+    );
+  }
+
+  function renderControls(draft: SunEdit, className?: string) {
+    return (
+      <SunControls settings={draft.settings} placing={draft.placing} onChange={updateSettings}
+        onTogglePlacement={() => setEdit((current) => current && { ...current, placing: !current.placing, original: false })}
+        onFocusSun={() => void viewer.moveTo(draft.settings.position)} className={className} />
+    );
   }
 
   const layerProps = Object.entries(layers)
-    .map(([name, value]) => `        ${name}={${value}}`)
+    .map(([name, value]) => `        ${name}={${JSON.stringify(value)}}`)
     .join("\n");
   const code = `import { PanoSun, PanoViewer, Tile } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
@@ -133,47 +138,40 @@ ${layerProps}${enabled ? "" : "\n        enabled={false}"}
 
   return (
     <>
-      <div className={pageControlsClassName}>
-        <button
-          className={cn(segmentedButtonClassName, "disabled:opacity-50")} type="button"
-          aria-pressed={enabled} disabled={editing}
-          onClick={() => setEnabled((value) => !value)}
-        >{t("Sun effect")}</button>
-        {!vr.enabled && !editing && (
-          <button className={segmentedButtonClassName} type="button" onClick={() => {
-            setEdit({ position, angularSize: layers.angularSize, preview: false });
-            focusSun(position);
-          }}>{t("Edit sun")}</button>
-        )}
-        {vr.available && !vr.enabled && !editing && (
-          <button className={segmentedButtonClassName} type="button" onClick={() => void viewer.enterVR()}>{t("Enter VR")}</button>
-        )}
-      </div>
+      <section className={pageControlsClassName} aria-labelledby="sun-controls-heading">
+        <div className="grid gap-1.5">
+          <h2 id="sun-controls-heading" className={cn(controlLabelClassName, "m-0 font-normal")}>
+            {t("Sunlight controls")}
+          </h2>
+          {draft ? renderEditActions(draft) : (
+            <div className="flex flex-wrap gap-2 [&>button]:focus-visible:outline-2 [&>button]:focus-visible:outline-[#75cbd3]">
+              <button className={segmentedButtonClassName} type="button" aria-pressed={enabled}
+                onClick={() => setEnabled((value) => !value)}>{t("Sun effect")}</button>
+              {!vr.enabled && (
+                <button className={segmentedButtonClassName} type="button"
+                  onClick={() => setEdit({ settings, placing: false, original: false })}>{t("Edit sun")}</button>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
       <PlaygroundVRViewer
-        viewer={viewer} vrMenuEnabled={!editing} aria-label={t(label)} initialView={initialView} minFov={5}
-        onPanoramaClick={editing ? (event) => {
+        viewer={viewer} vrMenuEnabled={!draft} aria-label={t(label)} initialView={initialView} minFov={5}
+        onPanoramaClick={placing ? (event) => {
           if (event.button === 0) moveSun(event.position);
         } : undefined}
-        renderOverlay={() => editing && edit && (
-          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center sm:inset-x-4 sm:bottom-4">
-            <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#3e6c73] bg-[#081619]/95 px-3 py-2 text-[#f5fbfc] sm:max-w-xl"
-              role="group" aria-label={t("Sun editing controls")}>
-              <p className="m-0 basis-full text-xs text-[#b9d7db]">{t("Select a point in the sky or drag the center marker.")}</p>
-              <SunSlider label={t("Disc size")} value={edit.angularSize} min={0.2} max={6} step={0.01} suffix="°"
-                onChange={(angularSize) => setEdit((current) => current && { ...current, angularSize })} />
-              <button type="button" className={segmentedButtonClassName} onClick={() => focusSun(edit.position)}>{t("Focus sun")}</button>
-              <button type="button"
-                className={cn(segmentedButtonClassName, "aria-pressed:border-[#75cbd3] aria-pressed:bg-[#173136]")}
-                aria-pressed={edit.preview}
-                onClick={() => setEdit((current) => current && { ...current, preview: !current.preview })}>{t("Preview light")}</button>
-              <button type="button" className={segmentedButtonClassName} onClick={() => setEdit(null)}>{t("Cancel")}</button>
-              <button type="button" className={cn(segmentedButtonClassName, segmentedButtonActiveClassName)}
-                onClick={() => {
-                  setSettings((current) => ({ ...current, position: edit.position, angularSize: edit.angularSize }));
-                  setEdit(null);
-                }}>{t("Done")}</button>
-            </div>
+        renderOverlay={({ isFullscreen, size }) => draft ? isFullscreen && (
+          <div className={cn(
+            "pointer-events-auto absolute grid gap-4 overflow-y-auto overscroll-contain rounded-lg border border-line bg-[#081619]/95 p-3",
+            size.width >= 768 ? "right-3 top-3 w-76" : "inset-x-2 bottom-2",
+          )} style={{ maxHeight: size.width >= 768 ? Math.max(0, size.height - 24) : size.height * 0.45 }}>
+            {renderEditActions(draft)}
+            {renderControls(draft)}
           </div>
+        ) : vr.available && !vr.enabled && (
+          <button type="button"
+            className={cn(viewerChromeButtonClassName, "pointer-events-auto absolute right-3 bottom-3 focus-visible:outline-2 focus-visible:outline-[#75cbd3]")}
+            onClick={() => void viewer.enterVR()}>{t("Enter VR")}</button>
         )}
         style={{ height: playgroundViewerHeight }}
       >
@@ -192,38 +190,17 @@ ${layerProps}${enabled ? "" : "\n        enabled={false}"}
             setEdit(null);
           }}
         />
-        <PanoSun {...layers} position={position} enabled={editing ? edit.preview : enabled} />
-        {editing && <SunGuide position={position} angularSize={layers.angularSize} onMove={moveSun} />}
+        <PanoSun {...currentSettings} enabled={draft ? !placing && !draft.original : enabled} />
+        {draft && !draft.original && (
+          <SunGuide position={position} angularSize={layers.angularSize} showOutline={placing} onMove={moveSun} />
+        )}
       </PlaygroundVRViewer>
-      <div className={pageControlsClassName} role="group" aria-label={t("Sun placement and size")}>
-        {(["yaw", "pitch"] as const).map((axis) => {
-          const limit = axis === "yaw" ? 180 : 90;
-          return (
-            <SunSlider key={axis} label={axis === "yaw" ? t("Yaw") : t("Pitch")}
-              value={position[axis]} min={-limit} max={limit} step={0.1} suffix="°"
-              onChange={(value) => {
-                const next = { ...position, [axis]: value };
-                if (editing) moveSun(next);
-                else setSettings((current) => ({ ...current, position: next }));
-              }} />
-          );
-        })}
-        {DIAMETERS.filter(([key]) => !editing || key !== "angularSize").map(([key, name, min, max]) => (
-          <SunSlider key={key} label={t(name)} value={layers[key]} min={min} max={max} step={0.01} suffix="°"
-            onChange={(value) => setSettings((current) => ({ ...current, [key]: value }))} />
-        ))}
-      </div>
-      <div className={pageControlsClassName} role="group" aria-label={t("Light strength")}>
-        {STRENGTHS.map(([key, name]) => (
-          <SunSlider key={key} label={t(name)} value={settings[key]} min={0} max={1} step={0.01}
-            onChange={(value) => setSettings((current) => ({ ...current, [key]: value }))} />
-        ))}
-      </div>
+      {draft && renderControls(draft, "border-b border-line p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]")}
       <ExampleCode
         react={{
           code: code,
           label: "PanoSun",
-          blurb: t("Copy the current sun position, sizes, and strengths."),
+          blurb: t("Copy the current sun settings and styles."),
         }}
       />
     </>

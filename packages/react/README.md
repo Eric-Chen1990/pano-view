@@ -2446,8 +2446,13 @@ import { PanoSun, PanoViewer, Sphere } from "@ericchen1990/pano-view";
 | `disc`, `glow`, `rays`, `flare` | `1`, `0.55`, `0.18`, `0.22` | Individual layer strengths, from `0` to `1` |
 | `enabled`, `intensity` | `true`, `1` | Master switch and strength from `0` to `1` |
 | `color` | `"#fff4de"` | Hex tint for the glow, rays, and flare |
+| `lightStyle` | `"classic"` | Original glow and rays, `"soft"` for a diffused halo, or `"starburst"` for six sharp rays |
+| `flareStyle` | Original round flare | `"modern"` for subdued reflections, `"vintage"` for warm haze and an arc, `"cinema"` for cool clipped reflections with chromatic edges, or `"anamorphic"` for a blue streak and oval ghosts |
+| `flareScale` | `1` | Flare size multiplier, from `0.5` to `2` |
 
-In the [sunlight Playground](https://pano-view-playground.vercel.app/sun), choose **Edit sun** to zoom in. Click the image or drag the center marker to align the sun, then adjust **Disc size** until the outline fits and select **Done**. Use **Preview light** to compare the effect with the photo, then copy the generated props. With an overexposed photo, align the center and set the glow width independently. For a tour, update the sun props in `Scenes.onSceneReady`. Use `enabled` or `intensity` to control visibility when the photographed sky contains occluders. Shadows and reflections come from the source panorama.
+Set the light and flare styles independently. Use `PANO_SUN_LIGHT_STYLES` and `PANO_SUN_FLARE_STYLES` to populate a picker. Each explicitly selected flare style uses an RGB approximation of wavelength-dependent reflections and chromatic aberration, with color varying across individual ghosts. Pass `color` for a single tint across the flare. Omitting `flareStyle` or passing an unrecognized style uses the original round flare with a single tint. Set `flare={0}` to hide it.
+
+In the [sunlight Playground](https://pano-view-playground.vercel.app/sun), **Edit sun** opens a single panel and preserves the current view. Drag the center marker to move the sun, or enable **Click panorama to place sun** for click-to-place and a disc outline. Use **Show original** to compare the effect with the photo. Select **Done** to apply the changes and copy the generated props. For a tour, update the sun props in `Scenes.onSceneReady`. Use `enabled` or `intensity` to control visibility when the photographed sky contains occluders. Shadows and reflections come from the source panorama.
 
 ## PanoGrid
 

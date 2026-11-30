@@ -3,7 +3,11 @@ import test from "node:test";
 import { Euler, MathUtils, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3, WebGPUCoordinateSystem } from "three";
 import { panoPositionToVector3 } from "../src/hotspot/coordinates";
 import { raycastPanoramaEventSurface } from "../src/panorama-event-surface";
-import { projectSunFlare, resolveSun } from "../src/sun/sun-settings";
+import {
+  PANO_SUN_FLARE_STYLES, PANO_SUN_LIGHT_STYLES, projectSunFlare, resolveSun,
+  type PanoSunProps,
+} from "../src/sun/sun-settings";
+import { createSpectralFlareTexture, createSunTexture } from "../src/sun/sun-texture";
 
 const position = { yaw: 0, pitch: 0 };
 
@@ -32,6 +36,73 @@ test("sun layers can be turned off independently or together", () => {
   assert.equal(resolveSun({ position, disc: 0, glow: 0, rays: 0, flare: 0 }), null);
   assert.equal(resolveSun({ position, enabled: false }), null);
   assert.equal(resolveSun({ position, intensity: 0 }), null);
+});
+
+test("sun light and lens flare presets are independent and preserve legacy defaults", () => {
+  const defaults = resolveSun({ position });
+  assert.deepEqual(defaults, resolveSun({ position, lightStyle: "classic", flareScale: 1 }));
+  assert.equal(defaults?.flareStyle, undefined);
+  assert.deepEqual(defaults, resolveSun({
+    position,
+    lightStyle: "unknown" as PanoSunProps["lightStyle"],
+    flareStyle: "unknown" as PanoSunProps["flareStyle"],
+    flareScale: NaN,
+  }));
+  for (const lightStyle of PANO_SUN_LIGHT_STYLES) {
+    for (const flareStyle of PANO_SUN_FLARE_STYLES) {
+      assert.deepEqual(resolveSun({ position, lightStyle, flareStyle }), { ...defaults, lightStyle, flareStyle });
+    }
+  }
+  assert.equal(resolveSun({ position, flareScale: -1 })?.flareScale, 0.5);
+  assert.equal(resolveSun({ position, flareScale: 1.5 })?.flareScale, 1.5);
+  assert.equal(resolveSun({ position, flareScale: 5 })?.flareScale, 2);
+});
+
+test("light styles change the glow and ray masks while preserving the disc", () => {
+  const mask = (...args: Parameters<typeof createSunTexture>) => {
+    const texture = createSunTexture(...args);
+    const data = texture.image.data;
+    texture.dispose();
+    return data;
+  };
+  const disc = mask("disc");
+  for (const style of PANO_SUN_LIGHT_STYLES) assert.deepEqual(mask("disc", style), disc);
+  for (const layer of ["glow", "rays"] as const) {
+    const [classic, soft, starburst] = PANO_SUN_LIGHT_STYLES.map((style) => mask(layer, style));
+    assert.notDeepEqual(classic, soft);
+    assert.notDeepEqual(classic, starburst);
+    assert.notDeepEqual(soft, starburst);
+  }
+  assert.notDeepEqual(mask("flare"), mask("spot"));
+  assert.notDeepEqual(mask("streak"), mask("spot"));
+});
+
+test("spectral flare textures separate color bands within each ghost", () => {
+  for (const layer of ["flare", "clipped", "spot", "streak"] as const) {
+    const texture = createSpectralFlareTexture(layer);
+    const { data, width } = texture.image;
+    const pixel = (x: number, y: number) => {
+      const offset = (y * width + x) * 4;
+      return Array.from(data.slice(offset, offset + 4));
+    };
+    const center = pixel(64, 64);
+    const fringe = layer === "streak" ? pixel(64, 69) : pixel(layer === "spot" ? 97 : 105, 64);
+    assert.ok(center[3] > 0 && fringe[3] > 0);
+    assert.notDeepEqual(center.slice(0, 3), fringe.slice(0, 3));
+    assert.equal(pixel(width - 1, 64)[3], 0);
+    texture.dispose();
+  }
+});
+
+test("clipped reflections and crescents have incomplete contours", () => {
+  for (const layer of ["clipped", "crescent"] as const) {
+    const texture = createSpectralFlareTexture(layer);
+    const { data, width } = texture.image;
+    const alpha = (x: number) => data[(64 * width + x) * 4 + 3];
+    assert.ok(alpha(102) > 100);
+    assert.equal(alpha(width - 1 - 102), 0);
+    texture.dispose();
+  }
 });
 
 test("flare fades at the viewport edge and vanishes behind the camera", () => {
