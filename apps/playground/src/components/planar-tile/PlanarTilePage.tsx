@@ -11,7 +11,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -44,9 +44,8 @@ ${options}      style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
     <main className={shellClassName}>
       <SiteHeader />
       <section className={`${pageSectionClassName} mt-8`} aria-labelledby="planar-tile-title">
-        <PageHeading
+        <ExamplePageHeading
           id="planar-tile-title"
-          eyebrow={t("Start")}
           title={t("Tiled flat image")}
           description={t("Drag to pan, scroll or pinch to zoom, and choose Fit to see the full image.")}
         />

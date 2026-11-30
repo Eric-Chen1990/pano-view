@@ -28,7 +28,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -182,9 +182,8 @@ export function MapPage() {
     <main className={shellClassName}>
       <SiteHeader />
       <section className={cn(pageSectionClassName, "mt-8")} aria-labelledby="map-title">
-        <PageHeading
+        <ExamplePageHeading
           id="map-title"
-          eyebrow={t("Scenes")}
           title={t("Floor plan map")}
           description={t("Icons switch scenes. The active sector rotates with panorama yaw. Zoom scales only the floor image; icons and the radar keep their screen size.")}
         />

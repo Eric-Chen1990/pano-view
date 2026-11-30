@@ -28,7 +28,7 @@ import {
 import { BlendSelect } from "./BlendSelect";
 import { CodeSnippet } from "../CodeSnippet";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -174,9 +174,8 @@ export function SceneTransitionPage() {
         aria-labelledby="transition-bench-title"
         className={cn(pageSectionClassName, "mt-8")}
       >
-        <PageHeading
+        <ExamplePageHeading
           id="transition-bench-title"
-          eyebrow={t("Scenes")}
           title={t("Blend between scenes")}
           description={t(status)}
         />

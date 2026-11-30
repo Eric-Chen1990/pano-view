@@ -6,14 +6,16 @@ import { cn } from "../cn";
 import { HEADER_LINKS } from "../links";
 import {
   matchPlaygroundRoute,
+  PLAYGROUND_CATALOG_ID,
   playgroundNavSections,
+  type PlaygroundExampleRoute,
   type PlaygroundNavGroupId,
 } from "../routes";
 
 const NAV_BREAKPOINT_PX = 1280;
 
 const inlineLinkClassName =
-  "border border-transparent bg-transparent px-[9px] py-[7px] font-mono text-[0.64rem] tracking-[0.06em] text-[#769198] uppercase no-underline transition hover:border-[#3e6c73] hover:text-[#dcecef]";
+  "border border-transparent bg-transparent px-[9px] py-[7px] font-mono text-[0.64rem] tracking-[0.06em] text-[#769198] uppercase no-underline transition hover:border-[#3e6c73] hover:text-[#dcecef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 const inlineLinkActiveClassName =
   "border-[#3e6c73] text-[#dcecef] shadow-[inset_0_-2px_0_0_#df6b42]";
@@ -169,13 +171,18 @@ function LanguageMenu() {
 export function SiteHeader() {
   const { locale, t } = usePlaygroundLanguage();
   const activeRoute = matchPlaygroundRoute(window.location.pathname);
+  const activeGroupId = activeRoute.group ?? null;
   const sections = playgroundNavSections();
+  const homePath = getPlaygroundHomePath(locale);
   const navId = useId();
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const mobileTriggerRef = useRef<HTMLElement>(null);
+  const mobilePanelRef = useRef<HTMLElement>(null);
   const desktopNavRef = useRef<HTMLElement>(null);
   const openGroupIdRef = useRef<PlaygroundNavGroupId | null>(null);
   const buttonRefs = useRef(new Map<PlaygroundNavGroupId, HTMLButtonElement>());
   const [openGroupId, setOpenGroupId] = useState<PlaygroundNavGroupId | null>(null);
+  const [mobileGroupId, setMobileGroupId] = useState(activeGroupId);
 
   function updateOpenGroupId(next: PlaygroundNavGroupId | null) {
     openGroupIdRef.current = next;
@@ -195,14 +202,21 @@ export function SiteHeader() {
       }
     }
 
-    function closeMobile() {
-      detailsRef.current?.removeAttribute("open");
+    function closeMobile(restoreFocus: boolean) {
+      const menu = detailsRef.current;
+      if (!menu?.open) {
+        return;
+      }
+      menu.open = false;
+      if (restoreFocus) {
+        mobileTriggerRef.current?.focus();
+      }
     }
 
     function onPointerDown(event: PointerEvent) {
       const menu = detailsRef.current;
       if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
-        closeMobile();
+        closeMobile(false);
       }
       if (
         openGroupIdRef.current &&
@@ -217,13 +231,13 @@ export function SiteHeader() {
       if (event.key !== "Escape") {
         return;
       }
-      closeMobile();
+      closeMobile(Boolean(detailsRef.current?.contains(document.activeElement)));
       closeDesktop(true);
     }
 
     function onResize() {
       if (window.innerWidth >= NAV_BREAKPOINT_PX) {
-        closeMobile();
+        closeMobile(false);
       } else {
         closeDesktop(false);
       }
@@ -249,12 +263,43 @@ export function SiteHeader() {
     buttonRefs.current.get(id)?.focus();
   }
 
+  function scrollToCurrentMobileExample() {
+    const panel = mobilePanelRef.current;
+    if (!panel) return;
+
+    panel.scrollTop = 0;
+    const currentLink = panel.querySelector('a[aria-current="page"]');
+    if (!currentLink) return;
+
+    const link = currentLink.getBoundingClientRect();
+    const panelTop = panel.getBoundingClientRect().top + panel.clientTop;
+    const overflow = link.bottom - panelTop - panel.clientHeight;
+    if (overflow > 0) {
+      panel.scrollTop = Math.ceil(overflow);
+    }
+  }
+
+  function renderExampleLink(route: PlaygroundExampleRoute, className: string, id?: string) {
+    const isCurrent = activeRoute.path === route.path;
+    return (
+      <a
+        aria-current={isCurrent ? "page" : undefined}
+        className={cn(menuLinkClassName, className, isCurrent && menuLinkActiveClassName)}
+        href={route.path}
+        id={id}
+        key={route.path}
+      >
+        {t(route.navLabel)}
+      </a>
+    );
+  }
+
   return (
     <header className="relative z-20 flex items-center justify-between gap-2 border-b border-[#244047] pb-[17px]">
       <a
         aria-label={t("Pano View home")}
         className="inline-flex min-h-11 shrink-0 items-center gap-2 text-base font-extrabold tracking-[-0.06em] text-[#f5fbfc] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        href={getPlaygroundHomePath(locale)}
+        href={homePath}
       >
         <img
           alt=""
@@ -274,7 +319,7 @@ export function SiteHeader() {
         ref={desktopNavRef}
       >
         {sections.map((section, index) => {
-          const isCurrent = activeRoute.group === section.id;
+          const isCurrent = activeGroupId === section.id;
           const open = openGroupId === section.id;
           const panelId = `${navId}-${section.id}`;
           return (
@@ -285,7 +330,8 @@ export function SiteHeader() {
                 className={cn(
                   inlineLinkClassName,
                   "inline-flex items-center gap-1.5 whitespace-nowrap",
-                  (isCurrent || open) && inlineLinkActiveClassName,
+                  isCurrent && inlineLinkActiveClassName,
+                  open && "border-[#3e6c73] bg-[#08191d] text-[#dcecef]",
                 )}
                 onClick={() => updateOpenGroupId(open ? null : section.id)}
                 onKeyDown={(event) => {
@@ -311,17 +357,7 @@ export function SiteHeader() {
                 }}
                 type="button"
               >
-                {isCurrent ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="text-[0.58rem] text-[#769198]">{t(section.label)}</span>
-                    <span aria-hidden className="text-[#df6b42]">
-                      /
-                    </span>
-                    <span>{t(activeRoute.navLabel)}</span>
-                  </span>
-                ) : (
-                  t(section.label)
-                )}
+                {t(section.label)}
                 <ChevronIcon open={open} />
               </button>
               {open ? (
@@ -353,21 +389,9 @@ export function SiteHeader() {
                     }
                   }}
                 >
-                  {section.routes.map((route, routeIndex) => (
-                    <a
-                      aria-current={activeRoute.path === route.path ? "page" : undefined}
-                      className={cn(
-                        menuLinkClassName,
-                        "whitespace-nowrap",
-                        activeRoute.path === route.path && menuLinkActiveClassName,
-                      )}
-                      href={route.path}
-                      id={`${panelId}-link-${routeIndex}`}
-                      key={route.path}
-                    >
-                      {t(route.navLabel)}
-                    </a>
-                  ))}
+                  {section.routes.map((route, routeIndex) =>
+                    renderExampleLink(route, "whitespace-nowrap", `${panelId}-link-${routeIndex}`),
+                  )}
                 </div>
               ) : null}
             </div>
@@ -378,41 +402,65 @@ export function SiteHeader() {
         <ProjectLinks className="max-[380px]:hidden" />
         <LanguageMenu />
       </div>
-      <details className="group relative min-[1280px]:hidden" ref={detailsRef}>
+      <details
+        className="group relative min-[1280px]:hidden"
+        onToggle={(event) => {
+          if (event.currentTarget.open) {
+            scrollToCurrentMobileExample();
+          } else {
+            setMobileGroupId(activeGroupId);
+          }
+        }}
+        ref={detailsRef}
+      >
         <summary
           aria-label={t("Open playground pages")}
           className="flex size-9 cursor-pointer list-none items-center justify-center border border-[#3e6c73] text-[#dcecef] transition hover:border-[#75cbd3] marker:content-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent group-open:border-[#df6b42] [&::-webkit-details-marker]:hidden"
+          ref={mobileTriggerRef}
         >
           <MenuIcon />
           <CloseIcon />
         </summary>
         <nav
           aria-label={t("Playground pages")}
-          className={cn(
-            menuPanelClassName,
-            "absolute right-0 mt-1.5 w-60",
-          )}
+          className={cn(menuPanelClassName, "absolute right-0 mt-1.5 w-60")}
+          ref={mobilePanelRef}
         >
-          {sections.map((section, index) => (
-            <div className={cn(index > 0 && "mt-1 border-t border-[#244047] pt-1")} key={section.id}>
-              <p className="px-3 pt-1.5 pb-1 font-mono text-[0.6rem] tracking-[0.08em] text-[#75cbd3] uppercase">
-                {t(section.label)}
-              </p>
-              {section.routes.map((route) => (
-                <a
-                  aria-current={activeRoute.path === route.path ? "page" : undefined}
+          {sections.map((section) => {
+            const open = mobileGroupId === section.id;
+            const panelId = `${navId}-mobile-${section.id}`;
+            return (
+              <div className="border-b border-[#244047]" key={section.id}>
+                <button
+                  aria-controls={panelId}
+                  aria-expanded={open}
                   className={cn(
                     menuLinkClassName,
-                    activeRoute.path === route.path && menuLinkActiveClassName,
+                    "flex min-h-11 w-full items-center justify-between gap-2 text-left text-[#75cbd3]",
+                    activeGroupId === section.id && "bg-[#102b31] text-[#dcecef]",
                   )}
-                  href={route.path}
-                  key={route.path}
+                  onClick={() => setMobileGroupId(open ? null : section.id)}
+                  type="button"
                 >
-                  {t(route.navLabel)}
-                </a>
-              ))}
-            </div>
-          ))}
+                  {t(section.label)}
+                  <ChevronIcon open={open} />
+                </button>
+                <div hidden={!open} id={panelId}>
+                  {section.routes.map((route) => renderExampleLink(route, "flex min-h-10 items-center pl-6"))}
+                </div>
+              </div>
+            );
+          })}
+          <a
+            className={cn(menuLinkClassName, "flex min-h-11 items-center text-[#75cbd3]")}
+            href={`${homePath}#${PLAYGROUND_CATALOG_ID}`}
+            onClick={() => {
+              trackCta("browse_examples", `#${PLAYGROUND_CATALOG_ID}`);
+              if (detailsRef.current) detailsRef.current.open = false;
+            }}
+          >
+            {t("All examples")}
+          </a>
           <ProjectLinks className="mt-1 border-t border-[#244047] px-2 pt-1 min-[380px]:hidden" />
         </nav>
       </details>

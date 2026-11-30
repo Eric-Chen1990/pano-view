@@ -1,16 +1,14 @@
 import type { ReactNode } from "react";
 import { pageSectionClassName, shellClassName } from "../ui";
-import { PageHeading } from "./PageHeading";
+import { ExamplePageHeading } from "./ExamplePageHeading";
 import { SiteHeader } from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 
 export function ExamplePage({
-  eyebrow,
   title,
   description,
   children,
 }: {
-  eyebrow: string;
   title: string;
   description: string;
   children: ReactNode;
@@ -22,9 +20,8 @@ export function ExamplePage({
         className={`${pageSectionClassName} mt-8`}
         aria-labelledby="example-title"
       >
-        <PageHeading
+        <ExamplePageHeading
           id="example-title"
-          eyebrow={eyebrow}
           title={title}
           description={description}
         />

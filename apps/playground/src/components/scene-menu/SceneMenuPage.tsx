@@ -25,7 +25,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -225,9 +225,8 @@ export function SceneMenuPage() {
         aria-labelledby="scene-menu-bench-title"
         className={cn(pageSectionClassName, "mt-8")}
       >
-        <PageHeading
+        <ExamplePageHeading
           id="scene-menu-bench-title"
-          eyebrow={t("Scenes")}
           title={t("Layout the scene list")}
           description={t(status)}
         />

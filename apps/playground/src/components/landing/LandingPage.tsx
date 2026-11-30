@@ -1,5 +1,6 @@
+import { useEffect, useRef } from "react";
 import { usePlaygroundLanguage } from "../../i18n/language";
-import { playgroundNavSections } from "../../routes";
+import { PLAYGROUND_CATALOG_ID, playgroundNavSections } from "../../routes";
 import { PAGE_META } from "../../page-meta";
 import { trackCta, trackDemoOpened, trackInstallCopied } from "../../analytics";
 import { installViewer, installViewerPeers } from "../../guides/examples";
@@ -45,6 +46,17 @@ const featuredDemos = [
 
 export function LandingPage() {
   const { locale, t } = usePlaygroundLanguage();
+  const catalogRef = useRef<HTMLElement>(null);
+  const catalogHash = `#${PLAYGROUND_CATALOG_ID}`;
+
+  useEffect(() => {
+    // A direct link can arrive before React mounts the fragment target.
+    if (window.location.hash === catalogHash) {
+      catalogRef.current?.focus({ preventScroll: true });
+      catalogRef.current?.scrollIntoView();
+    }
+  }, [catalogHash]);
+
   return (
     <main className={shellClassName}>
       <SiteHeader />
@@ -68,8 +80,8 @@ export function LandingPage() {
           </div>
           <a
             className="font-mono text-xs tracking-[0.08em] text-[#75cbd3] uppercase"
-            href="#example-catalog"
-            onClick={() => trackCta("browse_examples", "#example-catalog")}
+            href={catalogHash}
+            onClick={() => trackCta("browse_examples", catalogHash)}
           >{t("Browse all examples →")}</a>
         </div>
         <div className="mt-7 grid gap-4 lg:grid-cols-3">
@@ -97,9 +109,11 @@ export function LandingPage() {
       </section>
 
       <section
-        id="example-catalog"
+        id={PLAYGROUND_CATALOG_ID}
         aria-labelledby="catalog-title"
         className="border-t border-line py-10"
+        ref={catalogRef}
+        tabIndex={-1}
       >
         <p className={monoLabelClassName}>{t("Examples by learning task")}</p>
         <h2 id="catalog-title" className={`${sectionHeadingTitleClassName} mt-2`}>{t("Choose a focused topic or a complete integration.")}</h2>

@@ -22,7 +22,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { PlaygroundVRViewer } from "../webvr/PlaygroundVRViewer";
@@ -216,9 +216,8 @@ export function ContextMenuPage() {
         aria-labelledby="context-menu-title"
         className={cn(pageSectionClassName, "mt-8")}
       >
-        <PageHeading
+        <ExamplePageHeading
           id="context-menu-title"
-          eyebrow={t("Interaction")}
           title={t("Custom right-click menu")}
           description={t(lastAction)}
         />

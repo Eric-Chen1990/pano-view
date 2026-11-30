@@ -26,7 +26,7 @@ import { SiteHeader } from "../SiteHeader";
 import { SiteFooter } from "../SiteFooter";
 import { ExampleCode } from "../ExampleCode";
 import { CodeSnippet } from "../CodeSnippet";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { ComposedHotspotDialog } from "../overlays/composed-dialog-example";
 import composedDialogCode from "../overlays/composed-dialog-example.tsx?raw";
 import { POPUPS_BY_SCENE, type PopupSelection } from "./tour-content";
@@ -347,9 +347,8 @@ export function ImmersiveTourPage() {
         className={cn(pageSectionClassName, "mt-8")}
         aria-labelledby="overlay-title"
       >
-        <PageHeading
+        <ExamplePageHeading
           id="overlay-title"
-          eyebrow={t("Projects & tools")}
           title={t("Immersive tour")}
           description={t("Combine scene navigation, shared dialogs, media, models and VR. Each marker opens its own content; the arrow navigates to the next scene.")}
         />

@@ -176,7 +176,6 @@ ${sourceProps}
 }`;
   return (
     <ExamplePage
-      eyebrow={t("Start")}
       title={t(demoContent["/basics"].title)}
       description={t(demoContent["/basics"].description)}
     >

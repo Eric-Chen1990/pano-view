@@ -24,7 +24,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -149,9 +149,8 @@ ${optionalWeatherProps}      />
     <main className={shellClassName}>
       <SiteHeader />
       <section aria-labelledby="weather-title" className={cn(pageSectionClassName, "mt-8")}>
-        <PageHeading
+        <ExamplePageHeading
           id="weather-title"
-          eyebrow={t("Scenes")}
           title={t("360° weather")}
           description={t("Try nine spatial rain and snow effects in a panoramic viewer with adjustable intensity and wind.")}
         />

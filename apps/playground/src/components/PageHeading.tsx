@@ -13,14 +13,14 @@ export function PageHeading({
   description,
 }: {
   id: string;
-  eyebrow: string;
+  eyebrow?: string;
   title: ReactNode;
   description?: ReactNode;
 }) {
   return (
     <div className={pageHeadingWrapClassName}>
       <div>
-        <p className={eyebrowClassName}>{eyebrow}</p>
+        {eyebrow && <p className={eyebrowClassName}>{eyebrow}</p>}
         <h1 className={pageHeadingTitleClassName} id={id}>
           {title}
         </h1>

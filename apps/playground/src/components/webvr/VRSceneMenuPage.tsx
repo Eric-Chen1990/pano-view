@@ -21,7 +21,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -83,9 +83,8 @@ export function VRSceneMenuPage() {
     <main className={shellClassName}>
       <SiteHeader />
       <section className={`${pageSectionClassName} mt-8`} aria-labelledby="vr-scene-menu-title">
-        <PageHeading
+        <ExamplePageHeading
           id="vr-scene-menu-title"
-          eyebrow={t("Immersive")}
           title={t("VR scene menu")}
           description={t("Configure a spatial scene menu: compare layouts, pagination and appearance. Enter VR, then gaze at the menu button until the reticle fills. Open the advanced settings to customize behavior and titles.")}
         />

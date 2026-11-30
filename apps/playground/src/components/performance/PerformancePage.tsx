@@ -120,7 +120,6 @@ export function PerformancePage() {
 
   return (
     <ExamplePage
-      eyebrow={t("Start")}
       title={t("Performance monitor")}
       description={t(
         "Watch FPS, frame time, draw calls, and the active renderer backend. Switch frameloop or multi-pass modes to see how the counters respond.",

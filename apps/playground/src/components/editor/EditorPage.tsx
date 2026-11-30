@@ -14,7 +14,7 @@ import { ExampleCode } from "../ExampleCode";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { pageSectionClassName, playgroundWorkspaceHeight, shellClassName } from "../../ui";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 
 const sampleProjectUrl = "/fixtures/projects/editor/v4/project.json";
 
@@ -100,9 +100,8 @@ export function EditorPage() {
     <main className={shellClassName}>
       <SiteHeader />
       <section className={`${pageSectionClassName} mt-8`} aria-labelledby="editor-title">
-        <PageHeading
+        <ExamplePageHeading
           id="editor-title"
-          eyebrow={t("Projects & tools")}
           title={t(demoContent["/editor"].title)}
           description={t(demoContent["/editor"].description)}
         />
