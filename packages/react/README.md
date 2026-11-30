@@ -21,6 +21,7 @@ Try the components in the [live playground](https://pano-view-playground.vercel.
 - [PlanarTileViewer](#planartileviewer)
 - [Exported components](#exported-components)
 - [PanoViewer](#panoviewer)
+  - [Choosing a frame loop](#choosing-a-frame-loop)
 - [DOM overlays and dialogs](#dom-overlays-and-dialogs)
 - [Sphere](#sphere)
 - [PanoVideo](#panovideo)
@@ -1073,7 +1074,7 @@ which use their spherical center. Hotspot ids must be unique within a viewer.
 - `minFov` / `maxFov` — default `30` / `100`. Used as FOV bounds when `viewLimits.fov` is not set.
 - `viewLimits` — camera-center yaw / pitch / fov ranges; scene-level limits override matching axes. See [Camera-center limits](#camera-center-limits).
 - `dpr` — canvas pixel ratio, default `[1, 2]` (clamped device pixel ratio). A single number is also accepted.
-- `frameloop` — `"always"` (default) renders every display frame. `"demand"` renders only after input, animations, media, or other wakes, which is better for battery when the view is idle. Forced back to `"always"` while WebVR / XR, Spatial UI, or Compare is active.
+- `frameloop` — `"always"` (default) or `"demand"`. See [Choosing a frame loop](#choosing-a-frame-loop).
 - `controls` — `false` disables all user input. An object configures shared options and `mouse` / `touch` / `keyboard` channels; see [Mouse, touch, and keyboard controls](#mouse-touch-and-keyboard-controls). Shared defaults: `enabled` `true`, `inertia` `true`, `invert` `false`, `bouncingLimits` `false`, `frictionStop` `0.01`, `rotateSpeed` `0.35`, `zoomSpeed` `0.08`, `rotateDamping` / `zoomDamping` `14` / `16`. Omit `fovSpeed` for no extra cap: mouse wheel clamps each step `deltaY * zoomSpeed` to `±fovSpeed`; keyboard zoom compares degrees-per-second × frame time against `fovSpeed`.
 - `cursors` — `true` / omit uses grab / grabbing / pointer / move; `false` leaves the canvas cursor unchanged; an object overrides those four states.
 - `contextMenu` — `true` / omit mounts Reset view + Fullscreen; `false` skips the default menu; an object can change appearance or `items` / `prepend` / `append`. See [PanoContextMenu](#panocontextmenu).
@@ -1082,6 +1083,19 @@ which use their spherical center. Hotspot ids must be unique within a viewer.
 - `onViewChange` — `{ yaw, pitch, fov }` in degrees.
 - `onPanoramaClick` / `onPanoramaDoubleClick` / `onPanoramaPointerMove` — panorama pointer events with `position` (yaw / pitch), `nativeEvent`, `button`, `buttons`, `clientX`, `clientY`, and optional `pointerId`.
 - Other standard `div` props (`className`, `style`, `id`, …) are accepted; conflicting `onChange` and `contextMenu` are omitted from the type.
+
+### Choosing a frame loop
+
+Choose based on what the canvas needs to draw while the visitor is idle. `frameloop` is a `PanoViewer` prop, so the same setting applies across the scenes it displays.
+
+| Playground option | When to choose it |
+| --- | --- |
+| **Always render** (`frameloop="always"`, default) | Choose it when the canvas is expected to keep changing without user input, such as a 360° video on a loop, continuous auto-rotation, or a custom Three.js animation. The viewer keeps rendering every display frame, including during idle periods. Keep the default for mixed-content tours if you are unsure how every animation requests frames. |
+| **On demand** (`frameloop="demand"`) | Choose it for mostly still content, such as a photo panorama or a tiled tour with static hotspots. The viewer can stop drawing after the motion settles and resume for built-in controls, camera moves, or scene transitions. Long idle periods are where this mode can reduce rendering work and power use. |
+
+Built-in video and continuous effects such as `AutoRotate` and `PanoWeather` request frames while active, so expect little idle savings during sustained playback or motion. An imperative camera, material, or object change in custom React Three Fiber code needs to request a frame with `invalidate()` when the canvas is idle, and keep requesting frames while an animation runs. A `useFrame` callback alone waits for a frame that is already scheduled. If a custom animation freezes until you drag, keep `"always"` or update the animation to request frames.
+
+The viewer uses `"always"` while WebVR / XR, Spatial UI, or Compare is active, even if you pass `"demand"`.
 
 ### Little Planet Intro
 
@@ -1922,7 +1936,7 @@ Sampling starts only while at least one monitor is mounted, so other pages pay n
 Notes:
 
 - `cpuTimeMs` is JavaScript time from the start of the Fiber frame to after the draw. It is not GPU time.
-- In `frameloop="demand"`, FPS counts frames that actually rendered in the last second. Gaps longer than 1 second are treated as idle and excluded from average or max frame time, so an idle viewer does not look artificially slow.
+- In `frameloop="demand"`, each FPS sample counts frames rendered in the preceding second. The monitor can hold its last reading while the canvas is idle. Drag the view to resume rendering and collect new samples. Gaps longer than 1 second are excluded from average and max frame time. See [Choosing a frame loop](#choosing-a-frame-loop).
 - While a monitor is active on WebGL, the viewer temporarily sets `renderer.info.autoReset = false` and resets once per Fiber frame so multi-pass draws (Little Planet, portals, compare) accumulate into one frame total. WebGPU already resets once per animation frame. The previous `autoReset` value is restored when the last monitor unmounts.
 - Confirm the live backend with `viewer.getRendererBackend()`; the panel label follows the same value.
 
