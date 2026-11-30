@@ -26,7 +26,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -188,9 +188,8 @@ export function FilterPage() {
         aria-labelledby="filter-bench-title"
         className={cn(pageSectionClassName, "mt-8")}
       >
-        <PageHeading
+        <ExamplePageHeading
           id="filter-bench-title"
-          eyebrow={t("Media")}
           title={t("Real-time color adjustments")}
           description={t("Adjust exposure, color and local detail on panoramic images and video.")}
         />

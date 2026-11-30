@@ -25,7 +25,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { cn } from "../../cn";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 
 const projectUrl = "/fixtures/projects/tour/project-v2.json";
 
@@ -126,9 +126,8 @@ export function ProjectPage() {
         className={cn(pageSectionClassName, "mt-8")}
         aria-labelledby="project-title"
       >
-        <PageHeading
+        <ExamplePageHeading
           id="project-title"
-          eyebrow={t("Projects & tools")}
           title={t(demoContent["/project"].title)}
           description={t(demoContent["/project"].description)}
         />

@@ -9,7 +9,7 @@ import { SiteHeader } from "../SiteHeader";
 import { SiteFooter } from "../SiteFooter";
 import { GEO_MAP, GEO_MAP_SOURCES, OPEN_STREET_MAP } from "./geo-map-example";
 import { pageSectionClassName, playgroundViewerHeight, shellClassName } from "../../ui";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 
 const TOUR = "/fixtures/projects/tour/project.json";
 
@@ -66,9 +66,8 @@ export function GeoMapPage() {
   return <main className={shellClassName}>
     <SiteHeader />
     <section className={`${pageSectionClassName} mt-8`} aria-labelledby="geo-map-title">
-      <PageHeading
+      <ExamplePageHeading
         id="geo-map-title"
-        eyebrow={t("Scenes")}
         title={t("Online scene map")}
         description={t("Choose a map marker to switch scenes. The example uses points near the Golden Gate Bridge in San Francisco.")}
       />

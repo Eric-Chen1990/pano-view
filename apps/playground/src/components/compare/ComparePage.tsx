@@ -78,7 +78,6 @@ export function PanoramaComparison() {
 
   return (
     <ExamplePage
-      eyebrow={t("Scenes")}
       title={t("Panorama comparison")}
       description={t("Drag either image to look around. Choose how the two panoramas share the viewer.")}
     >

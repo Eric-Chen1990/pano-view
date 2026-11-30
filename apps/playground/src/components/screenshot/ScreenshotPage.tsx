@@ -116,7 +116,6 @@ export function ScreenshotPage() {
 
   return (
     <ExamplePage
-      eyebrow={t("Interaction")}
       title={t("Panorama screenshot")}
       description={t("Drag to frame the view, then choose which layers to capture. Preview the result and download it as a PNG or JPEG.")}
     >

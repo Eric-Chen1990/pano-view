@@ -25,7 +25,7 @@ import {
 } from "../../ui";
 import { CodeSnippet } from "../CodeSnippet";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { PlaygroundVRViewer } from "../webvr/PlaygroundVRViewer";
@@ -206,9 +206,8 @@ export function VideoPage() {
         aria-labelledby="video-bench-title"
         className={cn(pageSectionClassName, "mt-8")}
       >
-        <PageHeading
+        <ExamplePageHeading
           id="video-bench-title"
-          eyebrow={t("Media")}
           title={t(demoContent["/video"].title)}
           description={t(demoContent["/video"].description)}
         />

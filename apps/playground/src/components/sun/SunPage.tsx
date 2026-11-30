@@ -18,7 +18,7 @@ import {
   viewerChromeButtonClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { SunControls, type SunSettings } from "./SunControls";
@@ -214,9 +214,8 @@ export function SunPage() {
     <main className={shellClassName}>
       <SiteHeader />
       <section aria-labelledby="sun-heading" className={cn(pageSectionClassName, "mt-8")}>
-        <PageHeading
+        <ExamplePageHeading
           id="sun-heading"
-          eyebrow={t("Scenes")}
           title={t("Panorama sunlight")}
           description={t("Add sunlight to a 360° panorama or enhance an existing sun with adjustable glow, rays, and lens flare.")}
         />

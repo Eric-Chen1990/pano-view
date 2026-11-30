@@ -1,8 +1,9 @@
 import { usePlaygroundLanguage } from "../../i18n/language";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { eyebrowClassName, sectionHeadingTitleClassName, shellClassName } from "../../ui";
+import { sectionHeadingTitleClassName, shellClassName } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
+import { ExampleCategory } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { buildHotspotBenchSnippet } from "./build-hotspot-snippet";
@@ -43,7 +44,7 @@ export function HotspotBenchPage() {
         className="grid items-end gap-[clamp(24px,5vw,64px)] py-[clamp(28px,4vw,48px)] pr-0 pb-[31px] grid-cols-[minmax(0,1.2fr)_minmax(300px,0.64fr)] max-[760px]:grid-cols-1 max-[760px]:gap-[22px] max-[760px]:py-7 max-[760px]:pb-[27px]"
       >
         <div>
-          <p className={eyebrowClassName}>{t("Interaction")}</p>
+          <ExampleCategory />
           <h1
             className={`${sectionHeadingTitleClassName} mt-2`}
             id="page-title"

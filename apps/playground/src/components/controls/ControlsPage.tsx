@@ -172,7 +172,6 @@ export function ControlsPage() {
         : gyroExample;
   return (
     <ExamplePage
-      eyebrow={t("Start")}
       title={t("View controls")}
       description={t("Learn direct input and imperative view navigation, then try automatic rotation or device orientation independently. The fullscreen button stays inside the viewer.")}
     >

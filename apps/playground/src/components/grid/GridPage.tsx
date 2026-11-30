@@ -16,7 +16,7 @@ import {
   shellClassName,
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
-import { PageHeading } from "../PageHeading";
+import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
@@ -96,9 +96,8 @@ export function PanoramaGrid() {
     <main className={shellClassName}>
       <SiteHeader />
       <section aria-labelledby="grid-title" className={cn(pageSectionClassName, "mt-8")}>
-        <PageHeading
+        <ExamplePageHeading
           id="grid-title"
-          eyebrow={t("Start")}
           title={t("Panorama grid")}
           description={t(
             "A debug grid that forms panorama space without an image. Switch sphere or cube, then adjust line color and density.",

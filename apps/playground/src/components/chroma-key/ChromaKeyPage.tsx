@@ -76,7 +76,6 @@ ${Object.entries(props)
 
   return (
     <ExamplePage
-      eyebrow={t("Media")}
       title={t("Chroma key")}
       description={t("Remove a solid color from an image or video hotspot and blend the subject into a panorama.")}
     >
