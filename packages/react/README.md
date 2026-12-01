@@ -916,6 +916,21 @@ The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows b
 
 Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
 
+```tsx
+<PanoOverlay>
+  <PanoAnnotations
+    anchor={{ align: "bottom-left", inset: { left: 16, bottom: 56 } }}
+    appearance={{ theme: "light", accent: "#096777" }}
+    defaultCollapsed
+    defaultStroke={{ color: "#40c8ff", width: 6, opacity: 0.85 }}
+  />
+</PanoOverlay>
+```
+
+- `anchor` defaults to `top-left` with an 8 px inset on each side. It accepts the four corner and four centered edge alignments, with one inset in CSS pixels or separate values per side. The toolbar stays within the visible part of the viewer. Changing the anchor or insets resets its position after a manual move.
+- `appearance.theme` defaults to `dark`. Use `light` for a white panel. `background`, `color`, and `accent` override the panel background, foreground, and interactive accent.
+- `defaultCollapsed` and `defaultStroke` are read on mount. By default the toolbar is expanded and new marks use `#ff453a` at 4 px with opacity `1`. Set a `#RRGGBB` color, a width from 1 to 16 px, or an opacity from `0.05` to `1` in steps of `0.05`.
+
 ## DOM overlays and dialogs
 
 Prefer `PanoOverlay` for ordinary DOM UI outside the Three.js tree. It mounts on the viewer plane inside the fullscreen root, so chrome stays visible when the viewer goes fullscreen. Place it as a direct child of `PanoViewer` (or inside a Fragment under it) beside scene content. `renderOverlay` remains supported for callback-style mounts.

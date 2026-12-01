@@ -869,6 +869,21 @@ import "@ericchen1990/pano-view/styles.css";
 
 在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持箭头、方框、圆圈和手绘。点击已有标注可修改颜色、线宽和透明度。右键点击标注可发起删除确认，右键点击空白处返回浏览。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
 
+```tsx
+<PanoOverlay>
+  <PanoAnnotations
+    anchor={{ align: "bottom-left", inset: { left: 16, bottom: 56 } }}
+    appearance={{ theme: "light", accent: "#096777" }}
+    defaultCollapsed
+    defaultStroke={{ color: "#40c8ff", width: 6, opacity: 0.85 }}
+  />
+</PanoOverlay>
+```
+
+- `anchor` 默认在左上角（`top-left`），四边各留 8 px。支持四角和每条边的中点，边距可以统一设置，也可以按边分别设置，单位为 CSS 像素。工具栏保持在查看器的可视区域内，修改锚点或边距会重新对齐，即使用户已经移动过工具栏。
+- `appearance.theme` 默认是 `dark`，使用 `light` 可获得白色背景。`background`、`color` 和 `accent` 可分别覆盖面板背景色、前景色和交互强调色。
+- `defaultCollapsed` 和 `defaultStroke` 在首次挂载时读取。默认展开，笔刷为 `#ff453a`、4 px、完全不透明。颜色使用 `#RRGGBB`，线宽可设为 1–16 px，不透明度可设为 `0.05`–`1`，步长为 `0.05`。
+
 ## DOM Overlay 与弹窗
 
 普通 DOM 界面优先使用 `PanoOverlay`，位于 Three.js 渲染树之外，挂在全屏根节点内的查看器平面上，因此全屏时仍可见。把它作为 `PanoViewer` 的直接子节点（或包在其下的 Fragment 里），与场景内容并列。`renderOverlay` 仍可用，适合回调式挂载：

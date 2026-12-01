@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type RefOb
 import { usePanoOverlay } from "../overlay/pano-overlay";
 import { usePanoUiTranslation } from "../ui-translation";
 import type { Point, StrokeStyle } from "./geometry";
+import type { PanoAnnotationsProps } from "./pano-annotations";
 import type { AnnotationTool } from "./surface";
 
 const tools = [
@@ -17,7 +18,40 @@ const colors = [
   ["#40c8ff", "Blue"], ["#bf78f2", "Purple"], ["#ffffff", "White"], ["#101820", "Black"],
 ] as const;
 
-export const defaultStroke: StrokeStyle = { color: colors[0][0], width: 4, opacity: 1 };
+const defaultStroke: StrokeStyle = { color: colors[0][0], width: 4, opacity: 1 };
+const maxStrokeWidth = 16;
+const maxTransparency = 95;
+const transparencyStep = 5;
+
+function hexColor(value?: string) {
+  const match = value?.trim().match(/^#?([0-9a-f]{6})$/i);
+  return match ? `#${match[1]!.toLowerCase()}` : undefined;
+}
+
+export function resolveDefaultStroke({ color, width = defaultStroke.width, opacity = defaultStroke.opacity }: Partial<StrokeStyle> = {}): StrokeStyle {
+  const transparency = Number.isFinite(opacity)
+    ? Math.max(0, Math.min(maxTransparency, Math.round((1 - opacity) * 100 / transparencyStep) * transparencyStep))
+    : 0;
+  return {
+    color: hexColor(color) ?? defaultStroke.color,
+    width: Number.isFinite(width) ? Math.max(1, Math.min(maxStrokeWidth, Math.round(width))) : defaultStroke.width,
+    opacity: (100 - transparency) / 100,
+  };
+}
+
+function toolbarInset(value = 8) {
+  return Number.isFinite(value) ? Math.max(0, value) : 8;
+}
+
+function fitInsets(space: number, start: number, end: number) {
+  // Leave room for a touch button, its border and padding, and a scrollbar.
+  const limit = Math.max(0, space - 70);
+  const before = Math.min(start, space);
+  const after = Math.min(end, space);
+  const total = before + after;
+  const scale = total > limit ? limit / total : 1;
+  return [before * scale, after * scale] as const;
+}
 
 function Icon({ path }: { path: string }) {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
@@ -76,8 +110,7 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
   const t = usePanoUiTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const customButton = useRef<HTMLButtonElement>(null);
-  const match = draft?.trim().match(/^#?([0-9a-f]{6})$/i);
-  const customColor = match ? `#${match[1]!.toLowerCase()}` : undefined;
+  const customColor = hexColor(draft ?? undefined);
   const usesCustomColor = !colors.some(([color]) => color === style.color);
 
   function closePicker() {
@@ -134,7 +167,7 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
             label={t("Line width")}
             value={style.width}
             min={1}
-            max={16}
+            max={maxStrokeWidth}
             unit=" px"
             onPreview={(width) => onPreviewStyle({ width })}
             onCommit={(width) => onStyle({ width })}
@@ -144,8 +177,8 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
             label={t("Transparency")}
             value={Math.round((1 - style.opacity) * 100)}
             min={0}
-            max={95}
-            step={5}
+            max={maxTransparency}
+            step={transparencyStep}
             unit="%"
             onPreview={(transparency) => onPreviewStyle({ opacity: (100 - transparency) / 100 })}
             onCommit={(transparency) => onStyle({ opacity: (100 - transparency) / 100 })}
@@ -183,9 +216,11 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
 }
 
 export function AnnotationToolbar({
-  tool, style, locked, canUndo, canRedo, hasMarks, selectedId,
+  anchor, defaultCollapsed, tool, style, locked, canUndo, canRedo, hasMarks, selectedId,
   onTool, onExit, onStyle, onPreviewStyle, onUndo, onRedo, onDelete, onClear, browseButtonRef,
 }: {
+  anchor: PanoAnnotationsProps["anchor"];
+  defaultCollapsed: boolean;
   tool: AnnotationTool;
   style: StrokeStyle;
   locked: boolean;
@@ -205,27 +240,52 @@ export function AnnotationToolbar({
 }) {
   const t = usePanoUiTranslation();
   const { size } = usePanoOverlay();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [position, setPosition] = useState<Point | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ id: number; origin: Point; offset: Point } | null>(null);
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
-  const inset = 8;
+  const { align = "top-left", inset } = anchor ?? {};
+  const insets = typeof inset === "number" ? { left: inset, right: inset, top: inset, bottom: inset } : inset;
+  const left = toolbarInset(insets?.left);
+  const right = toolbarInset(insets?.right);
+  const top = toolbarInset(insets?.top);
+  const bottom = toolbarInset(insets?.bottom);
   const showStyle = !collapsed && !locked && (selectedId !== null || tool !== "browse");
 
   useLayoutEffect(() => {
     if (selectedId !== null) setCollapsed(false);
   }, [selectedId]);
 
+  useLayoutEffect(() => {
+    drag.current = null;
+    setPosition(null);
+  }, [align, left, right, top, bottom]);
+
+  const [minX, rightInset] = fitInsets(size.width, left, right);
+  const [minY, bottomInset] = fitInsets(size.height, top, bottom);
+  const availableWidth = size.width - minX - rightInset;
+  const availableHeight = size.height - minY - bottomInset;
+  const maxX = minX + Math.max(0, availableWidth - measured.width);
+  const maxY = minY + Math.max(0, availableHeight - measured.height);
+
   function clamp(point: Point): Point {
     return {
-      x: Math.max(inset, Math.min(point.x, size.width - measured.width - inset)),
-      y: Math.max(inset, Math.min(point.y, size.height - measured.height - inset)),
+      x: Math.max(minX, Math.min(point.x, maxX)),
+      y: Math.max(minY, Math.min(point.y, maxY)),
     };
   }
 
-  const displayed = clamp(position ?? { x: inset, y: inset });
+  const displayed = position ? clamp(position) : {
+    x: align.endsWith("left") ? minX : align.endsWith("right") ? maxX : (minX + maxX) / 2,
+    y: align.startsWith("top") ? minY : align.startsWith("bottom") ? maxY : (minY + maxY) / 2,
+  };
+
+  function moveTo(point: Point) {
+    const next = clamp(point);
+    if (next.x !== displayed.x || next.y !== displayed.y) setPosition(next);
+  }
 
   useLayoutEffect(() => {
     const node = panel.current;
@@ -256,23 +316,24 @@ export function AnnotationToolbar({
     const current = drag.current;
     if (current?.id !== event.pointerId) return;
     event.stopPropagation();
-    setPosition(clamp({
+    moveTo({
       x: current.offset.x + event.clientX - current.origin.x,
       y: current.offset.y + event.clientY - current.origin.y,
-    }));
+    });
   }
 
   return (
     <div
       className="pano-annotation-toolbar"
+      data-align={align}
       ref={panel}
       role="group"
       aria-label={t("Annotation tools")}
       style={{
         left: displayed.x, top: displayed.y,
-        maxWidth: Math.max(0, size.width - 2 * inset),
-        maxHeight: Math.max(0, size.height - 2 * inset),
-        visibility: size.width > 0 && size.height > 0 ? undefined : "hidden",
+        maxWidth: availableWidth,
+        maxHeight: availableHeight,
+        visibility: availableWidth > 0 && availableHeight > 0 ? undefined : "hidden",
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
@@ -301,10 +362,10 @@ export function AnnotationToolbar({
             event.preventDefault();
             event.stopPropagation();
             const step = event.shiftKey ? 2 : 12;
-            setPosition(clamp({
+            moveTo({
               x: displayed.x + (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0),
               y: displayed.y + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0),
-            }));
+            });
           }}
         ><Icon path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" /></button>}
         <button
@@ -315,10 +376,7 @@ export function AnnotationToolbar({
           aria-label={t(collapsed ? "Expand annotation toolbar" : "Collapse annotation toolbar")}
           title={t(collapsed ? "Expand annotation toolbar" : "Collapse annotation toolbar")}
           onClick={() => {
-            if (!collapsed) {
-              setPosition(displayed);
-              onTool("browse");
-            }
+            if (!collapsed) onTool("browse");
             setCollapsed(!collapsed);
             toggle.current?.focus({ preventScroll: true });
           }}
@@ -347,7 +405,7 @@ export function AnnotationToolbar({
       {showStyle && <StrokeControls
         key={selectedId ?? tool}
         style={style}
-        stacked={size.width < 324}
+        stacked={availableWidth < 324}
         onStyle={onStyle}
         onPreviewStyle={onPreviewStyle}
       />}

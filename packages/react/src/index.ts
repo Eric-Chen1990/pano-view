@@ -1,4 +1,5 @@
 export { PanoAnnotations } from "./annotations/pano-annotations";
+export type { PanoAnnotationsProps } from "./annotations/pano-annotations";
 export { PanoCompare } from "./compare/pano-compare";
 export type { PanoCompareProps, PanoCompareScene, PanoCompareSceneError, PanoCompareSource } from "./compare/pano-compare";
 export type { PanoCompareLayout, PanoComparePresentation, PanoCompareSide } from "./compare/view";

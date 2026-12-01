@@ -1,11 +1,30 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import type { PanoOverlayAlign, PanoOverlayCollapseEdge } from "../overlay/align";
 import { usePanoOverlay } from "../overlay/pano-overlay";
 import { IDLE_SCENE_LOAD_PROGRESS, SceneLoadProgressContext } from "../scene-load-progress";
 import { AnnotationActions } from "./actions";
 import { annotationPaths, type Annotation, type Point, type StrokeStyle } from "./geometry";
 import { AnnotationContext } from "./host";
 import { AnnotationSurface, type AnnotationTool } from "./surface";
-import { AnnotationToolbar, defaultStroke } from "./toolbar";
+import { AnnotationToolbar, resolveDefaultStroke } from "./toolbar";
+
+export type PanoAnnotationsProps = {
+  /** Screen anchor and spacing in CSS pixels. Defaults to top-left with 8px on each edge. */
+  anchor?: {
+    align?: PanoOverlayAlign;
+    inset?: number | Partial<Record<PanoOverlayCollapseEdge, number>>;
+  };
+  appearance?: {
+    theme?: "dark" | "light";
+    background?: string;
+    color?: string;
+    accent?: string;
+  };
+  /** Show only the expand button on mount. Defaults to false. */
+  defaultCollapsed?: boolean;
+  /** Initial brush on mount. Use #RRGGBB, a width of 1–16px, and an opacity of 0.05–1. */
+  defaultStroke?: Partial<StrokeStyle>;
+};
 
 type History = {
   past: Array<readonly Annotation[]>;
@@ -17,7 +36,7 @@ const emptyHistory: History = { past: [], present: [], future: [] };
 const emptyProgress = () => IDLE_SCENE_LOAD_PROGRESS;
 
 /** Session-local classroom markup. Mount one inside a PanoViewer's PanoOverlay. */
-export function PanoAnnotations() {
+export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, defaultStroke }: PanoAnnotationsProps) {
   const context = useContext(AnnotationContext);
   const progressStore = useContext(SceneLoadProgressContext);
   const { size, isFullscreen } = usePanoOverlay();
@@ -27,7 +46,7 @@ export function PanoAnnotations() {
   const progress = useSyncExternalStore(progressStore.subscribe, progressStore.getSnapshot, emptyProgress);
   const cameraReady = useSyncExternalStore(host.subscribe, () => host.getCamera() !== null, () => false);
   const [tool, setTool] = useState<AnnotationTool>("browse");
-  const [brush, setBrush] = useState(defaultStroke);
+  const [brush, setBrush] = useState(() => resolveDefaultStroke(defaultStroke));
   const [selected, setSelected] = useState<number | null>(null);
   const [actions, setActions] = useState<{ id: number; anchor: Point; confirm: boolean } | null>(null);
   const actionTrigger = useRef<HTMLElement | null>(null);
@@ -172,8 +191,14 @@ export function PanoAnnotations() {
     }
   }
 
+  const appearanceStyle: CSSProperties & Partial<Record<`--pano-annotation-${"background" | "color" | "accent"}`, string>> = {
+    "--pano-annotation-background": appearance?.background,
+    "--pano-annotation-color": appearance?.color,
+    "--pano-annotation-accent": appearance?.accent,
+  };
+
   return (
-    <div className="pano-annotations" data-pano-screenshot-exclude="">
+    <div className="pano-annotations" data-pano-annotation-theme={appearance?.theme ?? "dark"} style={appearanceStyle} data-pano-screenshot-exclude="">
       <AnnotationSurface
         host={host}
         tool={mode}
@@ -192,6 +217,8 @@ export function PanoAnnotations() {
         onBrowse={exitEditing}
       />
       <AnnotationToolbar
+        anchor={anchor}
+        defaultCollapsed={defaultCollapsed}
         tool={activeTool}
         style={style}
         locked={!ready}
