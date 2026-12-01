@@ -1,5 +1,17 @@
 # @ericchen1990/pano-view
 
+## 5.31.0
+
+### Minor Changes
+
+- Customize classroom annotations and tune drag and zoom inertia.
+
+  `PanoAnnotations` accepts `anchor`, `appearance`, `defaultCollapsed`, and `defaultStroke`. The toolbar can sit on any overlay edge, use a light or dark theme, start collapsed, and open with a chosen brush. Right-click a mark to confirm deletion. Changing a mark's width redraws its geometry. `PanoAnnotationsProps` is exported.
+
+  `controls` on `PanoViewer` accepts `inertiaStrength`, `inertiaDamping`, `zoomInertiaStrength`, and `zoomInertiaDamping` for rotation and field-of-view coasting. Strength ranges from `0` to `3` and defaults to `1`; `0` disables that gesture's coasting. Damping ranges from `1` to `32` per second. Rotation defaults to `8`, wheel zoom to `6`, and pinch zoom to `12`.
+
+  `PlanarTileViewer` accepts `minScale` and reports its automatic upper limit through `onAutoMaxScaleChange`. `PlanarTileViewer` and `PlanarTileCompare` accept `zoomDamping` and a `PlanarDragMotion` `dragMotion`, with separate pan and zoom inertia. Pan damping defaults to `12` per second. Zoom strength inherits the pan strength; wheel zoom damping defaults to `6`, and pinch zoom damping inherits the pan damping.
+
 ## 5.30.0
 
 ### Minor Changes
