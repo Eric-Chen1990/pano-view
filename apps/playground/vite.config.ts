@@ -4,10 +4,10 @@ import react from "@vitejs/plugin-react";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import { defineConfig } from "vite";
 import { playgroundAiDocs } from "./ai-docs-plugin";
-import { assetProxy, playgroundAssets } from "./assets-plugin";
+import { assetProxy, devAssetProxy, playgroundAssets } from "./assets-plugin";
 import { playgroundSeo } from "./seo-plugin";
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
   appType: "mpa",
   build: {
     rollupOptions: {
@@ -18,10 +18,10 @@ export default defineConfig({
     },
   },
   plugins: [react(), tailwindcss(), basicSsl(), playgroundAssets(), playgroundSeo(), playgroundAiDocs()],
-  publicDir: false,
+  publicDir: command === "serve" && !isPreview ? "public" : false,
   server: {
     host: true,
-    proxy: assetProxy,
+    proxy: devAssetProxy,
   },
   preview: {
     proxy: assetProxy,
@@ -84,4 +84,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));
