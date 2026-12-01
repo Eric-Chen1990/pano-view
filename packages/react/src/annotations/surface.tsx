@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type PointerE
 import type { PerspectiveCamera } from "three";
 import { createPanoramaTap } from "../video/panorama-tap";
 import { usePanoUiTranslation } from "../ui-translation";
-import { anchorPaths, clampPoint, drawingPaths, hitsPaths, projectPaths, type Annotation, type DrawingTool, type Point, type Size, type StrokeStyle } from "./geometry";
+import { annotationPaths, clampPoint, createAnnotation, drawingPaths, hitsPaths, projectPaths, type Annotation, type DrawingTool, type Point, type Size, type StrokeStyle } from "./geometry";
 import type { createAnnotationHost } from "./host";
 
 export type AnnotationTool = "browse" | DrawingTool;
@@ -67,7 +67,7 @@ function isDrawing(tool: AnnotationMode): tool is DrawingTool {
 }
 
 export function AnnotationSurface({
-  host, tool, marks, selected, style, size, viewportKey, canvasRef, onAdd, onSelect, onBrowse,
+  host, tool, marks, selected, style, size, viewportKey, canvasRef, onAdd, onSelect, onActions, onBrowse,
 }: {
   host: ReturnType<typeof createAnnotationHost>;
   tool: AnnotationMode;
@@ -79,6 +79,7 @@ export function AnnotationSurface({
   canvasRef: RefObject<HTMLCanvasElement | null>;
   onAdd: (mark: Omit<Annotation, "id">) => void;
   onSelect: (id: number | null) => void;
+  onActions: (point: Point, id: number | null) => void;
   onBrowse: () => void;
 }) {
   const t = usePanoUiTranslation();
@@ -134,7 +135,10 @@ export function AnnotationSurface({
         } else {
           if (lastCamera) lastCamera.copy(camera);
           else lastCamera = camera.clone();
-          projectedMarks = marks.map((mark) => projectPaths(mark.paths, camera, size));
+          projectedMarks = marks.map((mark) => {
+            const width = mark.id === selected ? style.width : mark.width;
+            return projectPaths(annotationPaths(mark, width), camera, size);
+          });
         }
       }
 
@@ -254,6 +258,30 @@ export function AnnotationSurface({
     };
   }, [canvasRef, hitMark, host, marks.length, onSelect, pointAt, tool]);
 
+  useLayoutEffect(() => {
+    if (tool === "browse" && !marks.length) return;
+    const canvas = canvasRef.current;
+    const viewer = canvas?.closest<HTMLElement>("[data-pano-viewer]");
+    if (!canvas || !viewer) return;
+
+    const openActions = (event: MouseEvent) => {
+      if (event.target !== canvas && event.target !== host.getInputSurface()) return;
+      const camera = host.getCamera();
+      const bounds = canvas.getBoundingClientRect();
+      if (!camera || !bounds.width || !bounds.height) return;
+      const point = pointAt(bounds, event);
+      const hit = hitMark(point, camera, 6);
+      if (hit === null && tool === "browse") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDraft();
+      onActions(point, hit);
+    };
+
+    viewer.addEventListener("contextmenu", openActions, true);
+    return () => viewer.removeEventListener("contextmenu", openActions, true);
+  }, [cancelDraft, canvasRef, hitMark, host, marks.length, onActions, pointAt, tool]);
+
   function start(point: Point, pointerId: number | null) {
     const camera = host.getCamera();
     if (!camera || size.width <= 0 || size.height <= 0) return false;
@@ -297,7 +325,7 @@ export function AnnotationSurface({
     const dy = Math.abs(point.y - start.y);
     if (tool === "rectangle" && (dx < 4 || dy < 4)) return;
     if ((tool === "arrow" || tool === "circle") && Math.hypot(dx, dy) < 4) return;
-    onAdd({ ...style, paths: anchorPaths(drawingPaths(tool, current.points, style.width), current.size, current.camera) });
+    onAdd(createAnnotation(tool, current.points, current.size, current.camera, style));
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -331,6 +359,13 @@ export function AnnotationSurface({
     if (event.key === "Escape") {
       if (draft.current) cancelDraft();
       else onBrowse();
+    } else if (event.key === "ContextMenu" || event.shiftKey && event.key === "F10") {
+      const camera = host.getCamera();
+      const point = cursor.current ?? { x: size.width / 2, y: size.height / 2 };
+      if (camera) {
+        cancelDraft();
+        onActions(point, hitMark(point, camera, 6));
+      }
     } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
       const point = cursor.current ?? { x: size.width / 2, y: size.height / 2 };
       const step = event.shiftKey ? 2 : 10;

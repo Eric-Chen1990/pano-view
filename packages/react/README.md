@@ -914,7 +914,7 @@ The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows b
 
 ## Classroom annotations
 
-Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
 
 ## DOM overlays and dialogs
 

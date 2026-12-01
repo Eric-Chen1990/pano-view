@@ -2275,3 +2275,53 @@
     width: 44px;
   }
 }
+
+.pano-annotation-actions {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  color: #effafa;
+  font: 500 13px/1.3 system-ui, sans-serif;
+}
+
+.pano-annotation-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pano-annotation-actions button {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #46616a;
+  border-radius: 5px;
+  background: #183039;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pano-annotation-actions button:hover {
+  background: #254049;
+}
+
+.pano-annotation-actions button:focus-visible {
+  outline: 2px solid #79e4ee;
+  outline-offset: -2px;
+}
+
+.pano-annotation-actions .pano-annotation-confirm-delete {
+  border-color: #ad6570;
+  background: #762e38;
+}
+
+.pano-annotation-actions .pano-annotation-confirm-delete:hover {
+  background: #923b48;
+}

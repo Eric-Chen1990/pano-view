@@ -199,12 +199,12 @@ export function AnnotationToolbar({
   onPreviewStyle: (style: Partial<StrokeStyle> | null) => void;
   onUndo: () => void;
   onRedo: () => void;
-  onDelete: () => void;
+  onDelete: (button: HTMLButtonElement) => void;
   onClear: () => void;
   browseButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
   const t = usePanoUiTranslation();
-  const { visibleRect } = usePanoOverlay();
+  const { size } = usePanoOverlay();
   const [collapsed, setCollapsed] = useState(false);
   const [position, setPosition] = useState<Point | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -219,15 +219,13 @@ export function AnnotationToolbar({
   }, [selectedId]);
 
   function clamp(point: Point): Point {
-    const left = visibleRect.left + inset;
-    const top = visibleRect.top + inset;
     return {
-      x: Math.min(Math.max(left, point.x), Math.max(left, visibleRect.left + visibleRect.width - measured.width - inset)),
-      y: Math.min(Math.max(top, point.y), Math.max(top, visibleRect.top + visibleRect.height - measured.height - inset)),
+      x: Math.max(inset, Math.min(point.x, size.width - measured.width - inset)),
+      y: Math.max(inset, Math.min(point.y, size.height - measured.height - inset)),
     };
   }
 
-  const displayed = clamp(position ?? { x: visibleRect.left + inset, y: visibleRect.top + inset });
+  const displayed = clamp(position ?? { x: inset, y: inset });
 
   useLayoutEffect(() => {
     const node = panel.current;
@@ -272,9 +270,9 @@ export function AnnotationToolbar({
       aria-label={t("Annotation tools")}
       style={{
         left: displayed.x, top: displayed.y,
-        maxWidth: Math.max(0, visibleRect.width - 2 * inset),
-        maxHeight: Math.max(0, visibleRect.height - 2 * inset),
-        visibility: visibleRect.width > 0 && visibleRect.height > 0 ? undefined : "hidden",
+        maxWidth: Math.max(0, size.width - 2 * inset),
+        maxHeight: Math.max(0, size.height - 2 * inset),
+        visibility: size.width > 0 && size.height > 0 ? undefined : "hidden",
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
@@ -341,7 +339,7 @@ export function AnnotationToolbar({
           <div className="pano-annotation-controls" role="group" aria-label={t("Annotation history")}>
             <button type="button" aria-label={t("Undo annotation")} title={t("Undo annotation")} disabled={locked || !canUndo} onClick={onUndo}><Icon path="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10" /></button>
             <button type="button" aria-label={t("Redo annotation")} title={t("Redo annotation")} disabled={locked || !canRedo} onClick={onRedo}><Icon path="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10" /></button>
-            <button type="button" aria-label={t("Delete selected annotation")} title={t("Delete selected annotation")} disabled={locked || selectedId === null} onClick={onDelete}><Icon path="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13m-6 4v5m2-5v5" /></button>
+            <button type="button" aria-label={t("Delete selected annotation")} title={t("Delete selected annotation")} disabled={locked || selectedId === null} onClick={(event) => onDelete(event.currentTarget)}><Icon path="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13m-6 4v5m2-5v5" /></button>
             <button type="button" aria-label={t("Clear all annotations")} title={t("Clear all annotations")} disabled={locked || !hasMarks} onClick={onClear}><Icon path="M4 4h16v16H4zm5 5 6 6m0-6-6 6" /></button>
           </div>
         </>}
@@ -349,7 +347,7 @@ export function AnnotationToolbar({
       {showStyle && <StrokeControls
         key={selectedId ?? tool}
         style={style}
-        stacked={visibleRect.width < 324}
+        stacked={size.width < 324}
         onStyle={onStyle}
         onPreviewStyle={onPreviewStyle}
       />}

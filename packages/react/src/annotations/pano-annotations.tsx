@@ -1,7 +1,8 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePanoOverlay } from "../overlay/pano-overlay";
 import { IDLE_SCENE_LOAD_PROGRESS, SceneLoadProgressContext } from "../scene-load-progress";
-import type { Annotation, StrokeStyle } from "./geometry";
+import { AnnotationActions } from "./actions";
+import { annotationPaths, type Annotation, type Point, type StrokeStyle } from "./geometry";
 import { AnnotationContext } from "./host";
 import { AnnotationSurface, type AnnotationTool } from "./surface";
 import { AnnotationToolbar, defaultStroke } from "./toolbar";
@@ -28,6 +29,8 @@ export function PanoAnnotations() {
   const [tool, setTool] = useState<AnnotationTool>("browse");
   const [brush, setBrush] = useState(defaultStroke);
   const [selected, setSelected] = useState<number | null>(null);
+  const [actions, setActions] = useState<{ id: number; anchor: Point; confirm: boolean } | null>(null);
+  const actionTrigger = useRef<HTMLElement | null>(null);
   const [stylePreview, setStylePreview] = useState<Partial<StrokeStyle> | null>(null);
   const [histories, setHistories] = useState(() => new Map<string | null, History>());
   const nextId = useRef(0);
@@ -46,6 +49,7 @@ export function PanoAnnotations() {
 
   useLayoutEffect(() => {
     setSelected(null);
+    setActions(null);
     setTool("browse");
     focusSurface.current = false;
   }, [scene, ready]);
@@ -67,6 +71,7 @@ export function PanoAnnotations() {
   }, [editing, mode]);
 
   function chooseTool(next: AnnotationTool) {
+    setActions(null);
     setSelected(null);
     if (next !== "browse") {
       if (next === mode) canvas.current?.focus({ preventScroll: true });
@@ -79,6 +84,35 @@ export function PanoAnnotations() {
     if (!editing && id !== null) focusSurface.current = true;
     setSelected(id);
   }, [editing]);
+
+  const dismissActions = useCallback((restoreFocus: boolean) => {
+    setActions(null);
+    if (restoreFocus) actionTrigger.current?.focus({ preventScroll: true });
+  }, []);
+
+  const openActions = useCallback((anchor: Point, id: number | null) => {
+    focusSurface.current = false;
+    setTool("browse");
+    setSelected(id);
+    actionTrigger.current = canvas.current;
+    setActions(id === null ? null : { id, anchor, confirm: false });
+    if (id === null) host.getInputSurface()?.focus({ preventScroll: true });
+  }, [host]);
+
+  function askDelete(button: HTMLButtonElement) {
+    const bounds = canvas.current?.getBoundingClientRect();
+    if (!current || !bounds?.width || !bounds.height) return;
+    const origin = button.getBoundingClientRect();
+    actionTrigger.current = button;
+    setActions({
+      id: current.id,
+      anchor: {
+        x: (origin.right - bounds.left) * size.width / bounds.width,
+        y: (origin.bottom - bounds.top) * size.height / bounds.height,
+      },
+      confirm: true,
+    });
+  }
 
   function exitEditing() {
     if (current) {
@@ -130,7 +164,9 @@ export function PanoAnnotations() {
     const { color = committedStyle.color, width = committedStyle.width, opacity = committedStyle.opacity } = change;
     if (color === committedStyle.color && width === committedStyle.width && opacity === committedStyle.opacity) return;
     if (current) {
-      commit((marks) => marks.map((mark) => mark.id === current.id ? { ...mark, ...change } : mark));
+      commit((marks) => marks.map((mark) => mark.id === current.id
+        ? { ...mark, ...change, paths: annotationPaths(mark, width) }
+        : mark));
     } else {
       setBrush((previous) => ({ ...previous, ...change }));
     }
@@ -152,6 +188,7 @@ export function PanoAnnotations() {
           commit((marks) => [...marks, { ...mark, id }]);
         }}
         onSelect={selectMark}
+        onActions={openActions}
         onBrowse={exitEditing}
       />
       <AnnotationToolbar
@@ -168,16 +205,29 @@ export function PanoAnnotations() {
         onPreviewStyle={setStylePreview}
         onUndo={undo}
         onRedo={redo}
-        onDelete={() => {
-          commit((marks) => marks.filter((mark) => mark.id !== selected));
-          setSelected(null);
-        }}
+        onDelete={askDelete}
         onClear={() => {
           commit(() => []);
           setSelected(null);
         }}
         browseButtonRef={browseButton}
       />
+      {ready && actions && current?.id === actions.id && (
+        <AnnotationActions
+          key={actions.id}
+          anchor={actions.anchor}
+          confirm={actions.confirm}
+          onAsk={() => setActions({ ...actions, confirm: true })}
+          onDismiss={dismissActions}
+          onDelete={() => {
+            commit((marks) => marks.filter((mark) => mark.id !== actions.id));
+            setSelected(null);
+            setActions(null);
+            const focusTarget = activeTool === "browse" ? browseButton.current : canvas.current;
+            focusTarget?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </div>
   );
 }
