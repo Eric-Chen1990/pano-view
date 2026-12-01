@@ -1,3 +1,4 @@
+import { PanoBlurLayer } from "../blur/layer";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -444,6 +445,7 @@ export function Tile({
   baseUrl,
   multires,
   levelCorrection,
+  blurRegions,
   previewUrl,
   previewFaceOrder = PREVIEW_FACE_ORDER,
   urlTemplate,
@@ -816,6 +818,7 @@ export function Tile({
           />
         ))}
       </group>
+      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={previewTexture} cubeFaces={previewFaceOrder} /> : null}
     </group>
   );
 }

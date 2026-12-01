@@ -218,3 +218,9 @@ const customActions = [{
 ## 在线地图
 
 给 `geoMapSources` 传入与播放器相同的[底图配置](../react/docs/geo-map.md)。编辑器「底图」页签可在 OpenStreetMap、谷歌、高德、百度之间切换本次编辑使用的地图，支持的供应商还可选择路网或卫星图。此处填写的浏览器密钥只留在编辑会话中，不会写入 `project.json`；发布后的播放仍使用宿主的 `geoMapSources`。宿主已经传入的密钥会预填到这次会话。在「地图 → 在线地图」选场景并放点，可以拖动或用经纬度修改位置。切换底图后，可在侧栏选择已有点位，再点击「补充在当前底图的位置」。拖动雷达可以校准朝向。在「布局」中可填写可选的最低层级、最高层级与初始层级（Web Mercator 0–24）。留空则不写入对应字段；播放器会把项目限制与各底图瓦片范围取交集。JSON 和 ZIP 都保存各坐标系下已确认的位置，ZIP 也会打包自定义点位图标。
+
+## 可选的全景模糊工具
+
+从 `@ericchen1990/pano-view/blur-editor` 导入 `PanoBlurEditor`，加载 `@ericchen1990/pano-view/blur-editor/styles.css`，再为有编辑权限的用户传入 `blurRegionEditor={PanoBlurEditor}`。场景设置中的「模糊区域」可框选、涂抹、调整强度和笔刷直径。右键点击已绘制区域可打开删除菜单，确认后可通过项目撤销恢复。
+
+区域随 `onSave`、项目 JSON 和项目包保存在 `scenes[].blurRegions`。播放器实时显示模糊，项目包仍包含原始素材。可在 [Playground 演示](https://pano-view-playground.vercel.app/blur) 切换两种接入方式。

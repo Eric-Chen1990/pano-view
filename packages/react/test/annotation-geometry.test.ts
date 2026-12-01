@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
-import { anchorPaths, drawingPaths, hitsPaths, projectPaths } from "../src/annotations/geometry";
+import { anchorPaths, annotationPaths, createAnnotation, drawingPaths, hitsPaths, projectPaths } from "../src/annotations/geometry";
 
 const size = { width: 800, height: 450 };
 
@@ -54,4 +54,22 @@ test("circle uses the drag origin as center and the arrowhead meets the drag end
   const arrow = drawingPaths("arrow", [start, end], 4);
   assert.equal(arrow[0]![1], end);
   assert.equal(arrow[1]![1], end);
+});
+
+
+test("editing arrow width resizes its head like drawing a new arrow and preserves the shaft anchors", () => {
+  const camera = cameraAt(179, 80, 0.27);
+  const points = [{ x: 180, y: 120 }, { x: 610, y: 350 }];
+  const style = { color: "#fff", width: 2, opacity: 1 };
+  const thin = { ...createAnnotation("arrow", points, size, camera, style), id: 1 };
+  const thick = createAnnotation("arrow", points, size, camera, { ...style, width: 16 });
+
+  const edited = annotationPaths(thin, 16);
+  assert.equal(edited[0], thin.paths[0]);
+  assert.notDeepEqual(edited[1], thin.paths[1]);
+  assert.deepEqual(edited, thick.paths);
+
+  const editedMark = { ...thin, paths: edited, width: 16 };
+  assert.deepEqual(annotationPaths(editedMark, 2), thin.paths);
+  assert.equal(annotationPaths(thin, 2), thin.paths);
 });

@@ -1,3 +1,4 @@
+import { parseBlurRegions, type PanoBlurRegion } from "../blur/regions";
 import { parsePanoGeoMap, resolvePanoGeoMapAssets, type PanoGeoMapDefinition } from "./geo-map";
 import { normalizePanoYaw } from "../hotspot/position-math";
 import { parseLevelCorrection, type PanoLevelCorrection } from "../level-correction";
@@ -49,6 +50,7 @@ export type PanoProjectSceneDefinition = {
   northYaw?: number;
   levelCorrection?: PanoLevelCorrection;
   hotspots?: ProjectHotspotDefinition[];
+  blurRegions?: PanoBlurRegion[];
 };
 export type PanoProjectDefinition = {
   schemaVersion: 1;
@@ -131,6 +133,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
                   baseUrl,
                 }
               : { viewerConfig: parseConfig(src.viewerConfig), baseUrl };
+          const blurRegions = parseBlurRegions(entry.blurRegions);
           const viewLimits = parseViewLimits(entry.viewLimits);
           const levelCorrection = parseLevelCorrection(entry.levelCorrection);
           const northYaw = entry.northYaw;
@@ -182,6 +185,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
             ...(northYaw === undefined ? {} : { northYaw: normalizePanoYaw(northYaw) }),
             ...(levelCorrection === undefined ? {} : { levelCorrection }),
             hotspots,
+            ...(blurRegions === undefined ? {} : { blurRegions }),
           };
         } catch (cause) {
           if (cause instanceof PanoDataError && cause.sceneId) throw cause;
@@ -321,6 +325,7 @@ export async function loadPanoProject(
                 baseUrl: sourceBase ?? root,
               });
         aborted(controller.signal);
+        if (item.blurRegions !== undefined) scene.blurRegions = item.blurRegions;
         if (item.viewLimits !== undefined) scene.viewLimits = item.viewLimits;
         if (item.northYaw !== undefined) scene.northYaw = item.northYaw;
         if (item.levelCorrection !== undefined) scene.levelCorrection = item.levelCorrection;

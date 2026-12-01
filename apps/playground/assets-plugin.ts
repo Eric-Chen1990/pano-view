@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { Agent } from "node:https";
 import type { Plugin, ProxyOptions } from "vite";
 import vercelConfig from "./vercel.json";
@@ -10,11 +11,26 @@ const embedPath = "/fixtures/hotspots/embed.html";
 const cleanEmbedPath = "/fixtures/hotspots/embed";
 const embedSha256 = "1d3504d2f1299c2759856f74a79e21da465dbb1b709797a7a8fb6b8691e2d481";
 
-export const assetProxy: Record<string, ProxyOptions> = {
-  "^/(?:fixtures/(?!hotspots/embed(?:\\.html)?(?:[/?]|$))|(?:apple-touch-icon\\.png|favicon\\.ico|logo\\.png|og-image\\.jpg)(?:\\?|$))": {
-    target: assetBaseUrl,
-    changeOrigin: true,
-    agent: new Agent({ keepAlive: true }),
+const proxyPattern = "^/(?:fixtures/(?!hotspots/embed(?:\\.html)?(?:[/?]|$))|(?:apple-touch-icon\\.png|favicon\\.ico|logo\\.png|og-image\\.jpg)(?:\\?|$))";
+const proxyOptions: ProxyOptions = {
+  target: assetBaseUrl,
+  changeOrigin: true,
+  agent: new Agent({ keepAlive: true }),
+};
+
+export const assetProxy = { [proxyPattern]: proxyOptions };
+
+export const devAssetProxy: Record<string, ProxyOptions> = {
+  [proxyPattern]: {
+    ...proxyOptions,
+    bypass(request) {
+      const pathname = request.url?.split("?", 1)[0];
+      if (request.method !== "GET" && request.method !== "HEAD") return;
+      if (!pathname || !/^\/fixtures\/planar-image\/tower-of-babel\/v1\/(?:[\w-]+\/)*[\w-]+\.(?:json|jpeg|dzi)$/.test(pathname)) return;
+      const localFile = new URL(`./public${pathname}`, import.meta.url);
+      // Returning the URL lets Vite serve the file from its dev public directory.
+      if (statSync(localFile, { throwIfNoEntry: false })?.isFile()) return request.url;
+    },
   },
 };
 

@@ -30,6 +30,9 @@ import { PlanarComparePage } from "./components/planar-tile/PlanarComparePage";
 import { PlanarTilePage } from "./components/planar-tile/PlanarTilePage";
 import { PortalPage } from "./components/portals/PortalPage";
 
+const BlurPage = lazy(() =>
+  import("./components/blur/BlurPage").then((module) => ({ default: module.BlurPage })),
+);
 const EditorPage = lazy(() =>
   import("./components/editor/EditorPage").then((module) => ({
     default: module.EditorPage,
@@ -282,6 +285,13 @@ export const PLAYGROUND_ROUTES: readonly PlaygroundExampleRoute[] = [
     navLabel: "Tour editor",
     group: "project",
     Component: EditorPage,
+  },
+  {
+    path: "/blur",
+    jsonExample: "project",
+    navLabel: "Panorama blur",
+    group: "project",
+    Component: BlurPage,
   },
   {
     path: "/annotations",

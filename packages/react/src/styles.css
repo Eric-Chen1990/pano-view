@@ -2027,6 +2027,42 @@
   pointer-events: none;
 }
 
+.pano-annotations {
+  --pano-annotation-background: #112329;
+  --pano-annotation-foreground: #effafa;
+  --pano-annotation-muted: #c3dce1;
+  --pano-annotation-border: #46616a;
+  --pano-annotation-control: #183039;
+  --pano-annotation-hover: #254049;
+  --pano-annotation-selected: #294851;
+  --pano-annotation-selected-color: #a8f5fb;
+  --pano-annotation-selected-border: #70bec8;
+  --pano-annotation-focus: #79e4ee;
+  --pano-annotation-swatch-border: #cad5d8;
+  --pano-annotation-invalid: #ff8b82;
+  --pano-annotation-danger: #762e38;
+  --pano-annotation-danger-hover: #923b48;
+  --pano-annotation-danger-border: #ad6570;
+}
+
+.pano-annotations[data-pano-annotation-theme="light"] {
+  --pano-annotation-background: #fff;
+  --pano-annotation-foreground: #112329;
+  --pano-annotation-muted: #415a62;
+  --pano-annotation-border: #93aab0;
+  --pano-annotation-control: #f4f8f9;
+  --pano-annotation-hover: #e6f0f2;
+  --pano-annotation-selected: #d9eef1;
+  --pano-annotation-selected-color: #0b5261;
+  --pano-annotation-selected-border: #327787;
+  --pano-annotation-focus: #096777;
+  --pano-annotation-swatch-border: #738e97;
+  --pano-annotation-invalid: #ad283a;
+  --pano-annotation-danger: #a62536;
+  --pano-annotation-danger-hover: #851c2a;
+  --pano-annotation-danger-border: #851c2a;
+}
+
 .pano-annotation-surface {
   display: block;
   width: 100%;
@@ -2052,8 +2088,32 @@
   gap: 4px;
   overflow: auto;
   overscroll-behavior: contain;
-  color: #effafa;
+  color: var(--pano-annotation-color, var(--pano-annotation-foreground));
   font: 500 13px/1.2 system-ui, sans-serif;
+}
+
+.pano-annotation-toolbar:is([data-align="top"], [data-align="bottom"]) {
+  justify-items: center;
+}
+
+.pano-annotation-toolbar[data-align$="right"] {
+  justify-items: end;
+}
+
+.pano-annotation-toolbar:is([data-align="top"], [data-align="bottom"]) .pano-annotation-style {
+  justify-items: center;
+}
+
+.pano-annotation-toolbar[data-align$="right"] .pano-annotation-style {
+  justify-items: end;
+}
+
+.pano-annotation-toolbar[data-align^="bottom"] .pano-annotation-style {
+  order: -1;
+}
+
+.pano-annotation-toolbar[data-align^="bottom"] .pano-annotation-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .pano-annotation-style {
@@ -2071,10 +2131,9 @@
   box-sizing: border-box;
   max-width: 100%;
   padding: 4px;
-  background: #112329;
-  border: 1px solid #46616a;
+  background: var(--pano-annotation-background);
+  border: 1px solid var(--pano-annotation-border);
   border-radius: 9px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
 }
 
 .pano-annotation-controls {
@@ -2098,13 +2157,13 @@
 }
 
 .pano-annotation-toolbar button:hover:not(:disabled) {
-  background: #254049;
+  background: var(--pano-annotation-hover);
 }
 
 .pano-annotation-toolbar button:is([aria-pressed="true"], [aria-expanded="true"].pano-annotation-swatch, [data-custom-selected]) {
-  color: #a8f5fb;
-  background: #294851;
-  border-color: #70bec8;
+  color: var(--pano-annotation-accent, var(--pano-annotation-selected-color));
+  background: var(--pano-annotation-selected);
+  border-color: var(--pano-annotation-accent, var(--pano-annotation-selected-border));
 }
 
 .pano-annotation-toolbar button:disabled {
@@ -2113,7 +2172,7 @@
 }
 
 .pano-annotation-toolbar :is(button, input, select):focus-visible {
-  outline: 2px solid #79e4ee;
+  outline: 2px solid var(--pano-annotation-accent, var(--pano-annotation-focus));
   outline-offset: -2px;
 }
 
@@ -2143,7 +2202,7 @@
 .pano-annotation-swatch span {
   width: 15px;
   height: 15px;
-  border: 1px solid #cad5d8;
+  border: 1px solid var(--pano-annotation-swatch-border);
   border-radius: 50%;
 }
 
@@ -2172,14 +2231,14 @@
   gap: 4px;
   min-width: 0;
   padding-inline-start: 10px;
-  border-inline-start: 1px solid #46616a;
+  border-inline-start: 1px solid var(--pano-annotation-border);
 }
 
 .pano-annotation-style-bar[data-stacked] .pano-annotation-sliders {
   padding-inline-start: 0;
   padding-block-start: 6px;
   border-inline-start: 0;
-  border-block-start: 1px solid #46616a;
+  border-block-start: 1px solid var(--pano-annotation-border);
 }
 
 .pano-annotation-slider {
@@ -2202,13 +2261,13 @@
   min-width: 0;
   height: 24px;
   margin: 0;
-  accent-color: #79e4ee;
+  accent-color: var(--pano-annotation-accent, var(--pano-annotation-focus));
   cursor: pointer;
 }
 
 .pano-annotation-slider span:last-child {
   grid-area: value;
-  color: #c3dce1;
+  color: var(--pano-annotation-color, var(--pano-annotation-muted));
   font-variant-numeric: tabular-nums;
   text-align: end;
   white-space: nowrap;
@@ -2222,8 +2281,8 @@
   box-sizing: border-box;
   height: 34px;
   color: inherit;
-  background: #183039;
-  border: 1px solid #46616a;
+  background: var(--pano-annotation-control);
+  border: 1px solid var(--pano-annotation-border);
   border-radius: 5px;
   font: inherit;
 }
@@ -2241,13 +2300,13 @@
 }
 
 .pano-annotation-color-picker input[aria-invalid="true"] {
-  border-color: #ff8b82;
+  border-color: var(--pano-annotation-invalid);
 }
 
 .pano-annotation-toolbar .pano-annotation-color-picker button {
   width: auto;
   padding-inline: 8px;
-  border-color: #46616a;
+  border-color: var(--pano-annotation-border);
 }
 
 @media (pointer: coarse) {
@@ -2274,4 +2333,55 @@
   .pano-annotation-color-picker input[type="color"] {
     width: 44px;
   }
+}
+
+.pano-annotation-actions {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  color: var(--pano-annotation-color, var(--pano-annotation-foreground));
+  font: 500 13px/1.3 system-ui, sans-serif;
+}
+
+.pano-annotation-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pano-annotation-actions button {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--pano-annotation-border);
+  border-radius: 5px;
+  background: var(--pano-annotation-control);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pano-annotation-actions button:hover {
+  background: var(--pano-annotation-hover);
+}
+
+.pano-annotation-actions button:focus-visible {
+  outline: 2px solid var(--pano-annotation-accent, var(--pano-annotation-focus));
+  outline-offset: -2px;
+}
+
+.pano-annotation-actions .pano-annotation-confirm-delete {
+  border-color: var(--pano-annotation-danger-border);
+  background: var(--pano-annotation-danger);
+  color: #fff;
+}
+
+.pano-annotation-actions .pano-annotation-confirm-delete:hover {
+  background: var(--pano-annotation-danger-hover);
 }

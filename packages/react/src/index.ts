@@ -1,4 +1,5 @@
 export { PanoAnnotations } from "./annotations/pano-annotations";
+export type { PanoAnnotationsProps } from "./annotations/pano-annotations";
 export { PanoCompare } from "./compare/pano-compare";
 export type { PanoCompareProps, PanoCompareScene, PanoCompareSceneError, PanoCompareSource } from "./compare/pano-compare";
 export type { PanoCompareLayout, PanoComparePresentation, PanoCompareSide } from "./compare/view";
@@ -179,6 +180,7 @@ export type {
 } from "./planar-tile/planar-tile-compare";
 export { PlanarTileViewer } from "./planar-tile/planar-tile-viewer";
 export type { PlanarTileViewerProps } from "./planar-tile/planar-tile-viewer";
+export type { PlanarDragMotion } from "./planar-tile/motion";
 export { PanoVideo } from "./video/pano-video";
 export type { PanoVideoProps } from "./video/pano-video";
 export { PanoVideoControls } from "./video/pano-video-controls";
@@ -433,3 +435,5 @@ export type { PanoGeoMapSource } from "./geo-map/engine";
 
 export { PanoUiTranslationProvider } from "./ui-translation";
 export type { PanoUiTranslate } from "./ui-translation";
+
+export { usePanoDrawingSurface } from "./annotations/host";

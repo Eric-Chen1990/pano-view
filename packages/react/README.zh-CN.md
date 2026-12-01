@@ -731,6 +731,7 @@ import "@ericchen1990/pano-view/styles.css";
 <PlanarTileViewer
   manifestUrl="/scan/manifest.json"
   alt="扫描的建筑图纸"
+  minScale={1.25}
   maxScale={3}
   dragMotion={{ bounce: false }}
   showMinimap
@@ -743,21 +744,31 @@ import "@ericchen1990/pano-view/styles.css";
 清单与资源的相对路径。使用跨域 CDN 时，清单、缩略图和瓦片均需允许 CORS。
 
 用鼠标或单指拖拽平移，通过滚轮、双指捏合或按钮缩放。将鼠标移到查看器外即可用滚轮滚动页面。图片获得焦点时，
-可用方向键平移、`+` 或 `-` 缩放，按 `Home` 或 `0` 恢复全图。
+可用方向键平移、`+` 或 `-` 缩放，按 `Home` 或 `0` 回到最小倍率并居中。
 加载期间显示缩略图，高清瓦片按当前视口请求。
 以适应容器的全图为 `1×`，缩放倍率都相对于这个尺寸。
 
 | 属性 | 默认值 | 行为 |
 | --- | --- | --- |
+| `minScale` | `1` | 显式下限适用于所有输入，包括捏合和惯性。省略时允许捏合回弹暂时低于整图倍率。 |
 | `maxScale` | 自动 | 根据最高层瓦片的分辨率和有效屏幕像素密度计算上限，至少可放大到 `2×`。显式上限适用于所有输入，包括捏合和惯性。设为 `1` 时只允许全图倍率。 |
-| `initialScale` | `1` | 图片打开时居中使用的倍率，限制在 `1` 到上限之间。恢复全图始终回到 `1×`。 |
+| `initialScale` | `1` | 图片首次打开时居中使用的倍率，限制在有效范围内。 |
+| `onAutoMaxScaleChange` | — | 清单和视口尺寸可用时报告自动上限，之后在数值变化时再次报告。设置显式 `maxScale` 时也会报告自动值。 |
 | `dragMotion` | `{ inertia: true, bounce: true }` | 可分别关闭惯性和回弹。`{ bounce: false }` 让图片在边界处直接停住，同时保留惯性。传 `false` 可关闭两种效果。 |
-| `showZoomControls` | `true` | 显示缩放和恢复全图按钮。隐藏按钮后仍可用滚轮、触控和键盘操作。 |
+| `zoomDamping` | 约 `18.2` | 滚轮和按钮缩放跟随目标的速度，单位为秒⁻¹。较小的正值跟随较慢，设为 `0` 立即生效。 |
+| `showZoomControls` | `true` | 显示缩放按钮及回到最小倍率并居中的按钮。下限为 `1×` 时显示「适应窗口」，大于 `1×` 时显示「重置视角」。隐藏按钮后仍可用滚轮、触控和键盘操作。 |
 | `showMinimap` | `false` | 显示整图缩略图和标出可见区域的矩形框。拖动矩形框，或聚焦小地图后按方向键，即可平移主视图。在小地图上滚动滚轮会以鼠标指向的图像位置为锚点。若鼠标在矩形框外，该位置会移向主视图最近的边缘。切换开关会保留当前视图。 |
 | `fontFamily` | 宿主 / `system-ui` | 可选 CSS 字体族，作用于状态与场景选择文字。缩放控件仍使用 `system-ui`。 |
 
-小于 `1` 的有限 `maxScale` 会按 `1` 处理，非有限值使用自动上限。滚轮
-和按钮缩放使用平滑过渡。开启系统的减少动态效果后，查看器会直接响应。
+`inertiaStrength` 是平移松手速度的倍数，范围为 `0` 到 `3`，默认 `1`，设为 `0` 可关闭滑行。
+`inertiaDamping` 控制平移范围内的减速速率，范围为每秒 `1` 到 `32`，默认 `12`，数值越大停得越快。
+在 `dragMotion` 中使用 `zoomInertiaStrength` 和 `zoomInertiaDamping` 可单独调节滚轮和捏合缩放。缩放惯性强度默认继承平移强度。滚轮减速阻尼默认 `6`，捏合减速阻尼默认继承平移阻尼。
+有限值会限制在对应范围内，非有限值使用默认值。
+
+小于 `1` 的有限边界值按 `1` 处理，非有限值按省略处理。自动上限必要时
+抬高到下限。显式上限低于下限时，以上限为准。上下限相同时倍率固定，仍可
+平移。调整边界时，当前视图会就地限制在有效范围内。滚轮和按钮缩放使用
+平滑过渡。开启系统的减少动态效果后，查看器会直接响应。
 
 ### PlanarTileCompare
 
@@ -867,7 +878,22 @@ import "@ericchen1990/pano-view/styles.css";
 
 ## 全景课堂标注
 
-在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持箭头、方框、圆圈和手绘。点击已有标注可修改颜色、线宽和透明度。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
+在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持箭头、方框、圆圈和手绘。点击已有标注可修改颜色、线宽和透明度。右键点击标注可发起删除确认，右键点击空白处返回浏览。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
+
+```tsx
+<PanoOverlay>
+  <PanoAnnotations
+    anchor={{ align: "bottom-left", inset: { left: 16, bottom: 56 } }}
+    appearance={{ theme: "light", accent: "#096777" }}
+    defaultCollapsed
+    defaultStroke={{ color: "#40c8ff", width: 6, opacity: 0.85 }}
+  />
+</PanoOverlay>
+```
+
+- `anchor` 默认在左上角（`top-left`），四边各留 8 px。支持四角和每条边的中点，边距可以统一设置，也可以按边分别设置，单位为 CSS 像素。工具栏保持在查看器的可视区域内，修改锚点或边距会重新对齐，即使用户已经移动过工具栏。
+- `appearance.theme` 默认是 `dark`，使用 `light` 可获得白色背景。`background`、`color` 和 `accent` 可分别覆盖面板背景色、前景色和交互强调色。
+- `defaultCollapsed` 和 `defaultStroke` 在首次挂载时读取。默认展开，笔刷为 `#ff453a`、4 px、完全不透明。颜色使用 `#RRGGBB`，线宽可设为 1–16 px，不透明度可设为 `0.05`–`1`，步长为 `0.05`。
 
 ## DOM Overlay 与弹窗
 
@@ -1431,6 +1457,8 @@ function TourPlayer() {
 两个已废弃的自动旋转方法（`startAutoRotate`、`stopAutoRotate`）继续保留以兼容。鼠标、触控与键盘输入默认启用 — 普通浏览无需再渲染控件组件。仅当需要覆盖属性时渲染 `MouseControls`、`TouchControls` 或 `KeyboardControls`（子组件会替换该通道的默认实例）。通过 `controls` 调节共享行为（`inertia`、`invert`、`bouncingLimits`、`fovSpeed`、`frictionStop`、`rotateDamping`、`zoomDamping`，以及顶层的 `rotateSpeed` / `zoomSpeed`）。将 `controls.mouse` / `touch` / `keyboard` 设为 `false` 可关闭某通道，或传入选项对象（含 `enabled`）在不挂载子组件的情况下覆盖默认值。自动旋转在渲染 `AutoRotate` 之前处于关闭状态。默认右键菜单（重置视图 / 进入全屏）也会挂载 — 见 [`PanoContextMenu`](#panocontextmenu)。
 
 鼠标、笔和单指拖拽会锚定按下的全景点，并在每个渲染帧更新旋转；使用短暂的时间平滑吸收输入采样的波动（匀速移动时约 10ms 跟随延迟）。指针停住并收敛后，按下点会与指针对齐；松手时也会立刻完成这次对齐。甩动惯性只跟随最近一段指针运动，松手前如果已经停住，不会把更早的速度继续带出去。视角边界或极点附近可能限制跟随。`rotateSpeed` 默认 `0.35` 表示 1:1 跟随，其他值按其相对倍率调整指针位移，`0` 禁止旋转；`invert` 反转方向。双指缩放和滚轮继续更新目标 FOV，相机平滑跟随。拖拽释放后保留惯性。`rotateDamping` 与 `zoomDamping` 控制跟随速度（旋转平滑不作用于锚定拖拽期间），单位为秒⁻¹（默认分别为 `14` 与 `16`）；较小的正值使相机更缓慢地接近目标视角，`0` 表示该轴不做平滑。两者必须为非负有限数。命令式 `setView()` 与 `reset()` 仍为即时生效。
+
+全景图片和 `PanoVideo` 都通过 `PanoViewer` 的 `controls` 配置。`inertiaStrength` 和 `inertiaDamping` 调节拖拽松手后的旋转，`zoomInertiaStrength` 和 `zoomInertiaDamping` 调节滚轮停止或捏合松手后的缩放。两种惯性强度都为 `0` 到 `3` 倍，默认 `1`，设为 `0` 可关闭对应手势的滑行。减速阻尼的范围是每秒 `1` 到 `32`，旋转默认 `8`，滚轮缩放默认 `6`，捏合缩放默认 `12`。数值越大停得越快。有限值会限制在对应范围内，非有限值使用默认值。`inertia: false` 同时关闭两种滑行。`zoomDamping` 单独控制相机跟随目标 FOV 的速度。
 
 画布光标默认为 `grab`，鼠标拖拽时为 `grabbing`，悬停在可交互热点上为 `pointer`，拖拽热点时为 `move`。可通过 `cursors`（`default`、`dragging`、`hotspot`、`hotspotDragging`）覆盖，或传 `cursors={false}` 保持画布光标不变。热点可设置 `cursor`，仅替换该热点的悬停光标。
 

@@ -4,10 +4,10 @@ import react from "@vitejs/plugin-react";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import { defineConfig } from "vite";
 import { playgroundAiDocs } from "./ai-docs-plugin";
-import { assetProxy, playgroundAssets } from "./assets-plugin";
+import { assetProxy, devAssetProxy, playgroundAssets } from "./assets-plugin";
 import { playgroundSeo } from "./seo-plugin";
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
   appType: "mpa",
   build: {
     rollupOptions: {
@@ -18,10 +18,10 @@ export default defineConfig({
     },
   },
   plugins: [react(), tailwindcss(), basicSsl(), playgroundAssets(), playgroundSeo(), playgroundAiDocs()],
-  publicDir: false,
+  publicDir: command === "serve" && !isPreview ? "public" : false,
   server: {
     host: true,
-    proxy: assetProxy,
+    proxy: devAssetProxy,
   },
   preview: {
     proxy: assetProxy,
@@ -36,6 +36,14 @@ export default defineConfig({
       "@react-three/xr",
     ],
     alias: [
+      {
+        find: /^@ericchen1990\/pano-view\/blur-editor\/styles\.css$/,
+        replacement: fileURLToPath(new URL("../../packages/react/src/blur/editor.css", import.meta.url)),
+      },
+      {
+        find: /^@ericchen1990\/pano-view\/blur-editor$/,
+        replacement: fileURLToPath(new URL("../../packages/react/src/blur-editor.ts", import.meta.url)),
+      },
       {
         find: /^@ericchen1990\/pano-view\/ui\/styles\.css$/,
         replacement: fileURLToPath(new URL("../../packages/react/src/ui/styles.css", import.meta.url)),
@@ -76,4 +84,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

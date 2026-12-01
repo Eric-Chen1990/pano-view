@@ -15,14 +15,24 @@ import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
-const manifestUrl = "/fixtures/planar-compare/v1/image1.tiles/manifest.json";
-const alt = "Original plaza photograph";
+const manifestUrl = "/fixtures/planar-image/tower-of-babel/v1/manifest.json";
+const artworkSource = "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project.jpg";
+const maxScaleOptions = [2, 3, 4, 8, 16, 32, 64];
+const noEdgeBounce = { bounce: false };
+
 export function PlanarTilePage() {
-  const { t } = usePlaygroundLanguage();
+  const { locale, t } = usePlaygroundLanguage();
+  const alt = t("The Tower of Babel by Pieter Bruegel the Elder");
+  const [minScale, setMinScale] = useState<number>();
   const [maxScale, setMaxScale] = useState<number>();
+  const [autoMaxScale, setAutoMaxScale] = useState<number>();
   const [bounce, setBounce] = useState(true);
   const [showMinimap, setShowMinimap] = useState(false);
+  const autoLabel = autoMaxScale === undefined ? t("Automatic") : t("Automatic ({scale}×)", {
+    scale: autoMaxScale.toLocaleString(locale, { maximumFractionDigits: 2 }),
+  });
   const options = [
+    minScale === undefined ? "" : `      minScale={${minScale}}\n`,
     maxScale === undefined ? "" : `      maxScale={${maxScale}}\n`,
     bounce ? "" : "      dragMotion={{ bounce: false }}\n",
     showMinimap ? "      showMinimap\n" : "",
@@ -47,17 +57,26 @@ ${options}      style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
         <ExamplePageHeading
           id="planar-tile-title"
           title={t("Tiled flat image")}
-          description={t("Drag to pan, scroll or pinch to zoom, and choose Fit to see the full image.")}
+          description={t("Drag to pan. Use the scroll wheel or pinch to zoom.")}
         />
         <div className={pageControlsClassName}>
+          <label className={controlLabelClassName}>{t("Minimum zoom")}<select
+              className={controlInputClassName}
+              value={minScale ?? ""}
+              onChange={(event) => setMinScale(event.target.value ? Number(event.target.value) : undefined)}
+            >
+              <option value="">{t("Fit image (1×)")}</option>
+              <option value={1.25}>1.25×</option>
+              <option value={1.5}>1.5×</option>
+            </select>
+          </label>
           <label className={controlLabelClassName}>{t("Maximum zoom")}<select
               className={controlInputClassName}
               value={maxScale ?? ""}
               onChange={(event) => setMaxScale(event.target.value ? Number(event.target.value) : undefined)}
             >
-              <option value="">{t("Automatic")}</option>
-              <option value={2}>2×</option>
-              <option value={3}>3×</option>
+              <option value="">{autoLabel}</option>
+              {maxScaleOptions.map((scale) => <option key={scale} value={scale}>{scale}×</option>)}
             </select>
           </label>
           <label className={checkboxLabelClassName}>
@@ -65,15 +84,25 @@ ${options}      style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
           <label className={checkboxLabelClassName}>
             <input type="checkbox" checked={showMinimap} onChange={(event) => setShowMinimap(event.target.checked)} />{t("Minimap")}</label>
         </div>
-        <PlanarTileViewer
-          manifestUrl={manifestUrl}
-          alt={alt}
-          maxScale={maxScale}
-          dragMotion={{ bounce }}
-          showMinimap={showMinimap}
-          className="rounded-xl"
-          style={{ height: playgroundViewerHeight }}
-        />
+        <figure>
+          <PlanarTileViewer
+            manifestUrl={manifestUrl}
+            alt={alt}
+            minScale={minScale}
+            maxScale={maxScale}
+            onAutoMaxScaleChange={setAutoMaxScale}
+            dragMotion={bounce ? undefined : noEdgeBounce}
+            showMinimap={showMinimap}
+            className="rounded-xl"
+            style={{ height: playgroundViewerHeight }}
+          />
+          <figcaption className="mt-3 text-sm text-muted">
+            {t("The Tower of Babel (1563) by Pieter Bruegel the Elder. Kunsthistorisches Museum, Vienna.")}{" "}
+            <a className="text-accent underline" href={artworkSource}>
+              {t("Wikimedia Commons (Public Domain Mark 1.0)")}
+            </a>
+          </figcaption>
+        </figure>
         <div className="mt-6">
           <ExampleCode
             json={{ format: "manifest", files: [{ label: "manifest.json", blurb: t("Use this converter manifest URL as PlanarTileViewer’s manifestUrl."), url: manifestUrl }] }}

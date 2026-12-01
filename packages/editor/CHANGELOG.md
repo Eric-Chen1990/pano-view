@@ -1,5 +1,15 @@
 # @ericchen1990/pano-editor
 
+## 3.9.0
+
+### Minor Changes
+
+- Add panorama blur regions and an optional blur editor.
+
+  `scenes[].blurRegions` stores rectangle, ellipse, and brush masks with `low`, `medium`, or `high` strength. `ProjectScenes` renders them automatically. Standalone `Sphere`, `SphereTile`, and `Tile` accept the same `PanoBlurRegion[]`. Preview images and tiles stay original; the blur is drawn at display time.
+
+  Import `PanoBlurEditor` from `@ericchen1990/pano-view/blur-editor` and `@ericchen1990/pano-view/blur-editor/styles.css`. Mount it inside `PanoOverlay`. The host owns edit access and persistence. `PanoEditor` accepts `blurRegionEditor={PanoBlurEditor}` and saves regions through the existing project workflow.
+
 ## 3.8.2
 
 ### Patch Changes

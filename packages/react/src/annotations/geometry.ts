@@ -5,9 +5,16 @@ export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 export type DrawingTool = "pen" | "arrow" | "rectangle" | "circle";
 export type StrokeStyle = { color: string; width: number; opacity: number };
+type ArrowDrawing = {
+  points: [Point, Point];
+  size: Size;
+  camera: PerspectiveCamera;
+};
+
 export type Annotation = StrokeStyle & {
   id: number;
   paths: Vector3[][];
+  arrow?: ArrowDrawing;
 };
 
 export function drawingPaths(tool: DrawingTool, points: Point[], width: number): Point[][] {
@@ -53,6 +60,28 @@ export function anchorPaths(paths: Point[][], size: Size, camera: PerspectiveCam
     ray.setFromCamera(ndc, camera);
     return ray.ray.intersectSphere(sphere, new Vector3()) ?? ray.ray.at(DEFAULT_PANORAMA_RADIUS, new Vector3());
   }));
+}
+
+export function createAnnotation(
+  tool: DrawingTool,
+  points: Point[],
+  size: Size,
+  camera: PerspectiveCamera,
+  style: StrokeStyle,
+): Omit<Annotation, "id"> {
+  const paths = anchorPaths(drawingPaths(tool, points, style.width), size, camera);
+  if (tool !== "arrow") return { ...style, paths };
+  // Rebuild the head in the original drawing view so the arrow stays attached to the panorama.
+  return { ...style, paths, arrow: { points: [points[0]!, points[points.length - 1]!], size, camera } };
+}
+
+export function annotationPaths(mark: Annotation, width: number): Vector3[][] {
+  if (!mark.arrow || width === mark.width) return mark.paths;
+  const { points, size, camera } = mark.arrow;
+  const [, head] = drawingPaths("arrow", points, width);
+  if (!head) return mark.paths;
+  const [anchoredHead] = anchorPaths([head], size, camera);
+  return [mark.paths[0]!, anchoredHead!];
 }
 
 function clipDistances(point: Vector4) {

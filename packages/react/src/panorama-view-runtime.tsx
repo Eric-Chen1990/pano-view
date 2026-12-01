@@ -1,5 +1,9 @@
 import { SpatialHostContext } from "./spatial/host";
 import {
+  DRAG_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_GAIN,
+  resolveFollowDamping, resolveInertiaDamping, resolveInertiaStrength,
+} from "./drag-motion";
+import {
   applyLimitedYawDelta,
   clampViewAxis,
   constrainViewYaw,
@@ -50,8 +54,7 @@ import {
 const MAX_PITCH = 90;
 const BOUNCE_OVERSHOOT_PITCH = 12;
 const BOUNCE_OVERSHOOT_FOV_RATIO = 0.15;
-const INERTIA_ROTATION_DAMPING = 8;
-const INERTIA_ZOOM_DAMPING = 12;
+const DEFAULT_ZOOM_INERTIA_DAMPING = 12;
 const DEFAULT_ROTATE_DAMPING = 14;
 const DEFAULT_ZOOM_DAMPING = 16;
 const DEFAULT_FRICTION_STOP = 0.01;
@@ -200,10 +203,6 @@ function dampingFactor(damping: number, deltaSeconds: number): number {
   return damping === 0 ? 1 : 1 - Math.exp(-damping * deltaSeconds);
 }
 
-function resolveDamping(value: number | undefined, fallback: number): number {
-  return Number.isFinite(value) && value! >= 0 ? value! : fallback;
-}
-
 function resolveFrictionStop(value: number | undefined): number {
   return Number.isFinite(value) && value! >= 0 ? value! : DEFAULT_FRICTION_STOP;
 }
@@ -285,6 +284,7 @@ export const PanoramaViewRuntime = forwardRef<
   const gyroTouchModeRef = useRef<GyroTouchMode>("full");
   const cameraRollRef = useRef(0);
   const lastVelocitySampleAtRef = useRef<number | null>(null);
+  const wheelZoomRef = useRef(false);
   const optionsRef = useRef(options);
   const eventBusRef = useRef(eventBus);
   const lastEmittedViewRef = useRef<PanoViewerState | null>(null);
@@ -677,6 +677,9 @@ export const PanoramaViewRuntime = forwardRef<
     markDirty();
 
     const releaseVelocity = applyOptions?.velocity;
+    if (applyOptions?.source === "touch" && delta.fov === undefined) {
+      zoomVelocityRef.current = 0;
+    }
     if (
       !gyroControlsView &&
       releaseVelocity &&
@@ -702,12 +705,15 @@ export const PanoramaViewRuntime = forwardRef<
         pitchVelocityRef.current = (targetViewRef.current.pitch - current.pitch) / elapsed;
       }
       if (delta.fov !== undefined && Number.isFinite(delta.fov)) {
+        wheelZoomRef.current = false;
         zoomVelocityRef.current = clamp(delta.fov / elapsed, -180, 180);
       }
     } else if (delta.fov !== undefined && Number.isFinite(delta.fov)) {
-      // Wheel / keyboard zoom replaces any earlier zoom inertia. Browser wheel
-      // events already include trackpad momentum; camera damping still applies.
-      zoomVelocityRef.current = 0;
+      // Replace the last impulse so a wheel burst or trackpad momentum does not compound it.
+      wheelZoomRef.current = applyOptions?.zoomEvent?.type === "wheel" && !interactingRef.current;
+      const wheelStep = wheelZoomRef.current ? targetViewRef.current.fov - current.fov : 0;
+      zoomVelocityRef.current = clamp(wheelStep * WHEEL_ZOOM_INERTIA_GAIN, -180, 180) *
+        resolveInertiaStrength(optionsRef.current.zoomInertiaStrength);
     }
 
     return true;
@@ -800,6 +806,13 @@ export const PanoramaViewRuntime = forwardRef<
           stopVelocity();
         }
         if (!active && !mouseActiveRef.current && !touchActiveRef.current) {
+          if (wasActive) {
+            const strength = resolveInertiaStrength(optionsRef.current.inertiaStrength);
+            yawVelocityRef.current *= strength;
+            pitchVelocityRef.current *= strength;
+            zoomVelocityRef.current *= resolveInertiaStrength(optionsRef.current.zoomInertiaStrength);
+            if (hasInertia()) markDirty();
+          }
           lastVelocitySampleAtRef.current = null;
           snapTargetToHardLimits();
         }
@@ -1036,32 +1049,42 @@ export const PanoramaViewRuntime = forwardRef<
 
     const frictionStop = resolveFrictionStop(optionsRef.current.frictionStop);
     const inertiaEnabled = optionsRef.current.inertia !== false;
-    if (!interactingRef.current && !gyroActiveRef.current && inertiaEnabled) {
-      const rotationDamping = Math.exp(
-        -INERTIA_ROTATION_DAMPING * delta,
-      );
-      const zoomDamping = Math.exp(-INERTIA_ZOOM_DAMPING * delta);
+    if (!interactingRef.current && !gyroActiveRef.current && inertiaEnabled && hasInertia()) {
+      const rotationDamping = resolveInertiaDamping(optionsRef.current.inertiaDamping, DRAG_INERTIA_DAMPING);
+      const zoomDamping = resolveInertiaDamping(optionsRef.current.zoomInertiaDamping,
+        wheelZoomRef.current ? WHEEL_ZOOM_INERTIA_DAMPING : DEFAULT_ZOOM_INERTIA_DAMPING);
+      const rotationDecay = Math.exp(-rotationDamping * delta);
+      const zoomDecay = Math.exp(-zoomDamping * delta);
+      if (resolveInertiaStrength(optionsRef.current.inertiaStrength) === 0) {
+        yawVelocityRef.current = pitchVelocityRef.current = 0;
+      }
+      if (resolveInertiaStrength(optionsRef.current.zoomInertiaStrength) === 0) {
+        zoomVelocityRef.current = 0;
+      }
 
-      if (Math.abs(yawVelocityRef.current) >= frictionStop) {
+      if (yawVelocityRef.current !== 0 && Math.abs(yawVelocityRef.current) >= frictionStop) {
         const previousYaw = targetViewRef.current.yaw;
         targetViewRef.current.yaw = applyLimitedYawDelta(previousYaw, yawVelocityRef.current * delta, limitsRef.current.yaw);
-        yawVelocityRef.current = targetViewRef.current.yaw === previousYaw ? 0 : yawVelocityRef.current * rotationDamping;
+        yawVelocityRef.current = targetViewRef.current.yaw === previousYaw ? 0 : yawVelocityRef.current * rotationDecay;
         markDirty();
       } else {
         yawVelocityRef.current = 0;
       }
 
-      if (Math.abs(pitchVelocityRef.current) >= frictionStop) {
+      if (pitchVelocityRef.current !== 0 && Math.abs(pitchVelocityRef.current) >= frictionStop) {
         targetViewRef.current.pitch += pitchVelocityRef.current * delta;
-        pitchVelocityRef.current *= rotationDamping;
+        pitchVelocityRef.current *= rotationDecay;
         markDirty();
       } else {
         pitchVelocityRef.current = 0;
       }
 
-      if (Math.abs(zoomVelocityRef.current) >= frictionStop) {
-        targetViewRef.current.fov += zoomVelocityRef.current * delta;
-        zoomVelocityRef.current *= zoomDamping;
+      if (zoomVelocityRef.current !== 0 && Math.abs(zoomVelocityRef.current) >= frictionStop) {
+        const bounds = limitsRef.current.fov;
+        const travelTime = (1 - zoomDecay) / zoomDamping;
+        const fov = clampViewAxis(targetViewRef.current.fov + zoomVelocityRef.current * travelTime, bounds);
+        targetViewRef.current.fov = fov;
+        zoomVelocityRef.current = fov === bounds.min || fov === bounds.max ? 0 : zoomVelocityRef.current * zoomDecay;
         markDirty();
       } else {
         zoomVelocityRef.current = 0;
@@ -1081,11 +1104,11 @@ export const PanoramaViewRuntime = forwardRef<
     }
 
     const targetView = targetViewRef.current;
-    const rotateDamping = resolveDamping(
+    const rotateDamping = resolveFollowDamping(
       optionsRef.current.rotateDamping,
       DEFAULT_ROTATE_DAMPING,
     );
-    const zoomDamping = resolveDamping(
+    const zoomDamping = resolveFollowDamping(
       optionsRef.current.zoomDamping,
       DEFAULT_ZOOM_DAMPING,
     );

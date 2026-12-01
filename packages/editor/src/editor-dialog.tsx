@@ -48,6 +48,7 @@ export function EditorDialog({
   onDirectory,
   onChooseHotspot,
   portalTargets,
+  checkBlurRegions,
   t,
 }: {
   dialog: EditorDialogState;
@@ -62,6 +63,7 @@ export function EditorDialog({
   onConfirm: () => Promise<void>;
   onDirectory: (files: File[] | Promise<File[]>) => Promise<void>;
   onChooseHotspot: (kind: HotspotKind) => void;
+  checkBlurRegions?: boolean;
   portalTargets: readonly { id: string; title?: string }[];
   t: Translate;
 }) {
@@ -166,6 +168,7 @@ export function EditorDialog({
               </div>
             ) : <p className="pne-source-help">{t("Add another scene before creating a portal.")}</p>
           ) : null}
+          {checkBlurRegions ? <p className="pne-source-help">{t("Check the positions of existing blur regions after replacing the source.")}</p> : null}
           {dialog.kind === "source" ? (
             <div
               className="pne-source-method"

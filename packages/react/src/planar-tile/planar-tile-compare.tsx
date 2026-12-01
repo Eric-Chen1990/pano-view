@@ -8,7 +8,7 @@ import type {
 } from "../compare/view";
 import { loadPlanarManifest } from "./manifest";
 import {
-  mountPlanarSurfaces, type PlanarComparisonViewOptions, type PlanarStatus,
+  mountPlanarSurfaces, type PlanarViewOptions, type PlanarStatus,
 } from "./runtime";
 import type { PlanarTileViewerProps } from "./planar-tile-viewer";
 import { PlanarZoomControls } from "./zoom-controls";
@@ -26,7 +26,7 @@ export type PlanarTileCompareSceneError = {
   error: unknown;
 };
 
-export type PlanarTileCompareProps = PlanarComparisonViewOptions & CompareDividerAppearance & {
+export type PlanarTileCompareProps = PlanarViewOptions & CompareDividerAppearance & {
   scenes: readonly PlanarTileCompareScene[];
   activeSceneId?: string;
   defaultActiveSceneId?: string;
@@ -65,7 +65,7 @@ function PlanarPair({
   scene: PlanarTileCompareScene;
   active: boolean;
   comparison: CompareConfig;
-  options: PlanarComparisonViewOptions;
+  options: PlanarViewOptions;
   label: string;
   getPreviousView: () => ReturnType<PairControls["getView"]> | undefined;
   onReady: (controls: PairControls) => void;
@@ -167,7 +167,7 @@ export function PlanarTileCompare({
   scenes, activeSceneId, defaultActiveSceneId, onActiveSceneIdChange,
   presentation = "wipe", layout = "left-right", split: controlledSplit, defaultSplit = 0.5, onSplitChange,
   dividerColor, dividerWidth, showDividerHandle,
-  initialScale, minScale, maxScale, dragMotion, showScenePicker = true, showZoomControls = true,
+  initialScale, minScale, maxScale, dragMotion, zoomDamping, showScenePicker = true, showZoomControls = true,
   onSceneReady, onSceneError, fontFamily, "aria-label": labelProp, className, style,
 }: PlanarTileCompareProps) {
   const t = usePanoUiTranslation();
@@ -189,8 +189,8 @@ export function PlanarTileCompare({
   const error = requestedKey === failure?.key ? failure : null;
   const pending = requested && requestedKey !== visible?.key && !error ? requested : null;
   const comparison = useMemo(() => ({ layout, presentation, split }), [layout, presentation, split]);
-  const options = useMemo(() => ({ initialScale, minScale, maxScale, dragMotion }),
-    [initialScale, minScale, maxScale, dragMotion]);
+  const options = useMemo(() => ({ initialScale, minScale, maxScale, dragMotion, zoomDamping }),
+    [initialScale, minScale, maxScale, dragMotion, zoomDamping]);
 
   useEffect(() => {
     const element = root.current;

@@ -758,6 +758,7 @@ import "@ericchen1990/pano-view/styles.css";
 <PlanarTileViewer
   manifestUrl="/scan/manifest.json"
   alt="A scanned architectural drawing"
+  minScale={1.25}
   maxScale={3}
   dragMotion={{ bounce: false }}
   showMinimap
@@ -773,22 +774,36 @@ manifest. For a cross-origin CDN, enable CORS for the manifest, thumbnail, and t
 Drag with a mouse or one finger to pan. Use the wheel, pinch gesture, or zoom
 buttons to zoom. Move the pointer outside the viewer to scroll the page with
 the wheel. With the image focused, use the arrow keys to pan, `+` or `-`
-to zoom, and `Home` or `0` to fit the image. The viewer shows a thumbnail during
-progressive loading and requests detail tiles for the current viewport.
+to zoom, and `Home` or `0` to center the image at the minimum scale. The viewer
+shows a thumbnail during progressive loading and requests detail tiles for the current viewport.
 Scales use the fitted image as `1×`.
 
 | Prop | Default | Behavior |
 | --- | --- | --- |
+| `minScale` | `1` | Explicit lower limit for all inputs, including pinch and momentum. Omit it to allow pinch bounce below the fitted scale. |
 | `maxScale` | Automatic | The automatic upper limit uses the highest tile resolution and effective screen pixel density, with at least `2×` zoom. An explicit limit applies to all inputs, including pinch and momentum. Set `1` for fit-only viewing. |
-| `initialScale` | `1` | Centered zoom when a source first opens, clamped from `1` to the maximum. Fit always returns to `1×`. |
+| `initialScale` | `1` | Centered zoom when a source first opens, clamped to the effective range. |
+| `onAutoMaxScaleChange` | — | Receives the automatic upper limit once the manifest and viewport dimensions are available and when that limit changes, including when `maxScale` is set. |
 | `dragMotion` | `{ inertia: true, bounce: true }` | Disable either effect independently. `{ bounce: false }` clamps the image at the edges while retaining inertia. Pass `false` to disable both. |
-| `showZoomControls` | `true` | Shows the zoom and Fit buttons. Wheel, touch, and keyboard controls remain available when the buttons are hidden. |
+| `zoomDamping` | About `18.2` | How fast wheel and button zoom follow their target, in seconds⁻¹. Use a smaller positive value for a slower response or `0` for an immediate response. |
+| `showZoomControls` | `true` | Shows the zoom buttons and a button that centers the image at the minimum scale. Its label is Fit at `1×` and Reset view above `1×`. Wheel, touch, and keyboard controls remain available when the buttons are hidden. |
 | `showMinimap` | `false` | Shows a thumbnail of the whole image with a rectangle marking the visible area. Drag the rectangle or focus the minimap and use the arrow keys to pan. The wheel zooms around the point under the cursor in the thumbnail. A point outside the rectangle is brought toward the nearest edge of the main view. Toggling it preserves the current view. |
 | `fontFamily` | Host / `system-ui` | Optional CSS font-family for status and scene-picker text. Zoom control chrome keeps `system-ui`. |
 
-Finite `maxScale` values below `1` are clamped to `1`. A non-finite
-`maxScale` uses the automatic limit. Wheel and button zoom ease toward the
-target. The system's reduced-motion preference disables animated movement.
+`inertiaStrength` multiplies panning speed on release (`0`–`3`, default `1`;
+`0` disables coasting). `inertiaDamping` sets the deceleration inside the pan
+bounds (`1`–`32` per second, default `12`). Use `zoomInertiaStrength` and
+`zoomInertiaDamping` inside `dragMotion` to tune wheel and pinch zoom independently.
+Zoom strength inherits the pan strength when omitted. Zoom damping defaults to
+`6` for the wheel and inherits the pan damping for pinch. Finite values are
+clamped to their ranges and non-finite values use the defaults.
+
+Finite limits below `1` are clamped to `1`, and non-finite limits are treated as
+omitted. The automatic maximum is raised to the minimum when needed. If an
+explicit maximum is lower than the minimum, the maximum takes precedence.
+Equal limits fix the zoom while allowing panning. Limit changes constrain the
+current view in place. Wheel and button zoom ease toward the target. The
+system's reduced-motion preference disables animated movement.
 
 ### PlanarTileCompare
 
@@ -904,9 +919,32 @@ failure. The viewer offers a retry for the requested pair.
 - Context menu helpers — `createPanoContextMenuPresets`, `composePanoContextMenuItems`, and related APIs ([`PanoContextMenu`](#panocontextmenu))
 - Polygon / polyline validation — `validatePolygonVertices`, `validatePolylineVertices`, `unwrapPolygonVertices`
 
+## Panorama blur regions
+
+Store display blur in `project.json` under `scenes[].blurRegions`. `ProjectScenes` renders saved regions automatically. For standalone sources, pass the same `PanoBlurRegion[]` to `Sphere`, `SphereTile`, or `Tile`. Coordinates and sizes use degrees in the source panorama. Regions can use `rectangle`, `ellipse`, or `brush` geometry and `low`, `medium`, or `high` strength.
+
+Import `PanoBlurEditor` from `@ericchen1990/pano-view/blur-editor` and its `blur-editor/styles.css` separately. Mount it inside `PanoOverlay`, pass the scene ID, viewer ref, source calibration and the same region list you give the panorama, then update that list in `onChange`. The host owns edit access and persistence. In `PanoEditor`, pass `blurRegionEditor={PanoBlurEditor}` to expose the editing tools through the existing project workflow.
+
+The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows both integrations. Preview images and tiles remain original assets. Project packages include those assets.
+
 ## Classroom annotations
 
-Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+
+```tsx
+<PanoOverlay>
+  <PanoAnnotations
+    anchor={{ align: "bottom-left", inset: { left: 16, bottom: 56 } }}
+    appearance={{ theme: "light", accent: "#096777" }}
+    defaultCollapsed
+    defaultStroke={{ color: "#40c8ff", width: 6, opacity: 0.85 }}
+  />
+</PanoOverlay>
+```
+
+- `anchor` defaults to `top-left` with an 8 px inset on each side. It accepts the four corner and four centered edge alignments, with one inset in CSS pixels or separate values per side. The toolbar stays within the visible part of the viewer. Changing the anchor or insets resets its position after a manual move.
+- `appearance.theme` defaults to `dark`. Use `light` for a white panel. `background`, `color`, and `accent` override the panel background, foreground, and interactive accent.
+- `defaultCollapsed` and `defaultStroke` are read on mount. By default the toolbar is expanded and new marks use `#ff453a` at 4 px with opacity `1`. Set a `#RRGGBB` color, a width from 1 to 16 px, or an opacity from `0.05` to `1` in steps of `0.05`.
 
 ## DOM overlays and dialogs
 
@@ -1493,6 +1531,8 @@ The two deprecated auto-rotation handle methods (`startAutoRotate`, `stopAutoRot
 Mouse, pen, and single-touch drags anchor the grabbed panorama point and update rotation once per render frame, with a short time-based filter (about 10ms of following delay during steady movement) to smooth uneven input samples. The grabbed point aligns once movement settles, and releasing the pointer completes that alignment immediately. Flick inertia follows the latest pointer motion, so a pause before release does not continue an earlier flick. View limits and positions near the poles can restrict tracking. The default `rotateSpeed` of `0.35` gives 1:1 tracking; other values scale pointer displacement relative to it, `0` disables rotation, and `invert` reverses direction. The separate `rotateDamping` setting does not apply during anchored drags; release inertia is retained. Pinch and wheel zoom continue to follow the target FOV smoothly.
 
 Other rotation input and zoom update a target view that the camera follows smoothly. `rotateDamping` and `zoomDamping` control that following speed in seconds^-1 (defaults: `14` and `16` respectively); smaller positive values make the camera approach the target more gradually, while `0` disables smoothing for that axis. Both values must be non-negative finite numbers. Imperative `setView()` and `reset()` remain immediate.
+
+For both panoramic images and `PanoVideo`, set these options on `PanoViewer` through `controls`. `inertiaStrength` and `inertiaDamping` tune rotation after a drag. `zoomInertiaStrength` and `zoomInertiaDamping` tune FOV coasting after wheel or pinch input. Both strength multipliers range from `0` to `3` and default to `1`. Use `0` to disable coasting for that gesture. Both damping options range from `1` to `32` seconds⁻¹. Rotation defaults to `8`, wheel zoom to `6`, and pinch zoom to `12`. Higher values stop coasting sooner. Finite values are clamped to the range and non-finite values use the defaults. `inertia: false` turns off both kinds of coasting. `zoomDamping` separately controls how fast the camera follows the resulting FOV target.
 
 The canvas cursor defaults to `grab`, becomes `grabbing` while dragging with the mouse, `pointer` over an interactive hotspot, and `move` while dragging a hotspot. Override those values with `cursors` (`default`, `dragging`, `hotspot`, `hotspotDragging`), or pass `cursors={false}` to leave the canvas cursor unchanged. A hotspot may set `cursor` to replace the hover cursor for that hotspot only.
 

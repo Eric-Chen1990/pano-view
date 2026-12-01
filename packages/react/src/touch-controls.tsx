@@ -64,6 +64,7 @@ export function TouchControls({
     let disposed = false;
     let allowsDocumentScroll =
       getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll;
+    let dragMoved = false;
     const clearPointers = () => {
       pending.clear();
       for (const pointerId of pointersRef.current.keys()) {
@@ -131,6 +132,7 @@ export function TouchControls({
       }
       syncActive();
       drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event));
+      dragMoved = false;
 
       if (pointersRef.current.size >= 2) {
         drag.suspend();
@@ -209,6 +211,7 @@ export function TouchControls({
       }
 
       const speed = resolveSpeed(optionsRef.current.rotateSpeed, DEFAULT_ROTATE_SPEED);
+      dragMoved = true;
       drag.move(next, previous, speed, optionsRef.current.invert, pointerAt(event));
       // The move is applied by the next frame's flush; demand mode needs a wake.
       invalidate();
@@ -220,7 +223,8 @@ export function TouchControls({
         return;
       }
       const pinch = pointersRef.current.size >= 2;
-      if (event.type === "pointerup" && !pinch) drag.release();
+      const cancelled = event.type !== "pointerup";
+      if (!cancelled && !pinch && dragMoved) drag.release();
       else drag.clear();
       pointersRef.current.delete(event.pointerId);
       if (element.hasPointerCapture?.(event.pointerId)) {
@@ -229,9 +233,14 @@ export function TouchControls({
       if (pointersRef.current.size < 2) {
         pinchDistanceRef.current = null;
       }
-      syncActive(event.type !== "pointerup");
       const remaining = pointersRef.current.values().next().value;
-      if (remaining) drag.start(remaining, pointerAt(event));
+      // Normal pinch releases may arrive separately. Keep the zoom sample until
+      // the last finger lifts, another gesture starts, or the sample expires.
+      if (!remaining || cancelled) syncActive(cancelled);
+      if (remaining) {
+        drag.start(remaining, pointerAt(event));
+        dragMoved = false;
+      }
     };
 
     element.addEventListener("pointerdown", onPointerDown);

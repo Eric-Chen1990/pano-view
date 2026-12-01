@@ -43,8 +43,13 @@ try {
     assert.ok(ui.includes(`./index.${extension}`), "UI must share the core runtime");
     assert.ok(!ui.includes("createContext("), "UI must not duplicate overlay Context");
     assert.ok(ui.includes("ProjectPopupDialog"), "Shared popup UI must be exported");
+    const blurEditor = await readFile(join(destination, `dist/blur-editor.${extension}`), "utf8");
+    assert.ok(blurEditor.includes(`./index.${extension}`), "Blur editor must share the core runtime");
+    assert.ok(blurEditor.includes("PanoBlurEditor"), "Blur editor must be exported");
   }
   assert.ok((await readFile(join(destination, "dist/ui/styles.css"), "utf8")).includes(".pano-dialog-content"));
+  assert.ok(!main.includes("pano-blur-panel"), "Core must not contain the blur editor UI");
+  assert.ok((await readFile(join(destination, "dist/blur-editor.css"), "utf8")).includes(".pano-blur-panel"));
   await Promise.all(["dialogs.md", "dialogs.zh-CN.md", "geo-map.md"].map((name) => access(join(destination, "docs", name))));
   const resolveFromConsumer = createRequire(join(directory, "consumer.cjs")).resolve;
   const ajv = new Ajv2020({ strict: true });

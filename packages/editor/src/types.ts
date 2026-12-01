@@ -1,6 +1,7 @@
 import type { PanoGeoMapSource, ProjectCustomActionEvent } from "@ericchen1990/pano-view";
 import type { PanoCustomActionDefinition } from "./custom-actions";
-import type { CSSProperties } from "react";
+import type { PanoBlurEditorProps } from "@ericchen1990/pano-view/blur-editor";
+import type { ComponentType, CSSProperties } from "react";
 import type {
   AssetUrlResolver,
   JsonRequestOptions,
@@ -35,6 +36,8 @@ export type PanoPopupAssetRequest = {
 };
 
 export type PanoEditorProps = {
+  /** Inject the optional blur editor after checking the host user’s editing permissions. */
+  blurRegionEditor?: ComponentType<PanoBlurEditorProps>;
   geoMapSources?: readonly PanoGeoMapSource[];
   customActions?: readonly PanoCustomActionDefinition[];
   onPreviewCustomAction?: (event: ProjectCustomActionEvent) => void | Promise<void>;

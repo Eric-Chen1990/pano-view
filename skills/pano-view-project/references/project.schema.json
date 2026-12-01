@@ -43,6 +43,194 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "BlurRegion": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "rectangle"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "strength": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "center": {
+              "type": "object",
+              "properties": {
+                "yaw": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "pitch": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                }
+              },
+              "required": [
+                "yaw",
+                "pitch"
+              ],
+              "additionalProperties": false
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180
+            },
+            "rotation": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "strength",
+            "center",
+            "width",
+            "height",
+            "rotation"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "ellipse"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "strength": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "center": {
+              "type": "object",
+              "properties": {
+                "yaw": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "pitch": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                }
+              },
+              "required": [
+                "yaw",
+                "pitch"
+              ],
+              "additionalProperties": false
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180
+            },
+            "rotation": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "strength",
+            "center",
+            "width",
+            "height",
+            "rotation"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "brush"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "strength": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "yaw": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "pitch": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  }
+                },
+                "required": [
+                  "yaw",
+                  "pitch"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 90
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "strength",
+            "path",
+            "radius"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "Position": {
       "type": "object",
       "properties": {
@@ -1740,6 +1928,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Hotspot"
+          }
+        },
+        "blurRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlurRegion"
           }
         }
       },

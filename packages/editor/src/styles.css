@@ -1205,3 +1205,5 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+.pne-inspector-tool { align-self: flex-start; margin: 0.5rem 0.75rem; }

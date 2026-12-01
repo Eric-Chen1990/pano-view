@@ -1,3 +1,4 @@
+import type { PanoBlurRegion } from "../blur/regions";
 import type { PanoLevelCorrection } from "../level-correction";
 import type { Texture } from "three";
 
@@ -36,6 +37,7 @@ export type TileLoadError = {
 
 export type TileProps = {
   levelCorrection?: PanoLevelCorrection;
+  blurRegions?: readonly PanoBlurRegion[];
   baseUrl: string;
   /**
    * Tile size followed by ascending cube-face sizes (`TILESIZE,LEVELSIZE1,...`).
