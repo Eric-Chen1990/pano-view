@@ -160,6 +160,8 @@ const zh: Record<string, string> = {
   "Limits apply to the center of the view in both editing and preview.": "限制相机中心朝向，在编辑和预览中均生效。",
   "Yaw minimum greater than maximum crosses ±180° (for example, 170 to -170). Equal values lock an axis.": "水平角度最小值大于最大值表示跨越 ±180°（如 170 到 -170）；最小值与最大值相等时锁定该轴。",
   "Set current view": "将当前视角设为初始视角",
+  "Blur regions": "模糊区域",
+  "Check the positions of existing blur regions after replacing the source.": "更换图源后，请检查现有模糊区域的位置。",
   "Replace source": "替换场景源",
   "Scene source": "场景源",
   Cancel: "取消",

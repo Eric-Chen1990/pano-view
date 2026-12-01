@@ -63,6 +63,12 @@
       "import": "./dist/ui.mjs",
       "require": "./dist/ui.cjs"
     },
+    "./blur-editor": {
+      "types": "./dist/blur-editor.d.ts",
+      "import": "./dist/blur-editor.mjs",
+      "require": "./dist/blur-editor.cjs"
+    },
+    "./blur-editor/styles.css": "./dist/blur-editor.css",
     "./ui/styles.css": "./dist/ui/styles.css",
     "./schemas/project.schema.json": "./dist/schemas/project.schema.json",
     "./schemas/viewer.schema.json": "./dist/schemas/viewer.schema.json"
@@ -83,7 +89,7 @@
     "three": "^0.185.1"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true,force:true})\" && tsup && node -e \"const fs=require('node:fs');fs.copyFileSync('src/styles.css','dist/styles.css');fs.mkdirSync('dist/ui',{recursive:true});fs.copyFileSync('src/ui/styles.css','dist/ui/styles.css')\" && node schemas/generate.mjs --build",
+    "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true,force:true})\" && tsup && node -e \"const fs=require('node:fs');fs.copyFileSync('src/styles.css','dist/styles.css');fs.copyFileSync('src/blur/editor.css','dist/blur-editor.css');fs.mkdirSync('dist/ui',{recursive:true});fs.copyFileSync('src/ui/styles.css','dist/ui/styles.css')\" && node schemas/generate.mjs --build",
     "typecheck": "tsc --noEmit",
     "test": "node schemas/generate.mjs --check && tsup --config test/tsup.config.ts && node --test .test-dist/*.js",
     "schemas:sync": "node schemas/generate.mjs --sync",

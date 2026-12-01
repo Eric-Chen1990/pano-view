@@ -433,3 +433,5 @@ export type { PanoGeoMapSource } from "./geo-map/engine";
 
 export { PanoUiTranslationProvider } from "./ui-translation";
 export type { PanoUiTranslate } from "./ui-translation";
+
+export { usePanoDrawingSurface } from "./annotations/host";

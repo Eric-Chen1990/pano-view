@@ -121,6 +121,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const localSession = Boolean(local || directories.length);
   const localMediaEnabled = localSession || !hostManaged;
   const [preview, setPreview] = useState(false);
+  const [blurSceneId, setBlurSceneId] = useState<string>();
   const [horizonSceneId, setHorizonSceneId] = useState<string>();
   const [sidebarMode, setSidebarMode] = useState<"scenes" | "popups" | "map">("scenes");
   const [selectedPopupId, setSelectedPopupId] = useState<string>();
@@ -385,6 +386,7 @@ export function PanoEditor(props: PanoEditorProps) {
   }
   function navigate(id: string) {
     history.end();
+    setBlurSceneId(undefined);
     pickerOperation.current++;
     setTestRequest(undefined);
     setActiveId(id);
@@ -1015,6 +1017,7 @@ export function PanoEditor(props: PanoEditorProps) {
     return createHotspot(kind, position, src, { hotspots: active?.hotspots, t });
   }
   function chooseTool(kind: HotspotKind) {
+    setBlurSceneId(undefined);
     history.end();
     setDraft([]);
     setPlacement(undefined);
@@ -1757,6 +1760,11 @@ export function PanoEditor(props: PanoEditorProps) {
             activeId={active?.id}
             selectedId={selectedId}
             preview={preview}
+            blurEditing={blurSceneId === active?.id && sidebarMode === "scenes" && !selected && !dialog}
+            onBlurRegionsChange={(id, regions) => updateScene(id, (scene) => ({
+              ...scene, blurRegions: regions.length ? regions : undefined,
+            }))}
+            onCloseBlur={() => setBlurSceneId(undefined)}
             showHorizon={Boolean(active && horizonSceneId === active.id && !preview)}
             draft={draft}
             draftKind={draftKind}
@@ -1996,6 +2004,19 @@ export function PanoEditor(props: PanoEditorProps) {
                 t={t}
               />
             ) : active ? (
+              <>
+              {props.blurRegionEditor ? (
+                <button className="pne-inspector-tool" type="button" aria-pressed={blurSceneId === active.id}
+                  onClick={() => {
+                    end();
+                    setTool(undefined);
+                    setPlacement(undefined);
+                    setDraft([]);
+                    setBlurSceneId(blurSceneId === active.id ? undefined : active.id);
+                  }}>
+                  {t("Blur regions")}
+                </button>
+              ) : null}
               <SceneSettings
                 key={active.id}
                 scene={active}
@@ -2021,6 +2042,7 @@ export function PanoEditor(props: PanoEditorProps) {
                     : undefined
                 }
               />
+              </>
             ) : (
               <p className="pne-hint">{t("Select a scene to begin")}</p>
             )}
@@ -2047,6 +2069,8 @@ export function PanoEditor(props: PanoEditorProps) {
             setDialog(undefined);
             chooseTool(kind);
           }}
+          checkBlurRegions={(dialog.kind === "source" || dialog.kind === "scenes") && !!dialog.replace &&
+            project.scenes.some((scene) => scene.id === dialog.replace && !!scene.blurRegions?.length)}
           portalTargets={dialog.kind === "portal" ? project.scenes.filter((scene) => scene.id !== dialog.sceneId) : []}
           t={t}
         />

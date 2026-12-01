@@ -1,3 +1,4 @@
+import type { PanoBlurRegion } from "./blur/regions";
 import { normalizePanoYaw } from "./hotspot/position-math";
 import type { PanoLevelCorrection } from "./level-correction";
 import { HotspotLevelCorrectionContext } from "./level-rotation";
@@ -90,6 +91,7 @@ export type SphereScene = SceneViewOptions & {
   type: "sphere";
   src: string;
   previewUrl: string;
+  blurRegions?: readonly PanoBlurRegion[];
   yawOffset?: number;
   levelCorrection?: PanoLevelCorrection;
 };
@@ -211,6 +213,7 @@ export function SceneSource({
           previewUrl={scene.previewUrl}
           yawOffset={scene.yawOffset}
           levelCorrection={scene.levelCorrection}
+          blurRegions={scene.blurRegions}
           visible={visible}
           previewOnly={previewOnly}
           onReady={onReady}
@@ -1084,8 +1087,9 @@ function ScenesController({
     const latest = sceneMap.get(source.id);
     // Slots own the textures and load lifecycle. Calibration is live metadata.
     if (latest?.type !== source.type ||
-        (latest.levelCorrection === source.levelCorrection && latest.northYaw === source.northYaw)) return source;
-    return { ...source, levelCorrection: latest.levelCorrection, northYaw: latest.northYaw };
+        (latest.levelCorrection === source.levelCorrection && latest.northYaw === source.northYaw &&
+          latest.blurRegions === source.blurRegions)) return source;
+    return { ...source, levelCorrection: latest.levelCorrection, northYaw: latest.northYaw, blurRegions: latest.blurRegions };
   };
   const renderedScene = currentSource(slots[liveSlot]);
   const snapshotVisible = snapshot !== null && (

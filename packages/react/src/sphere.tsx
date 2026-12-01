@@ -1,3 +1,5 @@
+import { PanoBlurLayer } from "./blur/layer";
+import type { PanoBlurRegion } from "./blur/regions";
 import type { PanoLevelCorrection } from "./level-correction";
 import { useLevelRotation } from "./level-rotation";
 import { getTextureAnisotropy, fitImageTexture } from "./renderer-capabilities";
@@ -23,7 +25,7 @@ import { SceneLoadSourceContext, useStandaloneSceneLoad } from "./scene-load-pro
 import { usePreviewTexture } from "./preview-texture";
 import { CompareSourceSideContext } from "./compare/view";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "./little-planet/host";
-import type { Mesh } from "three";
+import type { Group } from "three";
 
 export type SphereProps = {
   src: string;
@@ -37,6 +39,7 @@ export type SphereProps = {
   /** Horizontal image offset in degrees. */
   yawOffset?: number;
   levelCorrection?: PanoLevelCorrection;
+  blurRegions?: readonly PanoBlurRegion[];
   /** Called once the first paintable texture (preview or `src`) is ready. */
   onReady?: () => void;
   onLoad?: (texture: Texture) => void;
@@ -69,21 +72,23 @@ function configureSpherePreview(texture: Texture, gl: RootState["gl"]) {
 
 const UP = new Vector3(0, 1, 0);
 
-function SphereSurface({ texture, yawOffset, levelCorrection, visible = true, mesh }: {
+function SphereSurface({ texture, preview, yawOffset, levelCorrection, visible = true, root, blurRegions }: {
   texture: Texture; yawOffset: number; visible?: boolean;
-  mesh: RefObject<Mesh | null>;
+  root: RefObject<Group | null>;
+  preview: Texture | null;
+  blurRegions?: readonly PanoBlurRegion[];
   levelCorrection?: PanoLevelCorrection;
 }) {
   const levelRotation = useLevelRotation(levelCorrection);
-  const rotation = useMemo(() => {
-    const yaw = new Quaternion().setFromAxisAngle(UP, MathUtils.degToRad(90 + yawOffset));
-    return levelRotation ? yaw.premultiply(levelRotation) : yaw;
-  }, [yawOffset, levelRotation]);
+  const rotation = useMemo(() => new Quaternion().setFromAxisAngle(UP, MathUtils.degToRad(90 + yawOffset)), [yawOffset]);
   return (
-    <mesh ref={mesh} quaternion={rotation} visible={visible}>
-      <sphereGeometry args={[DEFAULT_PANORAMA_RADIUS, 128, 64]} />
-      <PanoBasicMaterial map={texture} side={BackSide} toneMapped={false} />
-    </mesh>
+    <group ref={root} quaternion={levelRotation ?? [0, 0, 0, 1]} visible={visible}>
+      <mesh quaternion={rotation} renderOrder={blurRegions?.length ? -10 : 0}>
+        <sphereGeometry args={[DEFAULT_PANORAMA_RADIUS, 128, 64]} />
+        <PanoBasicMaterial map={texture} side={BackSide} toneMapped={false} />
+      </mesh>
+      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} /> : null}
+    </group>
   );
 }
 
@@ -153,6 +158,7 @@ export function SphereSource({
   previewUrl,
   yawOffset = 0,
   levelCorrection,
+  blurRegions,
   onReady,
   onLoad,
   onError,
@@ -175,12 +181,12 @@ export function SphereSource({
     resolvedPreviewUrl,
     configureSpherePreview,
     onPreviewError,
-    { showPreviewFirst: visible && !compareSide, discardPreview: texture !== null && !previewOnly },
+    { showPreviewFirst: visible && !compareSide, discardPreview: texture !== null && !previewOnly && !blurRegions?.length },
   );
   const showFullTexture = !previewOnly && showDetail && texture !== null;
   const displayTexture = showFullTexture ? texture : previewTexture;
-  const mesh = useRef<Mesh>(null);
-  useLittlePlanetSource(visible && !previewOnly && !compareSide && sceneLoad !== null, loadKey, () => mesh.current);
+  const root = useRef<Group>(null);
+  useLittlePlanetSource(visible && !previewOnly && !compareSide && sceneLoad !== null, loadKey, () => root.current);
   const readyRef = useRef(false);
   const detailReporter = useSceneDetailReporter();
   useEffect(() => {
@@ -222,7 +228,7 @@ export function SphereSource({
     return null;
   }
 
-  return <SphereSurface mesh={mesh} texture={displayTexture} yawOffset={yawOffset} levelCorrection={levelCorrection} visible={visible} />;
+  return <SphereSurface root={root} texture={displayTexture} preview={previewTexture} blurRegions={blurRegions} yawOffset={yawOffset} levelCorrection={levelCorrection} visible={visible} />;
 }
 
 export const Sphere: (props: SphereProps) => ReturnType<typeof SphereSource> = SphereSource;

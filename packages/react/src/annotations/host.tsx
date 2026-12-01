@@ -1,5 +1,6 @@
+import { SceneLoadProgressContext } from "../scene-load-progress";
 import { useFrame, useThree } from "@react-three/fiber";
-import { createContext, useLayoutEffect } from "react";
+import { createContext, useContext, useLayoutEffect } from "react";
 import { PerspectiveCamera } from "three";
 import { createPanoModalHost } from "../overlay/modal-host";
 
@@ -55,4 +56,12 @@ export function AnnotationCameraBridge({ host, isSuspended }: {
     host.publish(camera instanceof PerspectiveCamera && !isSuspended() ? camera : null);
   });
   return null;
+}
+
+/** @internal Shared with the separately bundled panorama drawing extension. */
+export function usePanoDrawingSurface() {
+  const context = useContext(AnnotationContext);
+  const progress = useContext(SceneLoadProgressContext);
+  if (!context || !progress) throw new Error("PanoBlurEditor must be mounted inside a PanoViewer overlay.");
+  return { ...context, progress };
 }

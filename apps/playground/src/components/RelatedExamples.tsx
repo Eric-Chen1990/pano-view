@@ -23,7 +23,8 @@ const related: Partial<Record<PlaygroundPath, readonly PlaygroundPath[]>> = {
   "/spatial-controls": ["/webvr", "/video", "/immersive-tour"],
   "/project": ["/basics", "/overlays", "/editor"],
   "/immersive-tour": ["/overlays", "/spatial-controls", "/webvr"],
-  "/editor": ["/project", "/hotspots", "/map"],
+  "/editor": ["/project", "/blur", "/hotspots"],
+  "/blur": ["/editor", "/project", "/annotations"],
 };
 
 export function RelatedExamples() {

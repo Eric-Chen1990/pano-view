@@ -1,3 +1,4 @@
+import { PanoBlurLayer } from "../blur/layer";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
@@ -204,6 +205,7 @@ function SphereTileSource({
   resolveTileUrl,
   yawOffset = 0,
   levelCorrection,
+  blurRegions,
   maxTextureMemoryMb = 128,
   maxConcurrentLoads = 4,
   retryCount = 1,
@@ -560,6 +562,7 @@ function SphereTileSource({
           )),
         )}
       </group>
+      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} /> : null}
     </group>
   );
 }

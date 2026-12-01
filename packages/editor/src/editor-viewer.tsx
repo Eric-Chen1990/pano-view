@@ -1,3 +1,4 @@
+import type { PanoBlurRegion } from "@ericchen1990/pano-view/data";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
 import { customActionIssue } from "./custom-actions";
 import { hotspotAction, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
@@ -128,6 +129,9 @@ export function EditorViewer({
   selectedId,
   preview,
   showHorizon,
+  blurEditing,
+  onBlurRegionsChange,
+  onCloseBlur,
   draft,
   draftKind,
   placing,
@@ -166,6 +170,9 @@ export function EditorViewer({
   selectedId?: string;
   preview: boolean;
   showHorizon: boolean;
+  blurEditing: boolean;
+  onBlurRegionsChange: (sceneId: string, regions: PanoBlurRegion[]) => void;
+  onCloseBlur: () => void;
   draft: HotspotPosition[];
   draftKind?: "polygon" | "polyline";
   placing: boolean;
@@ -371,6 +378,7 @@ export function EditorViewer({
           ...(definition.viewLimits === undefined ? {} : { viewLimits: definition.viewLimits }),
           northYaw: definition.northYaw,
           levelCorrection: definition.levelCorrection,
+          blurRegions: definition.blurRegions,
         },
         title: definition.title,
         initialView: sceneStartingView(definition),
@@ -448,6 +456,7 @@ export function EditorViewer({
   const viewerSceneId = active?.scene.id ??
     (activeId && scenes.some((scene) => scene.id === readyId) ? readyId : undefined);
   const canEditScene = activeId !== undefined && readyId === activeId;
+  const BlurEditor = options.blurRegionEditor;
   const ready = (id: string) => {
     setReadyScene({ id, preview });
     const initialView = runtime.loaded.scenes.find(({ scene }) => scene.id === id)?.initialView;
@@ -589,6 +598,18 @@ export function EditorViewer({
               />
             )}
             <PanoOverlay>
+              {BlurEditor && blurEditing && !preview && canEditScene && active ? (
+                <BlurEditor
+                  sceneId={active.scene.id}
+                  value={active.scene.blurRegions ?? []}
+                  onChange={(regions) => onBlurRegionsChange(active.scene.id, regions)}
+                  viewerRef={viewerRef}
+                  levelCorrection={active.scene.levelCorrection}
+                  yawOffset={active.scene.type === "sphereTile" ? active.scene.yawOffset : undefined}
+                  locale={options.locale}
+                  onClose={onCloseBlur}
+                />
+              ) : null}
               {showHorizon && canEditScene ? <div aria-hidden="true" className="pne-horizon-guide"
                 ref={(node) => {
                   horizonGuide.current = node;

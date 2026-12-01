@@ -1,3 +1,4 @@
+import type { PanoBlurRegion } from "../blur/regions";
 import type { PanoLevelCorrection } from "../level-correction";
 import type { TileLoadProgress } from "../tile/types";
 
@@ -30,6 +31,7 @@ export type SphereTileLoadError = {
 
 export type SphereTileProps = {
   levelCorrection?: PanoLevelCorrection;
+  blurRegions?: readonly PanoBlurRegion[];
   baseUrl: string;
   /** `512,500x250,1000x500,2000x1000` or explicit ascending dimensions. */
   multires: string | SphereTileMultiresConfig;

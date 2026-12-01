@@ -37,6 +37,14 @@ export default defineConfig({
     ],
     alias: [
       {
+        find: /^@ericchen1990\/pano-view\/blur-editor\/styles\.css$/,
+        replacement: fileURLToPath(new URL("../../packages/react/src/blur/editor.css", import.meta.url)),
+      },
+      {
+        find: /^@ericchen1990\/pano-view\/blur-editor$/,
+        replacement: fileURLToPath(new URL("../../packages/react/src/blur-editor.ts", import.meta.url)),
+      },
+      {
         find: /^@ericchen1990\/pano-view\/ui\/styles\.css$/,
         replacement: fileURLToPath(new URL("../../packages/react/src/ui/styles.css", import.meta.url)),
       },

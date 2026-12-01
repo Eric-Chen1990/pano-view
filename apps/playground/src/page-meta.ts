@@ -61,6 +61,10 @@ export const PAGE_META = {
     description:
       "Try the open-source Pano View tour editor. Build 360° scenes, place hotspots, edit shared popups and floor plans, and export a portable JSON project.",
   },
+  "/blur": {
+    title: "Panorama Blur · Pano View",
+    description: "Draw and save blur regions in a 360° panorama. Try the optional React blur editor in a viewer and a tour editor.",
+  },
   "/project": {
     title: "Static 360° Tour Demo | Pano View",
     description:

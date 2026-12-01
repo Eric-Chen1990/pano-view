@@ -68,6 +68,26 @@ export default defineConfig([
     outExtension: ({ format }) => ({ js: format === "esm" ? ".mjs" : ".cjs" }),
   },
   {
+    entry: { "blur-editor": "src/blur-editor.ts" },
+    banner: { js: '"use client";' },
+    clean: false,
+    dts: true,
+    format: ["esm", "cjs"],
+    external: ["react", "three"],
+    esbuildPlugins: [{
+      name: "shared-blur-editor-runtime",
+      setup(build) {
+        build.onResolve({ filter: /^\.\/drawing-runtime$/ }, () => ({
+          path: build.initialOptions.format === "cjs" ? "./index.cjs" : "./index.mjs",
+          external: true,
+        }));
+      },
+    }],
+    sourcemap: true,
+    splitting: false,
+    outExtension: ({ format }) => ({ js: format === "esm" ? ".mjs" : ".cjs" }),
+  },
+  {
     entry: { data: "src/data.ts" },
     clean: false,
     dts: true,

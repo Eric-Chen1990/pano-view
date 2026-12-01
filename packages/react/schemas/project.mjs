@@ -18,7 +18,28 @@ const zoom = range(0, 24);
 const viewRange = (limit) => object({ min: limit, max: limit }, ["min", "max"]);
 const resource = { ...nonblank, description: "An existing asset path or URL. Relative paths use the project directory." };
 
+const blurPosition = object({ yaw: range(-180, 180), pitch: range(-90, 90) }, ["yaw", "pitch"]);
+const blurBase = { id: nonblank, strength: choice("low", "medium", "high") };
+const blurShape = {
+  ...blurBase,
+  center: blurPosition,
+  width: { ...positive, exclusiveMaximum: 180 },
+  height: { ...positive, exclusiveMaximum: 180 },
+  rotation: range(-180, 180),
+};
+const blurShapeRequired = ["id", "strength", "center", "width", "height", "rotation"];
+
 const definitions = {
+  BlurRegion: {
+    oneOf: [
+      tagged("rectangle", blurShape, blurShapeRequired),
+      tagged("ellipse", blurShape, blurShapeRequired),
+      tagged("brush", {
+        ...blurBase, path: array(blurPosition, { minItems: 1 }),
+        radius: { ...positive, exclusiveMaximum: 90 },
+      }, ["id", "strength", "path", "radius"]),
+    ],
+  },
   ...hotspotDefinitions,
   ViewerConfig: viewerConfig(),
   Scene: object({
@@ -42,6 +63,7 @@ const definitions = {
     northYaw: { ...number, description: "Viewer yaw when facing true north, in degrees." },
     levelCorrection: object({ pitch: range(-90, 90), roll: range(-180, 180) }),
     hotspots: array(ref("Hotspot")),
+    blurRegions: array(ref("BlurRegion")),
   }, ["id", "source"]),
   Popup: object({ id: nonblank, title: nonblank, blocks: array(ref("PopupBlock")) }, ["id", "title", "blocks"]),
   PopupBlock: {
