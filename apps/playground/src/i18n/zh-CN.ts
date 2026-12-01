@@ -628,8 +628,6 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Automatic": "自动",
   "Automatic ({scale}×)": "自动（{scale}×）",
   "Edge bounce": "边缘回弹",
-  "Inertia strength": "惯性强度",
-  "Inertia damping": "减速阻尼",
   "Minimap": "缩略导航图",
   "Use this converter manifest URL as PlanarTileViewer’s manifestUrl.": "将转换器生成的清单 URL 用作 PlanarTileViewer 的 manifestUrl。",
   "Point the viewer at the generated manifest.": "将生成的清单传给查看器。",

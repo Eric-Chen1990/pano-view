@@ -28,14 +28,14 @@ export type PlanarTileViewerProps = PlanarViewOptions & {
 
 /** An independently mounted, zoomable viewer for one tiled flat image. */
 export function PlanarTileViewer({
-  manifestUrl, alt, minScale, maxScale, initialScale, dragMotion, onAutoMaxScaleChange,
+  manifestUrl, alt, minScale, maxScale, initialScale, dragMotion, zoomDamping, onAutoMaxScaleChange,
   showZoomControls = true, showMinimap = false, fontFamily, className, style,
 }: PlanarTileViewerProps) {
   const t = usePanoUiTranslation();
   const root = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const options = useRef<PlanarViewOptions>({ minScale, maxScale, initialScale, dragMotion });
+  const options = useRef<PlanarViewOptions>({ minScale, maxScale, initialScale, dragMotion, zoomDamping });
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<PlanarStatus>("loading");
   const [loaded, setLoaded] = useState<{
@@ -51,9 +51,9 @@ export function PlanarTileViewer({
   }, []);
 
   useEffect(() => {
-    options.current = { minScale, maxScale, initialScale, dragMotion };
+    options.current = { minScale, maxScale, initialScale, dragMotion, zoomDamping };
     current?.controls.configure(options.current);
-  }, [current, minScale, maxScale, initialScale, dragMotion]);
+  }, [current, minScale, maxScale, initialScale, dragMotion, zoomDamping]);
 
   useEffect(() => {
     if (onAutoMaxScaleChange) return current?.controls.subscribeAutoMaxScale(onAutoMaxScaleChange);

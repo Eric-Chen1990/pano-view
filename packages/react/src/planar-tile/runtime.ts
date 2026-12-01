@@ -1,5 +1,7 @@
 import type { MapPoint as Point, MapRect as Rect } from "../map/geometry";
-import { clampAxis, velocityFromSamples } from "../drag-motion";
+import {
+  clampAxis, integrateAxis, resolveFollowDamping, velocityFromSamples, WHEEL_ZOOM_INERTIA_GAIN,
+} from "../drag-motion";
 import {
   anchorView, constrainView, FIT_VIEW, moveView, normalizeScaleLimit, planarPaneCenter, viewportGeometry, viewRect,
   type PlanarView, type PlanarZoomRange,
@@ -9,7 +11,8 @@ import type { CompareConfig } from "../compare/view";
 import { createPlanarTileLayer, type PlanarStatus } from "./tile-layer";
 import {
   coastPlanarView, dragPlanarView, estimatePlanarPanVelocity, followPlanarView,
-  GESTURE_SAMPLE_WINDOW_MS, NO_VELOCITY, PAN_SPEED_LIMIT, resolvePlanarDragMotion, ZOOM_MOTION_SCALE,
+  DEFAULT_PLANAR_FOLLOW_DAMPING, GESTURE_SAMPLE_WINDOW_MS, NO_VELOCITY, PAN_SPEED_LIMIT,
+  resolvePlanarDragMotion, ZOOM_MOTION_SCALE, ZOOM_SPEED_LIMIT,
   type PlanarDragMotion, type PlanarVelocity,
 } from "./motion";
 
@@ -22,8 +25,10 @@ export type PlanarViewOptions = {
   maxScale?: number;
   /** Opening zoom relative to the fitted image. Defaults to 1. */
   initialScale?: number;
-  /** Drag and pinch inertia and edge bounce. Both default to true. */
+  /** Drag and zoom inertia and edge bounce. Both default to true. */
   dragMotion?: PlanarDragMotion | false;
+  /** Wheel and button zoom target-following speed in seconds^-1. Defaults to about 18.2; 0 applies the target immediately. */
+  zoomDamping?: number;
 };
 export type PlanarControls = {
   zoom: (factor: number) => void;
@@ -39,13 +44,15 @@ export type PlanarControls = {
 type OverviewListener = (viewport: Size, image: Rect, preview: ImageBitmap) => void;
 type AutoMaxScaleListener = (scale: number) => void;
 type GestureSample = PlanarVelocity & { t: number };
+type WheelCoast = { velocity: number; anchor: Point };
 type ViewAnimation =
-  | { target: PlanarView }
+  | { target: PlanarView; zooming: boolean; wheel?: WheelCoast }
   | { velocity: PlanarVelocity; anchor: Point };
 
 const MAX_CANVAS_EDGE = 4096;
 const MAX_CANVAS_PIXELS = 4 * 1024 * 1024;
 const ZOOM_STEP = 1.5;
+const WHEEL_ZOOM_FRICTION_STOP = 2;
 const EMPTY_RECT: Rect = { left: 0, top: 0, width: 0, height: 0 };
 
 type PlanarSurface = {
@@ -80,6 +87,7 @@ export function mountPlanarSurfaces(
   let minScale = normalizeScaleLimit(options.minScale);
   let maxScale = normalizeScaleLimit(options.maxScale);
   let motion = resolvePlanarDragMotion(options.dragMotion);
+  let zoomDamping = resolveFollowDamping(options.zoomDamping, DEFAULT_PLANAR_FOLLOW_DAMPING);
   let initialized = false;
   let pixelRatio = 1;
   let frame = 0;
@@ -115,9 +123,29 @@ export function mountPlanarSurfaces(
     const dt = clampAxis((now - animationTime) / 1000, 0, 0.032);
     animationTime = now;
     if ("target" in animation) {
-      const next = followPlanarView(view, animation.target, fit, viewport, range, dt);
+      const wheel = animation.wheel;
+      if (wheel) {
+        const target = animation.target;
+        const position = Math.log(target.zoom) * ZOOM_MOTION_SCALE;
+        const next = integrateAxis({ position, velocity: wheel.velocity }, dt, {
+          min: Math.log(range.min) * ZOOM_MOTION_SCALE,
+          max: Math.log(range.max) * ZOOM_MOTION_SCALE,
+          damping: motion.wheelInertiaDamping,
+          frictionStop: WHEEL_ZOOM_FRICTION_STOP,
+          inertia: motion.inertia && motion.zoomInertiaStrength > 0,
+          bounce: false,
+        });
+        if (next.position !== position) {
+          const zoom = Math.exp(next.position / ZOOM_MOTION_SCALE);
+          animation.target = constrainView(anchorView(target, fit, viewport, wheel.anchor, wheel.anchor, zoom), viewport, fit, range);
+        }
+        wheel.velocity = next.velocity;
+        if (next.settled) animation.wheel = undefined;
+      }
+      const next = followPlanarView(view, animation.target, fit, viewport, range, dt,
+        animation.zooming ? zoomDamping : DEFAULT_PLANAR_FOLLOW_DAMPING);
       view = next.view;
-      if (next.settled) animation = undefined;
+      if (next.settled && !animation.wheel) animation = undefined;
     } else {
       const next = coastPlanarView(view, animation.velocity, animation.anchor, fit, viewport, range, dt, motion);
       view = next.view;
@@ -207,14 +235,23 @@ export function mountPlanarSurfaces(
     return animation && "target" in animation ? animation.target : view;
   }
 
-  function setTarget(target: PlanarView) {
-    if (reducedMotion?.matches) {
+  function setTarget(target: PlanarView, wheel?: WheelCoast) {
+    const zooming = target.zoom !== view.zoom;
+    if (reducedMotion?.matches || (zooming && zoomDamping === 0 && !wheel)) {
       animation = undefined;
       view = target;
       schedule();
     } else {
-      animate({ target });
+      if (zooming && zoomDamping === 0) view = target;
+      animate({ target, zooming, wheel });
     }
+  }
+
+  function setWheelTarget(target: PlanarView, anchor: Point) {
+    // Use the latest step only so a burst of wheel events cannot accumulate momentum.
+    const step = Math.log(target.zoom / targetView().zoom) * ZOOM_MOTION_SCALE;
+    const velocity = clampAxis(step * WHEEL_ZOOM_INERTIA_GAIN * motion.zoomInertiaStrength, -ZOOM_SPEED_LIMIT, ZOOM_SPEED_LIMIT);
+    setTarget(target, motion.inertia && velocity !== 0 ? { velocity, anchor } : undefined);
   }
 
   function move(from: Point, to: Point, factor = 1) {
@@ -285,6 +322,7 @@ export function mountPlanarSurfaces(
     },
     configure(next: PlanarViewOptions) {
       options = next;
+      zoomDamping = resolveFollowDamping(next.zoomDamping, DEFAULT_PLANAR_FOLLOW_DAMPING);
       const nextMin = normalizeScaleLimit(next.minScale);
       const nextMax = normalizeScaleLimit(next.maxScale);
       const nextMotion = resolvePlanarDragMotion(next.dragMotion);
@@ -376,15 +414,19 @@ export function mountPlanarSurfaces(
   }
 
   function releaseVelocity(time: number): PlanarVelocity {
-    const { inertia, inertiaStrength } = motion;
-    if (!inertia || inertiaStrength === 0) return NO_VELOCITY;
+    const { inertia, inertiaStrength, zoomInertiaStrength } = motion;
+    if (!inertia) return NO_VELOCITY;
     if (samplePointerCount === 1) return estimatePlanarPanVelocity(samples, time, inertiaStrength, panOrigin);
     const recent = samples.filter(({ t }) => time - t <= GESTURE_SAMPLE_WINDOW_MS);
-    const speed = (axis: keyof PlanarVelocity, limit: number) => {
+    const speed = (axis: keyof PlanarVelocity, strength: number, limit: number) => {
       const velocity = velocityFromSamples(recent.map((sample) => ({ t: sample.t, position: sample[axis] })));
-      return clampAxis(velocity * inertiaStrength, -limit, limit);
+      return clampAxis(velocity * strength, -limit, limit);
     };
-    return { x: speed("x", PAN_SPEED_LIMIT), y: speed("y", PAN_SPEED_LIMIT), zoom: speed("zoom", 600) };
+    return {
+      x: speed("x", inertiaStrength, PAN_SPEED_LIMIT),
+      y: speed("y", inertiaStrength, PAN_SPEED_LIMIT),
+      zoom: speed("zoom", zoomInertiaStrength, ZOOM_SPEED_LIMIT),
+    };
   }
 
   const releasePointer = (event: PointerEvent) => {
@@ -420,7 +462,7 @@ export function mountPlanarSurfaces(
     if (comparison) {
       const point = localPoint(event);
       const anchor = toSharedPoint(point, paneAt(point));
-      move(anchor, anchor, factor);
+      setWheelTarget(moveView(target, fit, viewport, range, anchor, anchor, factor), anchor);
       return;
     }
     const zoom = clampAxis(target.zoom * factor, range.min, range.max);
@@ -436,7 +478,7 @@ export function mountPlanarSurfaces(
       to = from;
     }
     // Accumulate wheel steps against the target scale while anchoring to the image on screen.
-    setTarget(constrainView(anchorView(view, fit, viewport, from, to, zoom), viewport, fit, range));
+    setWheelTarget(constrainView(anchorView(view, fit, viewport, from, to, zoom), viewport, fit, range), to);
   }
   viewportElement.addEventListener("wheel", zoomWithWheel, { passive: false, signal });
   viewportElement.addEventListener("keydown", (event) => {

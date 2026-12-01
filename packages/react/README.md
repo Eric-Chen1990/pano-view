@@ -785,16 +785,18 @@ Scales use the fitted image as `1×`.
 | `initialScale` | `1` | Centered zoom when a source first opens, clamped to the effective range. |
 | `onAutoMaxScaleChange` | — | Receives the automatic upper limit once the manifest and viewport dimensions are available and when that limit changes, including when `maxScale` is set. |
 | `dragMotion` | `{ inertia: true, bounce: true }` | Disable either effect independently. `{ bounce: false }` clamps the image at the edges while retaining inertia. Pass `false` to disable both. |
+| `zoomDamping` | About `18.2` | How fast wheel and button zoom follow their target, in seconds⁻¹. Use a smaller positive value for a slower response or `0` for an immediate response. |
 | `showZoomControls` | `true` | Shows the zoom buttons and a button that centers the image at the minimum scale. Its label is Fit at `1×` and Reset view above `1×`. Wheel, touch, and keyboard controls remain available when the buttons are hidden. |
 | `showMinimap` | `false` | Shows a thumbnail of the whole image with a rectangle marking the visible area. Drag the rectangle or focus the minimap and use the arrow keys to pan. The wheel zooms around the point under the cursor in the thumbnail. A point outside the rectangle is brought toward the nearest edge of the main view. Toggling it preserves the current view. |
 | `fontFamily` | Host / `system-ui` | Optional CSS font-family for status and scene-picker text. Zoom control chrome keeps `system-ui`. |
 
-With `dragMotion={{ inertiaStrength: 1.5, inertiaDamping: 16 }}`, the image starts
-coasting faster and slows down more quickly. `inertiaStrength` multiplies the
-release speed for drag and pinch (`0`–`3`, default `1`; `0` disables coasting).
-`inertiaDamping` controls how quickly it decays within the image and zoom bounds
-(`1`–`32` per second, default `12`). `bounce` independently controls edge bounce.
-Finite values are clamped to their ranges and non-finite values use the defaults.
+`inertiaStrength` multiplies panning speed on release (`0`–`3`, default `1`;
+`0` disables coasting). `inertiaDamping` sets the deceleration inside the pan
+bounds (`1`–`32` per second, default `12`). Use `zoomInertiaStrength` and
+`zoomInertiaDamping` inside `dragMotion` to tune wheel and pinch zoom independently.
+Zoom strength inherits the pan strength when omitted. Zoom damping defaults to
+`6` for the wheel and inherits the pan damping for pinch. Finite values are
+clamped to their ranges and non-finite values use the defaults.
 
 Finite limits below `1` are clamped to `1`, and non-finite limits are treated as
 omitted. The automatic maximum is raised to the minimum when needed. If an
@@ -1529,6 +1531,8 @@ The two deprecated auto-rotation handle methods (`startAutoRotate`, `stopAutoRot
 Mouse, pen, and single-touch drags anchor the grabbed panorama point and update rotation once per render frame, with a short time-based filter (about 10ms of following delay during steady movement) to smooth uneven input samples. The grabbed point aligns once movement settles, and releasing the pointer completes that alignment immediately. Flick inertia follows the latest pointer motion, so a pause before release does not continue an earlier flick. View limits and positions near the poles can restrict tracking. The default `rotateSpeed` of `0.35` gives 1:1 tracking; other values scale pointer displacement relative to it, `0` disables rotation, and `invert` reverses direction. The separate `rotateDamping` setting does not apply during anchored drags; release inertia is retained. Pinch and wheel zoom continue to follow the target FOV smoothly.
 
 Other rotation input and zoom update a target view that the camera follows smoothly. `rotateDamping` and `zoomDamping` control that following speed in seconds^-1 (defaults: `14` and `16` respectively); smaller positive values make the camera approach the target more gradually, while `0` disables smoothing for that axis. Both values must be non-negative finite numbers. Imperative `setView()` and `reset()` remain immediate.
+
+For both panoramic images and `PanoVideo`, set these options on `PanoViewer` through `controls`. `inertiaStrength` and `inertiaDamping` tune rotation after a drag. `zoomInertiaStrength` and `zoomInertiaDamping` tune FOV coasting after wheel or pinch input. Both strength multipliers range from `0` to `3` and default to `1`. Use `0` to disable coasting for that gesture. Both damping options range from `1` to `32` seconds⁻¹. Rotation defaults to `8`, wheel zoom to `6`, and pinch zoom to `12`. Higher values stop coasting sooner. Finite values are clamped to the range and non-finite values use the defaults. `inertia: false` turns off both kinds of coasting. `zoomDamping` separately controls how fast the camera follows the resulting FOV target.
 
 The canvas cursor defaults to `grab`, becomes `grabbing` while dragging with the mouse, `pointer` over an interactive hotspot, and `move` while dragging a hotspot. Override those values with `cursors` (`default`, `dragging`, `hotspot`, `hotspotDragging`), or pass `cursors={false}` to leave the canvas cursor unchanged. A hotspot may set `cursor` to replace the hover cursor for that hotspot only.
 

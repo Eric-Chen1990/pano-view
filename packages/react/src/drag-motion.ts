@@ -17,6 +17,10 @@ export type ResolvedDragMotion = {
 
 /** Matches panorama rotation inertia damping (1/s). */
 export const DRAG_INERTIA_DAMPING = 8;
+/** Convert a wheel zoom step into an initial coasting velocity. */
+export const WHEEL_ZOOM_INERTIA_GAIN = 4;
+/** In 1/s. A lower decay rate gives wheel zoom a longer release than pinch zoom. */
+export const WHEEL_ZOOM_INERTIA_DAMPING = 6;
 /** Absolute velocity (px/s) below which coasting stops. */
 export const DRAG_FRICTION_STOP = 24;
 /** Spring rate toward the nearest edge while overscrolled (1/s² scale via exp). */
@@ -42,6 +46,18 @@ export function resolveDragMotion(
 export function clampAxis(value: number, min: number, max: number): number {
   if (max < min) return min;
   return Math.min(max, Math.max(min, value));
+}
+
+export function resolveInertiaStrength(value: number | undefined, fallback = 1): number {
+  return value !== undefined && Number.isFinite(value) ? clampAxis(value, 0, 3) : fallback;
+}
+
+export function resolveInertiaDamping(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? clampAxis(value, 1, 32) : fallback;
+}
+
+export function resolveFollowDamping(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 /**

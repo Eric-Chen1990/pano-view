@@ -180,12 +180,20 @@ test("pan release keeps the last direction and fades with time since the last mo
 });
 
 test("planar drag motion resolves finite tuning and falls back for non-finite values", () => {
-  const defaults = { inertia: true, bounce: true, inertiaStrength: 1, inertiaDamping: 12 };
+  const defaults = {
+    inertia: true, bounce: true, inertiaStrength: 1, inertiaDamping: 12,
+    zoomInertiaStrength: 1, zoomInertiaDamping: 12, wheelInertiaDamping: 6,
+  };
   assert.deepEqual(resolvePlanarDragMotion(), defaults);
   assert.deepEqual(resolvePlanarDragMotion(false), { ...defaults, inertia: false, bounce: false });
   assert.deepEqual(resolvePlanarDragMotion({ inertiaStrength: NaN, inertiaDamping: Infinity }), defaults);
   assert.deepEqual(resolvePlanarDragMotion({ inertiaStrength: 4, inertiaDamping: -1 }), {
-    ...defaults, inertiaStrength: 3, inertiaDamping: 1,
+    ...defaults, inertiaStrength: 3, inertiaDamping: 1, zoomInertiaStrength: 3, zoomInertiaDamping: 1,
+  });
+  assert.deepEqual(resolvePlanarDragMotion({
+    inertiaStrength: 2, inertiaDamping: 8, zoomInertiaStrength: 0, zoomInertiaDamping: 40,
+  }), {
+    ...defaults, inertiaStrength: 2, inertiaDamping: 8, zoomInertiaStrength: 0, zoomInertiaDamping: 32, wheelInertiaDamping: 32,
   });
 });
 
@@ -701,6 +709,49 @@ test("planar runtime handles tile failures, gestures, synchronized panes and cle
     assert.ok(coastDistance(2, 12) > normalDistance);
     assert.ok(coastDistance(1, 24) < normalDistance);
     assert.equal(coastDistance(0, 12), 0);
+
+    function pinchCoast(zoomInertiaStrength: number, zoomInertiaDamping: number) {
+      resetView();
+      pair.configure({ maxScale: 3, dragMotion: { inertiaStrength: 0, zoomInertiaStrength, zoomInertiaDamping } });
+      function second(type: string, x: number, time: number) {
+        viewport.dispatchEvent(Object.assign(pointerEvent(type, x, 90, time), { pointerId: 2 }));
+      }
+      pointer("pointerdown", 62, 90, 600);
+      second("pointerdown", 98, 602);
+      pointer("pointermove", 61, 90, 616);
+      second("pointermove", 99, 632);
+      const zoom = pair.getView().zoom;
+      second("pointerup", 99, 634);
+      release("pointerup", 61, 90, 636);
+      for (let i = 0; i < 8; i++) advanceFrame();
+      return pair.getView().zoom - zoom;
+    }
+    const normalZoomCoast = pinchCoast(1, 12);
+    assert.ok(normalZoomCoast > 0);
+    assert.ok(pinchCoast(2, 12) > normalZoomCoast);
+    assert.ok(pinchCoast(1, 24) < normalZoomCoast);
+    assert.equal(pinchCoast(0, 12), 0);
+
+    function wheelCoast(zoomInertiaStrength: number, zoomInertiaDamping: number) {
+      pair.configure({ maxScale: 3, zoomDamping: 0, dragMotion: { zoomInertiaStrength, zoomInertiaDamping } });
+      resetView();
+      viewport.dispatchEvent(compareWheel(-40));
+      const zoom = pair.getView().zoom;
+      assert.ok(zoom > 2);
+      frameTime = performance.now();
+      for (let i = 0; i < 8; i++) advanceFrame();
+      return pair.getView().zoom - zoom;
+    }
+    const normalWheelCoast = wheelCoast(1, 12);
+    assert.ok(normalWheelCoast > 0);
+    assert.ok(wheelCoast(2, 12) > normalWheelCoast);
+    assert.ok(wheelCoast(1, 24) < normalWheelCoast);
+    assert.equal(wheelCoast(0, 12), 0);
+
+    pair.configure({ maxScale: 3, zoomDamping: 0 });
+    resetView();
+    pair.zoom(1.25);
+    assert.equal(pair.getView().zoom, 2.5);
 
     pair.configure({ maxScale: 3 });
     for (const [axis, dx, dy] of [["x", -2, 0], ["y", 0, -2]] as const) {

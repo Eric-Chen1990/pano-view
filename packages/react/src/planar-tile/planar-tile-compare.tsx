@@ -167,7 +167,7 @@ export function PlanarTileCompare({
   scenes, activeSceneId, defaultActiveSceneId, onActiveSceneIdChange,
   presentation = "wipe", layout = "left-right", split: controlledSplit, defaultSplit = 0.5, onSplitChange,
   dividerColor, dividerWidth, showDividerHandle,
-  initialScale, minScale, maxScale, dragMotion, showScenePicker = true, showZoomControls = true,
+  initialScale, minScale, maxScale, dragMotion, zoomDamping, showScenePicker = true, showZoomControls = true,
   onSceneReady, onSceneError, fontFamily, "aria-label": labelProp, className, style,
 }: PlanarTileCompareProps) {
   const t = usePanoUiTranslation();
@@ -189,8 +189,8 @@ export function PlanarTileCompare({
   const error = requestedKey === failure?.key ? failure : null;
   const pending = requested && requestedKey !== visible?.key && !error ? requested : null;
   const comparison = useMemo(() => ({ layout, presentation, split }), [layout, presentation, split]);
-  const options = useMemo(() => ({ initialScale, minScale, maxScale, dragMotion }),
-    [initialScale, minScale, maxScale, dragMotion]);
+  const options = useMemo(() => ({ initialScale, minScale, maxScale, dragMotion, zoomDamping }),
+    [initialScale, minScale, maxScale, dragMotion, zoomDamping]);
 
   useEffect(() => {
     const element = root.current;

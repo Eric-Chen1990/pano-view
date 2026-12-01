@@ -1,5 +1,6 @@
 import {
-  clampAxis, constrainDragPosition, DRAG_RUBBER_CONSTANT, integrateAxis, resolveDragMotion, type PanoDragMotion,
+  clampAxis, constrainDragPosition, DRAG_RUBBER_CONSTANT, integrateAxis, resolveDragMotion,
+  resolveInertiaDamping, resolveInertiaStrength, WHEEL_ZOOM_INERTIA_DAMPING, type PanoDragMotion,
 } from "../drag-motion";
 import type { MapPoint as Point, MapRect as Rect } from "../map/geometry";
 import { anchorView, constrainView, type PlanarView, type PlanarZoomRange } from "./geometry";
@@ -8,22 +9,30 @@ import type { Size } from "./manifest";
 export type PlanarVelocity = Point & { zoom: number };
 export const NO_VELOCITY: PlanarVelocity = { x: 0, y: 0, zoom: 0 };
 export type PlanarDragMotion = PanoDragMotion & {
-  /** Release speed multiplier from 0 to 3. Defaults to 1. */
+  /** Pan release speed multiplier from 0 to 3. Defaults to 1. Also used for zoom if zoomInertiaStrength is omitted. */
   inertiaStrength?: number;
-  /** In-bounds release damping in 1/s, from 1 to 32. Defaults to 12. */
+  /** Pan release damping in 1/s, from 1 to 32. Defaults to 12. Also used for pinch if zoomInertiaDamping is omitted. */
   inertiaDamping?: number;
+  /** Wheel and pinch zoom coasting strength from 0 to 3. Defaults to inertiaStrength. */
+  zoomInertiaStrength?: number;
+  /** Zoom coasting deceleration in 1/s, from 1 to 32. Wheel defaults to 6. Pinch defaults to inertiaDamping. */
+  zoomInertiaDamping?: number;
 };
 
 const PLANAR_INERTIA_DAMPING = 12;
+export const DEFAULT_PLANAR_FOLLOW_DAMPING = 1 / 0.055;
 
 export function resolvePlanarDragMotion(options?: PlanarDragMotion | false) {
   const tuning = options || undefined;
-  const strength = tuning?.inertiaStrength ?? 1;
-  const damping = tuning?.inertiaDamping ?? PLANAR_INERTIA_DAMPING;
+  const inertiaStrength = resolveInertiaStrength(tuning?.inertiaStrength);
+  const inertiaDamping = resolveInertiaDamping(tuning?.inertiaDamping, PLANAR_INERTIA_DAMPING);
   return {
     ...resolveDragMotion(options),
-    inertiaStrength: Number.isFinite(strength) ? clampAxis(strength, 0, 3) : 1,
-    inertiaDamping: Number.isFinite(damping) ? clampAxis(damping, 1, 32) : PLANAR_INERTIA_DAMPING,
+    inertiaStrength,
+    inertiaDamping,
+    zoomInertiaStrength: resolveInertiaStrength(tuning?.zoomInertiaStrength, inertiaStrength),
+    zoomInertiaDamping: resolveInertiaDamping(tuning?.zoomInertiaDamping, inertiaDamping),
+    wheelInertiaDamping: resolveInertiaDamping(tuning?.zoomInertiaDamping, WHEEL_ZOOM_INERTIA_DAMPING),
   };
 }
 
@@ -39,6 +48,7 @@ const PAN_FRICTION_STOP = 2;
 
 // Express logarithmic zoom in units comparable to CSS pixels for damping and springs.
 export const ZOOM_MOTION_SCALE = 200;
+export const ZOOM_SPEED_LIMIT = 600;
 const ZOOM_BAND = 22;
 
 export function estimatePlanarPanVelocity(
@@ -146,9 +156,9 @@ export function coastPlanarView(
   const min = Math.log(range.min) * ZOOM_MOTION_SCALE;
   const max = Math.log(range.max) * ZOOM_MOTION_SCALE;
   const zoomPosition = Math.log(view.zoom) * ZOOM_MOTION_SCALE;
-  const zoomMotion = integrateAxis({ position: zoomPosition, velocity: velocity.zoom }, dt, {
+  const zoomMotion = integrateAxis({ position: zoomPosition, velocity: motion.zoomInertiaStrength === 0 ? 0 : velocity.zoom }, dt, {
     ...motion, min, max,
-    damping: zoomPosition >= min && zoomPosition <= max ? motion.inertiaDamping : undefined,
+    damping: zoomPosition >= min && zoomPosition <= max ? motion.zoomInertiaDamping : undefined,
   });
   const nextZoom = Math.exp(zoomMotion.position / ZOOM_MOTION_SCALE);
   const edge = clampGestureZoom(nextZoom, range);
@@ -159,7 +169,7 @@ export function coastPlanarView(
     const limit = panLimit(size, image);
     const position = (0.5 - center) * image;
     const withinBounds = Math.abs(position) <= limit;
-    return integrateAxis({ position, velocity: speed }, dt, {
+    return integrateAxis({ position, velocity: motion.inertiaStrength === 0 ? 0 : speed }, dt, {
       ...motion, min: -limit, max: limit,
       damping: withinBounds ? motion.inertiaDamping : undefined,
       frictionStop: withinBounds ? PAN_FRICTION_STOP : undefined,
@@ -182,8 +192,10 @@ export function coastPlanarView(
 /** Blend image translation and scale together so a zoom anchor stays under the pointer. */
 export function followPlanarView(
   view: PlanarView, target: PlanarView, fit: Rect, viewport: Size, range: PlanarZoomRange, dt: number,
+  damping = DEFAULT_PLANAR_FOLLOW_DAMPING,
 ) {
-  const blend = 1 - Math.exp(-dt / 0.055);
+  if (damping === 0) return { view: target, settled: true };
+  const blend = 1 - Math.exp(-damping * dt);
   const remaining = 1 - blend;
   const zoom = view.zoom * remaining + target.zoom * blend;
   const next = constrainView({

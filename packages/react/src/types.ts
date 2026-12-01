@@ -255,6 +255,14 @@ export type PanoramaControlsOptions = {
   enabled?: boolean;
   /** Enables drag and zoom inertia. Defaults to true. */
   inertia?: boolean;
+  /** Rotation speed multiplier on drag release, from 0 to 3. Defaults to 1. Use 0 to disable coasting. */
+  inertiaStrength?: number;
+  /** Rotation deceleration after drag release, from 1 to 32 in seconds^-1. Defaults to 8. */
+  inertiaDamping?: number;
+  /** Wheel and pinch zoom coasting strength, from 0 to 3. Defaults to 1. Use 0 to disable coasting. */
+  zoomInertiaStrength?: number;
+  /** Zoom coasting deceleration, from 1 to 32 in seconds^-1. Defaults to 6 for wheel and 12 for pinch. */
+  zoomInertiaDamping?: number;
   /** @deprecated Render <AutoRotate enabled /> inside PanoViewer instead. */
   autoRotate?: boolean;
   /** @deprecated Use AutoRotate's speed prop instead. */
