@@ -2019,3 +2019,259 @@
   color: #16202c;
   font-size: 10px;
 }
+
+.pano-annotations,
+.pano-annotation-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pano-annotation-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pano-annotation-surface[data-editing] {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.pano-annotation-surface[data-editing]:focus-visible {
+  box-shadow: inset 0 0 0 2px #79e4ee;
+}
+
+.pano-annotation-toolbar {
+  position: absolute;
+  width: max-content;
+  pointer-events: auto;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #effafa;
+  font: 500 13px/1.2 system-ui, sans-serif;
+}
+
+.pano-annotation-style {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.pano-annotation-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px;
+  background: #112329;
+  border: 1px solid #46616a;
+  border-radius: 9px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+}
+
+.pano-annotation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pano-annotation-toolbar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 36px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.pano-annotation-toolbar button:hover:not(:disabled) {
+  background: #254049;
+}
+
+.pano-annotation-toolbar button:is([aria-pressed="true"], [aria-expanded="true"].pano-annotation-swatch, [data-custom-selected]) {
+  color: #a8f5fb;
+  background: #294851;
+  border-color: #70bec8;
+}
+
+.pano-annotation-toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pano-annotation-toolbar :is(button, input, select):focus-visible {
+  outline: 2px solid #79e4ee;
+  outline-offset: -2px;
+}
+
+.pano-annotation-toolbar .pano-annotation-handle {
+  width: 25px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.pano-annotation-handle:active {
+  cursor: grabbing;
+}
+
+.pano-annotation-handle svg {
+  stroke-width: 3px;
+}
+
+.pano-annotation-toolbar .pano-annotation-toggle {
+  width: 30px;
+}
+
+.pano-annotation-toolbar .pano-annotation-swatch {
+  width: 30px;
+  height: 32px;
+}
+
+.pano-annotation-swatch span {
+  width: 15px;
+  height: 15px;
+  border: 1px solid #cad5d8;
+  border-radius: 50%;
+}
+
+.pano-annotation-style-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 132px);
+  align-items: stretch;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.pano-annotation-style-bar[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pano-annotation-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  align-content: center;
+}
+
+.pano-annotation-sliders {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid #46616a;
+}
+
+.pano-annotation-style-bar[data-stacked] .pano-annotation-sliders {
+  padding-inline-start: 0;
+  padding-block-start: 6px;
+  border-inline-start: 0;
+  border-block-start: 1px solid #46616a;
+}
+
+.pano-annotation-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label value" "track track";
+  column-gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.pano-annotation-slider span:first-child {
+  grid-area: label;
+  overflow-wrap: anywhere;
+}
+
+.pano-annotation-slider input {
+  grid-area: track;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  accent-color: #79e4ee;
+  cursor: pointer;
+}
+
+.pano-annotation-slider span:last-child {
+  grid-area: value;
+  color: #c3dce1;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.pano-annotation-color-spectrum {
+  background: conic-gradient(#ff453a, #ffd60a, #32d74b, #40c8ff, #bf78f2, #ff453a);
+}
+
+.pano-annotation-color-picker input {
+  box-sizing: border-box;
+  height: 34px;
+  color: inherit;
+  background: #183039;
+  border: 1px solid #46616a;
+  border-radius: 5px;
+  font: inherit;
+}
+
+.pano-annotation-color-picker input[type="color"] {
+  width: 36px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.pano-annotation-color-picker input[type="text"] {
+  width: 92px;
+  padding-inline: 8px;
+  font-family: monospace;
+}
+
+.pano-annotation-color-picker input[aria-invalid="true"] {
+  border-color: #ff8b82;
+}
+
+.pano-annotation-toolbar .pano-annotation-color-picker button {
+  width: auto;
+  padding-inline: 8px;
+  border-color: #46616a;
+}
+
+@media (pointer: coarse) {
+  .pano-annotation-toolbar button,
+  .pano-annotation-toolbar .pano-annotation-handle,
+  .pano-annotation-toolbar .pano-annotation-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pano-annotation-toolbar .pano-annotation-swatch {
+    width: 34px;
+    height: 44px;
+  }
+
+  .pano-annotation-slider input {
+    height: 34px;
+  }
+
+  .pano-annotation-color-picker input {
+    height: 44px;
+  }
+
+  .pano-annotation-color-picker input[type="color"] {
+    width: 44px;
+  }
+}

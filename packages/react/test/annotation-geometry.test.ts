@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { MathUtils, PerspectiveCamera, Vector3 } from "three";
+import { anchorPaths, drawingPaths, hitsPaths, projectPaths } from "../src/annotations/geometry";
+
+const size = { width: 800, height: 450 };
+
+function cameraAt(yaw: number, fov = 75, roll = 0) {
+  const camera = new PerspectiveCamera(fov, size.width / size.height, 0.1, 2000);
+  camera.position.z = 0.01;
+  camera.rotation.set(0.2, MathUtils.degToRad(yaw), roll, "YXZ");
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+test("annotations round-trip through the actual camera, including roll and the yaw seam", () => {
+  const source = cameraAt(179, 80, 0.27);
+  const points = [{ x: 180, y: 120 }, { x: 610, y: 350 }];
+  const box = drawingPaths("rectangle", points, 4);
+  const world = anchorPaths(box, size, source);
+  const restored = projectPaths(world, source, size);
+  for (const [i, point] of box[0]!.entries()) {
+    assert.ok(Math.hypot(restored[0]![i]!.x - point.x, restored[0]![i]!.y - point.y) < 1e-6);
+  }
+
+  const moved = projectPaths(world, cameraAt(-179, 55, 0.27), size);
+  assert.ok(moved.length > 0);
+  assert.ok(moved[0]![0]!.x < restored[0]![0]!.x);
+  assert.deepEqual(projectPaths(world, cameraAt(-1), size), []);
+  assert.deepEqual(projectPaths(world, source, size), restored);
+});
+
+test("clipping hides behind-camera paths and preserves visible parts for selection", () => {
+  const camera = new PerspectiveCamera(90, size.width / size.height, 0.1, 2000);
+  camera.updateMatrixWorld();
+  const paths = [[
+    new Vector3(-500, 0, 500),
+    new Vector3(0, 0, -100),
+    new Vector3(500, 0, -100),
+  ]];
+  const visible = projectPaths(paths, camera, size);
+  assert.equal(visible.length, 1);
+  assert.ok(Math.abs(visible[0]![0]!.x) < 1e-6);
+  assert.ok(Math.abs(visible[0]!.at(-1)!.x - size.width) < 1e-6);
+  assert.ok(hitsPaths({ x: 420, y: 228 }, visible, 4));
+  assert.ok(!hitsPaths({ x: 420, y: 240 }, visible, 4));
+});
+
+test("circle uses the drag origin as center and the arrowhead meets the drag end", () => {
+  const start = { x: 100, y: 80 };
+  const end = { x: 130, y: 120 };
+  const circle = drawingPaths("circle", [start, end], 4)[0]!;
+  for (const point of circle) assert.ok(Math.abs(Math.hypot(point.x - start.x, point.y - start.y) - 50) < 1e-6);
+  const arrow = drawingPaths("arrow", [start, end], 4);
+  assert.equal(arrow[0]![1], end);
+  assert.equal(arrow[1]![1], end);
+});

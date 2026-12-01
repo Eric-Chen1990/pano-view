@@ -1,0 +1,388 @@
+import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import type { PerspectiveCamera } from "three";
+import { createPanoramaTap } from "../video/panorama-tap";
+import { usePanoUiTranslation } from "../ui-translation";
+import { anchorPaths, clampPoint, drawingPaths, hitsPaths, projectPaths, type Annotation, type DrawingTool, type Point, type Size, type StrokeStyle } from "./geometry";
+import type { createAnnotationHost } from "./host";
+
+export type AnnotationTool = "browse" | DrawingTool;
+export type AnnotationMode = AnnotationTool | "select";
+
+type Draft = {
+  pointerId: number | null;
+  camera: PerspectiveCamera;
+  size: Size;
+  points: Point[];
+  moved: boolean;
+};
+
+function sameProjection(a: PerspectiveCamera, b: PerspectiveCamera) {
+  return a.matrixWorld.equals(b.matrixWorld) && a.projectionMatrix.equals(b.projectionMatrix);
+}
+
+function drawPaths(context: CanvasRenderingContext2D, paths: Point[][], color: string, width: number, opacity = 1) {
+  context.strokeStyle = color;
+  context.lineWidth = width;
+  context.globalAlpha = opacity;
+  context.beginPath();
+  for (const path of paths) {
+    const start = path[0]!;
+    context.moveTo(start.x, start.y);
+    for (let index = 1; index < path.length; index++) {
+      const point = path[index]!;
+      context.lineTo(point.x, point.y);
+    }
+  }
+  context.stroke();
+}
+
+function drawSelection(context: CanvasRenderingContext2D, paths: Point[][], width: number) {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const path of paths) {
+    for (const { x, y } of path) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (!Number.isFinite(left)) return;
+  const inset = width / 2 + 4;
+  context.save();
+  context.globalAlpha = 1;
+  context.lineWidth = 1.5;
+  context.strokeStyle = "#ffffff";
+  context.shadowColor = "#102029";
+  context.shadowBlur = 3;
+  context.setLineDash([4, 4]);
+  context.strokeRect(left - inset, top - inset, right - left + inset * 2, bottom - top + inset * 2);
+  context.restore();
+}
+
+function isDrawing(tool: AnnotationMode): tool is DrawingTool {
+  return tool !== "browse" && tool !== "select";
+}
+
+export function AnnotationSurface({
+  host, tool, marks, selected, style, size, viewportKey, canvasRef, onAdd, onSelect, onBrowse,
+}: {
+  host: ReturnType<typeof createAnnotationHost>;
+  tool: AnnotationMode;
+  marks: readonly Annotation[];
+  selected: number | null;
+  style: StrokeStyle;
+  size: Size;
+  viewportKey: boolean;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  onAdd: (mark: Omit<Annotation, "id">) => void;
+  onSelect: (id: number | null) => void;
+  onBrowse: () => void;
+}) {
+  const t = usePanoUiTranslation();
+  const draft = useRef<Draft | null>(null);
+  const cursor = useRef<Point | null>(null);
+  const dirty = useRef(true);
+  const frameRequest = useRef<number | null>(null);
+  const paint = useRef<() => void>(() => {});
+
+  const redraw = useCallback(() => {
+    dirty.current = true;
+    const win = canvasRef.current?.ownerDocument.defaultView;
+    if (win && frameRequest.current === null) {
+      frameRequest.current = win.requestAnimationFrame(() => {
+        frameRequest.current = null;
+        paint.current();
+      });
+    }
+  }, [canvasRef]);
+
+  const cancelDraft = useCallback(() => {
+    const current = draft.current;
+    draft.current = null;
+    const canvas = canvasRef.current;
+    if (current?.pointerId != null && canvas?.hasPointerCapture(current.pointerId)) {
+      canvas.releasePointerCapture(current.pointerId);
+    }
+    redraw();
+  }, [canvasRef, redraw]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const win = canvas?.ownerDocument.defaultView;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !win || !context) return;
+    let lastCamera: PerspectiveCamera | null = null;
+    let lastRatio = 0;
+    let projectedMarks: Point[][][] = [];
+
+    paint.current = () => {
+      const camera = host.getCamera();
+      const ratio = Math.min(win.devicePixelRatio || 1, 2);
+      const current = draft.current;
+      if (current && (!camera || !sameProjection(current.camera, camera))) cancelDraft();
+      const sameCamera = camera && lastCamera ? sameProjection(camera, lastCamera) : camera === lastCamera;
+      if (!dirty.current && ratio === lastRatio && sameCamera) return;
+      dirty.current = false;
+      lastRatio = ratio;
+      if (!sameCamera) {
+        if (!camera) {
+          lastCamera = null;
+          projectedMarks = [];
+        } else {
+          if (lastCamera) lastCamera.copy(camera);
+          else lastCamera = camera.clone();
+          projectedMarks = marks.map((mark) => projectPaths(mark.paths, camera, size));
+        }
+      }
+
+      const width = Math.max(1, Math.round(size.width * ratio));
+      const height = Math.max(1, Math.round(size.height * ratio));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, size.width, size.height);
+      if (!camera || size.width <= 0 || size.height <= 0) return;
+
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      for (const [index, mark] of marks.entries()) {
+        const paths = projectedMarks[index]!;
+        const isSelected = tool === "select" && mark.id === selected;
+        const stroke = isSelected ? style : mark;
+        drawPaths(context, paths, stroke.color, stroke.width, stroke.opacity);
+        if (isSelected) drawSelection(context, paths, stroke.width);
+      }
+      if (draft.current && isDrawing(tool)) {
+        drawPaths(context, drawingPaths(tool, draft.current.points, style.width), style.color, style.width, style.opacity);
+      }
+      const position = cursor.current;
+      if (position && canvas === canvas.ownerDocument.activeElement) {
+        const { x, y } = position;
+        const paths = [[{ x: x - 8, y }, { x: x + 8, y }], [{ x, y: y - 8 }, { x, y: y + 8 }]];
+        drawPaths(context, paths, "#102029", 4);
+        drawPaths(context, paths, "#ffffff", 2);
+      }
+    };
+    return () => { paint.current = () => {}; };
+  }, [canvasRef, cancelDraft, host, marks, selected, size, style, tool]);
+
+  useLayoutEffect(() => {
+    redraw();
+  }, [marks, selected, size, style, tool, redraw]);
+
+  useLayoutEffect(() => {
+    const win = canvasRef.current?.ownerDocument.defaultView;
+    const unsubscribe = host.subscribe(() => paint.current());
+    win?.addEventListener("blur", cancelDraft);
+    return () => {
+      unsubscribe();
+      win?.removeEventListener("blur", cancelDraft);
+      if (frameRequest.current !== null) {
+        win?.cancelAnimationFrame(frameRequest.current);
+        frameRequest.current = null;
+      }
+      draft.current = null;
+    };
+  }, [canvasRef, cancelDraft, host]);
+
+  useLayoutEffect(() => {
+    cancelDraft();
+    cursor.current = null;
+  }, [cancelDraft, size.width, size.height, tool, viewportKey]);
+
+  const pointAt = useCallback((bounds: DOMRect, event: Pick<PointerEvent, "clientX" | "clientY">) => (
+    clampPoint({
+      x: (event.clientX - bounds.left) * size.width / bounds.width,
+      y: (event.clientY - bounds.top) * size.height / bounds.height,
+    }, size)
+  ), [size]);
+
+  const hitMark = useCallback((point: Point, camera: PerspectiveCamera, tolerance: number) => {
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const mark = marks[i]!;
+      if (hitsPaths(point, projectPaths(mark.paths, camera, size), mark.width / 2 + tolerance)) {
+        return mark.id;
+      }
+    }
+    return null;
+  }, [marks, size]);
+
+  useLayoutEffect(() => {
+    if (tool !== "browse" || !marks.length) return;
+    const canvas = canvasRef.current;
+    const viewer = canvas?.closest<HTMLElement>("[data-pano-viewer]");
+    const win = canvas?.ownerDocument.defaultView;
+    if (!canvas || !viewer || !win) return;
+    const tap = createPanoramaTap();
+
+    const startTap = (event: PointerEvent) => {
+      if (event.target === host.getInputSurface()) tap.start(event);
+    };
+
+    const selectOnClick = (event: MouseEvent) => {
+      const gesture = tap.take(event);
+      const camera = host.getCamera();
+      if (!gesture || !camera || event.target !== host.getInputSurface()) return;
+      const bounds = canvas.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const hit = hitMark(pointAt(bounds, gesture.end), camera, gesture.start.pointerType === "touch" ? 12 : 6);
+      if (hit === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(hit);
+    };
+
+    // Leave the panorama's pointer events intact until a completed tap hits a mark.
+    win.addEventListener("pointerdown", tap.clear, true);
+    win.addEventListener("pointermove", tap.move, true);
+    win.addEventListener("pointerup", tap.end, true);
+    win.addEventListener("pointercancel", tap.clear, true);
+    win.addEventListener("blur", tap.clear);
+    viewer.addEventListener("pointerdown", startTap, true);
+    viewer.addEventListener("click", selectOnClick, true);
+    return () => {
+      win.removeEventListener("pointerdown", tap.clear, true);
+      win.removeEventListener("pointermove", tap.move, true);
+      win.removeEventListener("pointerup", tap.end, true);
+      win.removeEventListener("pointercancel", tap.clear, true);
+      win.removeEventListener("blur", tap.clear);
+      viewer.removeEventListener("pointerdown", startTap, true);
+      viewer.removeEventListener("click", selectOnClick, true);
+    };
+  }, [canvasRef, hitMark, host, marks.length, onSelect, pointAt, tool]);
+
+  function start(point: Point, pointerId: number | null) {
+    const camera = host.getCamera();
+    if (!camera || size.width <= 0 || size.height <= 0) return false;
+    draft.current = { pointerId, camera: camera.clone(), size, points: [point, point], moved: false };
+    redraw();
+    return true;
+  }
+
+  function update(point: Point) {
+    const current = draft.current;
+    if (!current) return;
+    const start = current.points[0]!;
+    const last = current.points[current.points.length - 1]!;
+    current.moved ||= Math.hypot(start.x - point.x, start.y - point.y) >= 4;
+    if (tool === "pen") {
+      if (Math.hypot(last.x - point.x, last.y - point.y) < 1) return;
+      current.points.push(point);
+    } else {
+      current.points[1] = point;
+    }
+    redraw();
+  }
+
+  function finish(point: Point, tolerance: number) {
+    const current = draft.current;
+    if (!current) return;
+    update(point);
+    cancelDraft();
+    const camera = host.getCamera();
+    if (!camera || !sameProjection(current.camera, camera)) return;
+    if (!current.moved) {
+      if (current.pointerId !== null) {
+        const hit = hitMark(point, camera, tolerance);
+        if (hit !== null || tool === "select") onSelect(hit);
+      }
+      return;
+    }
+    if (!isDrawing(tool)) return;
+    const start = current.points[0]!;
+    const dx = Math.abs(point.x - start.x);
+    const dy = Math.abs(point.y - start.y);
+    if (tool === "rectangle" && (dx < 4 || dy < 4)) return;
+    if ((tool === "arrow" || tool === "circle") && Math.hypot(dx, dy) < 4) return;
+    onAdd({ ...style, paths: anchorPaths(drawingPaths(tool, current.points, style.width), current.size, current.camera) });
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    event.stopPropagation();
+    if (!event.isPrimary) {
+      cancelDraft();
+      return;
+    }
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    cursor.current = null;
+    cancelDraft();
+    if (start(pointAt(event.currentTarget.getBoundingClientRect(), event), event.pointerId)) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    event.stopPropagation();
+    if (draft.current?.pointerId !== event.pointerId) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const samples = tool === "pen" ? event.nativeEvent.getCoalescedEvents?.() : undefined;
+    if (samples?.length) {
+      for (const sample of samples) update(pointAt(bounds, sample));
+    }
+    update(pointAt(bounds, event));
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLCanvasElement>) {
+    if (event.key === "Escape") {
+      if (draft.current) cancelDraft();
+      else onBrowse();
+    } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      const point = cursor.current ?? { x: size.width / 2, y: size.height / 2 };
+      const step = event.shiftKey ? 2 : 10;
+      cursor.current = clampPoint({
+        x: point.x + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0),
+        y: point.y + (event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0),
+      }, size);
+      if (draft.current?.pointerId === null) update(cursor.current);
+      redraw();
+    } else if (event.key === "Enter" || event.key === " ") {
+      if (!event.repeat && draft.current?.pointerId == null) {
+        const point = cursor.current ?? { x: size.width / 2, y: size.height / 2 };
+        cursor.current = point;
+        if (isDrawing(tool)) {
+          if (draft.current) finish(point, 6);
+          else start(point, null);
+        } else {
+          const camera = host.getCamera();
+          if (camera) onSelect(hitMark(point, camera, 6));
+          redraw();
+        }
+      }
+    } else return;
+    event.stopPropagation();
+    event.preventDefault();
+  }
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="pano-annotation-surface"
+      data-editing={tool !== "browse" || undefined}
+      aria-hidden={tool === "browse" && !marks.length || undefined}
+      aria-label={t("Annotation canvas. Move with arrow keys. Press Enter to draw or select.")}
+      tabIndex={tool === "browse" && !marks.length ? -1 : 0}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={(event) => {
+        event.stopPropagation();
+        if (draft.current?.pointerId === event.pointerId) {
+          finish(pointAt(event.currentTarget.getBoundingClientRect(), event), event.pointerType === "touch" ? 12 : 6);
+        }
+      }}
+      onPointerCancel={cancelDraft}
+      onLostPointerCapture={(event) => {
+        if (draft.current?.pointerId === event.pointerId) cancelDraft();
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onKeyDown={onKeyDown}
+      onBlur={cancelDraft}
+    />
+  );
+}

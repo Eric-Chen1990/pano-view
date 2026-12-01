@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.29.0
+
+### Minor Changes
+
+- Add `PanoAnnotations` for session-local classroom markup. Mount it inside `PanoOverlay` and import the package stylesheet. The toolbar draws arrows, rectangles, circles, and freehand strokes, and a selected mark can change color, width, or transparency. Browse mode returns camera control while marks stay attached to the panorama. Marks and undo history are kept per scene until the component unmounts.
+
 ## 5.28.0
 
 ### Minor Changes

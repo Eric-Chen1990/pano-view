@@ -154,7 +154,7 @@ export type PanoramaViewRuntimeHandle = {
    * Scene overrides take precedence; reset() still uses the viewer initial view.
    */
   getInitialView: () => PanoViewerState;
-  acquireInteractionLock: () => () => void;
+  acquireInteractionLock: (options?: { freezeView?: boolean }) => () => void;
 };
 
 export const PanoramaViewContext = createContext<
@@ -411,7 +411,7 @@ export const PanoramaViewRuntime = forwardRef<
     }
   };
 
-  const acquireInteractionLock = () => {
+  const acquireInteractionLock = ({ freezeView = false } = {}) => {
     cancelNavigation();
     portalZoomInput.current = null;
     pointerRevisionRef.current += 1;
@@ -426,6 +426,11 @@ export const PanoramaViewRuntime = forwardRef<
       eventBusRef.current.emit("viewinteractionend", { source: "touch" });
     }
     syncInteracting();
+    if (freezeView) {
+      targetViewRef.current = { ...viewRef.current };
+      markUserInteraction();
+      markDirty();
+    }
 
     let released = false;
     return () => {
@@ -437,6 +442,7 @@ export const PanoramaViewRuntime = forwardRef<
         0,
         interactionLockCountRef.current - 1,
       );
+      if (freezeView) invalidateRef.current();
     };
   };
 
