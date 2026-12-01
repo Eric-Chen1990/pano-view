@@ -904,6 +904,10 @@ failure. The viewer offers a retry for the requested pair.
 - Context menu helpers — `createPanoContextMenuPresets`, `composePanoContextMenuItems`, and related APIs ([`PanoContextMenu`](#panocontextmenu))
 - Polygon / polyline validation — `validatePolygonVertices`, `validatePolylineVertices`, `unwrapPolygonVertices`
 
+## Classroom annotations
+
+Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+
 ## DOM overlays and dialogs
 
 Prefer `PanoOverlay` for ordinary DOM UI outside the Three.js tree. It mounts on the viewer plane inside the fullscreen root, so chrome stays visible when the viewer goes fullscreen. Place it as a direct child of `PanoViewer` (or inside a Fragment under it) beside scene content. `renderOverlay` remains supported for callback-style mounts.

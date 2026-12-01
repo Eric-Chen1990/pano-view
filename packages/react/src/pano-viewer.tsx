@@ -1,3 +1,4 @@
+import { AnnotationCameraBridge, AnnotationContext, createAnnotationHost } from "./annotations/host";
 import { usePanoUiTranslation } from "./ui-translation";
 import { getWebVRIframeSupport } from "./webvr/host";
 import { SpatialHostContext, createSpatialHost } from "./spatial/host";
@@ -367,11 +368,15 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     const spatialOpen = spatialHost.mode && spatialHost.surfaces.size > 0;
     void spatialRevision;
     const modalHost = useMemo(() => createPanoModalHost(), []);
+    const annotationHost = useMemo(createAnnotationHost, []);
     const modalOpen = useSyncExternalStore(modalHost.subscribe, modalHost.getSnapshot, () => false);
     const setControlsRuntime = useCallback((runtime: PanoramaViewRuntimeHandle | null) => {
       controlsRef.current = runtime;
       modalHost.connect(runtime);
-    }, [modalHost]);
+      annotationHost.interaction.connect(runtime && {
+        acquireInteractionLock: () => runtime.acquireInteractionLock({ freezeView: true }),
+      });
+    }, [annotationHost, modalHost]);
     const eventBus = useMemo(() => createPanoEventBus(), []);
     const { controls: hotspotAccessibilityControls, registry } =
       useHotspotAccessibilityLayer();
@@ -401,6 +406,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
     const introEnabled = littlePlanetIntro !== false;
+    const annotationsBlocked = vrActive || modalOpen || compareActive;
+    const annotationContext = useMemo(() => ({ host: annotationHost, blocked: annotationsBlocked }), [annotationHost, annotationsBlocked]);
+    const isAnnotationProjectionSuspended = useCallback(() =>
+      (introEnabled && introHost.isInputLocked()) || scenesHost.controller?.isTransitioning() === true,
+    [introEnabled, introHost, scenesHost]);
     useLayoutEffect(() => {
       if (introEnabled) return;
       const consumeIfReady = ({ status }: ReturnType<typeof sceneLoadProgress.getSnapshot>) => {
@@ -1079,6 +1089,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     navigation={navigation}
                     options={controlOptions}
                   />
+                  <AnnotationCameraBridge host={annotationHost} isSuspended={isAnnotationProjectionSuspended} />
                   {(onViewChange ||
                     onPanoramaClick ||
                     onPanoramaDoubleClick ||
@@ -1174,8 +1185,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                 >
                   {/* Keep the portal host measurable for spatial dialog capture. */}
                   <div data-pano-screen-overlay="" inert={vrActive} style={{ display: vrActive ? "none" : "contents" }}>
-                    {renderOverlay?.(overlayContext)}
-                    {overlayElements}
+                    <AnnotationContext.Provider value={annotationContext}>
+                      {renderOverlay?.(overlayContext)}
+                      {overlayElements}
+                    </AnnotationContext.Provider>
                   </div>
                 </div>
               </PanoOverlayOutletContext.Provider>

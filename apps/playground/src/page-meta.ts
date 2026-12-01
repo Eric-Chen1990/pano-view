@@ -133,6 +133,11 @@ export const PAGE_META = {
     description:
       "Explore viewer-local dialogs and overlays for React panoramas, comparing default, composed and third-party dialogs with shared story content, nested portals and fullscreen support.",
   },
+  "/annotations": {
+    title: "Panorama Annotations Demo | Pano View",
+    description:
+      "Draw arrows, boxes, circles, and freehand strokes that stay anchored to a 360° panorama during a lesson.",
+  },
   "/screenshot": {
     title: "Panorama Screenshot Demo | Pano View",
     description: "Capture the current panorama with optional hotspots and viewer controls, then download the result as PNG or JPEG.",

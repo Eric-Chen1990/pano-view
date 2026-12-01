@@ -865,6 +865,10 @@ import "@ericchen1990/pano-view/styles.css";
 - 右键菜单辅助 — `createPanoContextMenuPresets`、`composePanoContextMenuItems` 及相关 API（[`PanoContextMenu`](#panocontextmenu)）
 - 多边形 / 折线校验 — `validatePolygonVertices`、`validatePolylineVertices`、`unwrapPolygonVertices`
 
+## 全景课堂标注
+
+在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持箭头、方框、圆圈和手绘。点击已有标注可修改颜色、线宽和透明度。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
+
 ## DOM Overlay 与弹窗
 
 普通 DOM 界面优先使用 `PanoOverlay`，位于 Three.js 渲染树之外，挂在全屏根节点内的查看器平面上，因此全屏时仍可见。把它作为 `PanoViewer` 的直接子节点（或包在其下的 Fragment 里），与场景内容并列。`renderOverlay` 仍可用，适合回调式挂载：

@@ -53,7 +53,7 @@ async function captureScreenshotDom(
     filter(node) {
       if (node === liveCanvas) return false;
       const element = node.nodeType === 1 ? node as Element : null;
-      if (element?.hasAttribute("data-pano-screenshot-feedback")) return false;
+      if (element?.matches("[data-pano-screenshot-feedback], [data-pano-screenshot-exclude]")) return false;
       if (mode === "hotspots" && !keep.has(node) && !(element ?? node.parentElement)?.closest(hotspotSelector)) return false;
       // The serializer copies value attributes. Checked/selected state lives on the control.
       if (element?.tagName === "OPTION") formStates.push((element as HTMLOptionElement).selected);

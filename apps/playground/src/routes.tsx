@@ -1,3 +1,4 @@
+import { AnnotationsPage } from "./components/annotations/AnnotationsPage";
 import { chineseHome } from "./public-content";
 import type { ExampleJsonFormat } from "./components/ExampleCode";
 import { ChromaKeyPage } from "./components/chroma-key/ChromaKeyPage";
@@ -281,6 +282,13 @@ export const PLAYGROUND_ROUTES: readonly PlaygroundExampleRoute[] = [
     navLabel: "Tour editor",
     group: "project",
     Component: EditorPage,
+  },
+  {
+    path: "/annotations",
+    jsonExample: "none",
+    navLabel: "Panorama annotations",
+    group: "interaction",
+    Component: AnnotationsPage,
   },
   {
     path: "/screenshot",
