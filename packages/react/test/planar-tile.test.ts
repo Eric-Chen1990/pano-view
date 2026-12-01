@@ -6,7 +6,9 @@ import {
 } from "../src/planar-tile/geometry";
 import { parsePlanarManifest, planarTileUrl } from "../src/planar-tile/manifest";
 import { mountPlanarSurfaces, mountPlanarView, type PlanarStatus } from "../src/planar-tile/runtime";
-import { coastPlanarView, dragPlanarView, followPlanarView, NO_VELOCITY } from "../src/planar-tile/motion";
+import {
+  coastPlanarView, dragPlanarView, estimatePlanarPanVelocity, followPlanarView, NO_VELOCITY, resolvePlanarDragMotion,
+} from "../src/planar-tile/motion";
 
 const manifestUrl = "https://cdn.test/maps/manifest.json";
 const source = { width: 1025, height: 769 };
@@ -149,6 +151,8 @@ test("release coasts in the gesture direction and pinch rebounds at zoom limits"
   assert.ok(coast.view.center.x > view.center.x);
   assert.ok(coast.view.zoom > view.zoom);
   assert.ok(coast.velocity.x > -500 && coast.velocity.zoom < 120);
+  const slowCoast = coastPlanarView(view, { ...NO_VELOCITY, x: -18 }, anchor, fit, viewport, range, 1 / 60);
+  assert.ok(slowCoast.view.center.x > view.center.x && !slowCoast.settled);
 
   for (const [factor, limit] of [[0.5, 1], [10, maxZoom]] as const) {
     const stretched = dragPlanarView(view, fit, viewport, range, anchor, anchor, factor / 2);
@@ -161,6 +165,28 @@ test("release coasts in the gesture direction and pinch rebounds at zoom limits"
     assert.ok(step.settled);
     assert.ok(Math.abs(step.view.zoom - limit) < 1e-9);
   }
+});
+
+test("pan release keeps the last direction and fades with time since the last move", () => {
+  const samples = [0, 12, 24, 20, 16].map((x, i) => ({ x, y: 0, t: i * 16 }));
+  const returned = estimatePlanarPanVelocity(samples, 68);
+  const forward = estimatePlanarPanVelocity(samples.slice(2), 68);
+  assert.deepEqual(returned, { x: -30, y: 0, zoom: 0 });
+  assert.ok(forward.x < returned.x);
+  assert.deepEqual(estimatePlanarPanVelocity(samples.slice(2), 68, 1, samples[0]), returned);
+  assert.equal(estimatePlanarPanVelocity(samples, 68, 2).x, returned.x * 2);
+  assert.equal(estimatePlanarPanVelocity(samples, 104).x, returned.x / 2);
+  assert.deepEqual(estimatePlanarPanVelocity(samples, 128), NO_VELOCITY);
+});
+
+test("planar drag motion resolves finite tuning and falls back for non-finite values", () => {
+  const defaults = { inertia: true, bounce: true, inertiaStrength: 1, inertiaDamping: 12 };
+  assert.deepEqual(resolvePlanarDragMotion(), defaults);
+  assert.deepEqual(resolvePlanarDragMotion(false), { ...defaults, inertia: false, bounce: false });
+  assert.deepEqual(resolvePlanarDragMotion({ inertiaStrength: NaN, inertiaDamping: Infinity }), defaults);
+  assert.deepEqual(resolvePlanarDragMotion({ inertiaStrength: 4, inertiaDamping: -1 }), {
+    ...defaults, inertiaStrength: 3, inertiaDamping: 1,
+  });
 });
 
 test("explicit zoom limits apply even with pinch bounce and momentum", () => {
@@ -214,7 +240,10 @@ test("a smoothed zoom approaches the target without moving the image point under
 
 test("planar runtime handles tile failures, gestures, synchronized panes and cleanup", async (t) => {
   const reducedMotion = { matches: false };
-  const browser = Object.assign(new EventTarget(), { matchMedia: () => reducedMotion });
+  const browser = Object.assign(new EventTarget(), {
+    devicePixelRatio: 1,
+    matchMedia: () => reducedMotion,
+  });
   const captured = new Set<number>();
   const viewport = Object.assign(new EventTarget(), {
     clientWidth: 240,
@@ -426,6 +455,64 @@ test("planar runtime handles tile failures, gestures, synchronized panes and cle
   reopened.abort();
   await tick();
 
+  await t.test("single viewer applies both limits and reports the automatic maximum", async (t) => {
+    const bounded = new AbortController();
+    t.after(() => {
+      bounded.abort();
+      browser.devicePixelRatio = 1;
+      reducedMotion.matches = false;
+    });
+    const boundedControls = mountPlanarView(
+      viewport as unknown as HTMLElement,
+      canvas as unknown as HTMLCanvasElement,
+      manifest, bounded.signal, () => {}, { initialScale: 1.25, minScale: 1.5, maxScale: 2 },
+    );
+    assert.deepEqual(boundedControls.getView(), { ...FIT_VIEW, zoom: 1.5 });
+
+    const automaticScales: number[] = [];
+    const unsubscribe = boundedControls.subscribeAutoMaxScale((scale) => automaticScales.push(scale));
+    const automaticAtOne = source.height / viewport.clientHeight;
+    assert.deepEqual(automaticScales, [automaticAtOne]);
+
+    touch("pointerdown", 1, 70);
+    touch("pointerdown", 2, 170);
+    touch("pointermove", 2, 100);
+    assert.equal(boundedControls.getView().zoom, 1.5);
+    touch("pointerup", 2, 100);
+    touch("pointerup", 1, 70);
+    await tick();
+    assert.equal(boundedControls.getView().zoom, 1.5);
+
+    reducedMotion.matches = true;
+    viewport.dispatchEvent(wheel(120));
+    boundedControls.zoomWithWheel(wheel(120), { x: 0.5, y: 0.5 });
+    viewport.dispatchEvent(Object.assign(new Event("keydown"), { key: "-" }));
+    assert.equal(boundedControls.getView().zoom, 1.5);
+    boundedControls.zoom(2);
+    assert.equal(boundedControls.getView().zoom, 2);
+    viewport.dispatchEvent(Object.assign(new Event("keydown"), { key: "0" }));
+    assert.deepEqual(boundedControls.getView(), { ...FIT_VIEW, zoom: 1.5 });
+
+    browser.devicePixelRatio = 2;
+    browser.dispatchEvent(new Event("resize"));
+    assert.deepEqual(automaticScales, [automaticAtOne, automaticAtOne / 2]);
+    boundedControls.configure({ minScale: 3, maxScale: 2 });
+    assert.equal(boundedControls.getView().zoom, 2);
+    boundedControls.zoom(0.1);
+    assert.equal(boundedControls.getView().zoom, 2);
+    assert.equal(automaticScales.at(-1), 3);
+    boundedControls.configure({ minScale: 3 });
+    boundedControls.zoom(2);
+    assert.equal(boundedControls.getView().zoom, 3);
+    assert.equal(automaticScales.length, 3);
+
+    unsubscribe();
+    boundedControls.configure({ minScale: Infinity });
+    boundedControls.reset();
+    assert.deepEqual(boundedControls.getView(), FIT_VIEW);
+    assert.equal(automaticScales.length, 3);
+  });
+
   const withoutPreview = new AbortController();
   const tileOnlyStatuses: PlanarStatus[] = [];
   const tileOnlyControls = mountPlanarView(
@@ -518,6 +605,117 @@ test("planar runtime handles tile failures, gestures, synchronized panes and cle
   pair.configure({ minScale: Infinity, maxScale: 3 });
   pair.reset();
   assert.deepEqual(pair.getView(), FIT_VIEW);
+  reducedMotion.matches = false;
+
+  await t.test("single-pointer release follows the latest direction and slows to a stop", () => {
+    const pointerEvent = (type: string, x: number, y: number, timeStamp: number) => {
+      const event = Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y });
+      Object.defineProperty(event, "timeStamp", { value: timeStamp });
+      return event;
+    };
+    const pointer = (...args: Parameters<typeof pointerEvent>) => viewport.dispatchEvent(pointerEvent(...args));
+    let frameTime = 0;
+    function advanceFrame() {
+      frameTime += 16;
+      for (const [frame, callback] of [...frames]) {
+        frames.delete(frame);
+        callback(frameTime);
+      }
+      assert.deepEqual(beforeRect, afterRect);
+    }
+    function resetView() {
+      pair.setView({ ...FIT_VIEW, zoom: 2 });
+    }
+    function release(type: string, x: number, y: number, time: number) {
+      pointer(type, x, y, time);
+      frameTime = performance.now();
+    }
+
+    for (const [axis, dx, dy, direction] of [["x", -8, 0, -1], ["y", 0, 8, 1]] as const) {
+      resetView();
+      pointer("pointerdown", 60, 90, 0);
+      pointer("pointermove", 60 + dx, 90 + dy, 16);
+      pointer("pointermove", 60 + 2 * dx, 90 + 2 * dy, 32);
+      pointer("pointermove", 60 + dx, 90 + dy, 48);
+      pointer("pointermove", 60, 90, 64);
+      release("pointerup", 60, 90, 68);
+      let previousCenter = pair.getView().center[axis];
+      let previousStep = Infinity;
+      let frameCount = 0;
+      while (frames.size && frameCount++ < 120) {
+        advanceFrame();
+        const center = pair.getView().center[axis];
+        const step = (center - previousCenter) * direction;
+        assert.ok(step > 0 && step < previousStep, `${axis} frame ${frameCount}: ${step}`);
+        previousCenter = center;
+        previousStep = step;
+      }
+      assert.ok(frameCount > 2);
+      assert.equal(frames.size, 0);
+    }
+
+    resetView();
+    pointer("pointerdown", 60, 90, 100);
+    pointer("pointermove", 68, 90, 116);
+    release("pointerup", 68, 90, 120);
+    advanceFrame();
+    const firstCoast = pair.getView();
+    assert.ok(firstCoast.center.x < 0.5);
+    pointer("pointerdown", 68, 90, 140);
+    advanceFrame();
+    assert.deepEqual(pair.getView(), firstCoast);
+    pointer("pointermove", 60, 90, 156);
+    const secondDrag = pair.getView();
+    release("pointerup", 60, 90, 160);
+    advanceFrame();
+    assert.ok(pair.getView().center.x > secondDrag.center.x);
+
+    for (const mode of ["paused", "cancelled", "capture lost", "inertia disabled", "reduced motion"]) {
+      pair.configure({ maxScale: 3, dragMotion: { inertia: mode !== "inertia disabled" } });
+      reducedMotion.matches = mode === "reduced motion";
+      resetView();
+      pointer("pointerdown", 60, 90, 200);
+      pointer("pointermove", 68, 90, 216);
+      const dragged = pair.getView();
+      const type = mode === "cancelled" ? "pointercancel" : mode === "capture lost" ? "lostpointercapture" : "pointerup";
+      release(type, 68, 90, mode === "paused" ? 316 : 220);
+      advanceFrame();
+      assert.deepEqual(pair.getView(), dragged, mode);
+      assert.equal(frames.size, 0);
+    }
+
+    reducedMotion.matches = false;
+    function coastDistance(inertiaStrength: number, inertiaDamping: number) {
+      resetView();
+      pointer("pointerdown", 60, 90, 400);
+      pointer("pointermove", 64, 90, 416);
+      const dragged = pair.getView().center.x;
+      pair.configure({ maxScale: 3, dragMotion: { inertiaStrength, inertiaDamping } });
+      assert.equal(pair.getView().center.x, dragged);
+      release("pointerup", 64, 90, 420);
+      for (let i = 0; i < 8; i++) advanceFrame();
+      return dragged - pair.getView().center.x;
+    }
+    const normalDistance = coastDistance(1, 12);
+    assert.ok(normalDistance > 0);
+    assert.ok(coastDistance(2, 12) > normalDistance);
+    assert.ok(coastDistance(1, 24) < normalDistance);
+    assert.equal(coastDistance(0, 12), 0);
+
+    pair.configure({ maxScale: 3 });
+    for (const [axis, dx, dy] of [["x", -2, 0], ["y", 0, -2]] as const) {
+      resetView();
+      pointer("pointerdown", 60, 90, 500);
+      const end = pointerEvent("pointermove", 60, 90, 512);
+      viewport.dispatchEvent(Object.assign(end, {
+        getCoalescedEvents: () => [pointerEvent("pointermove", 60 + dx, 90 + dy, 504), end],
+      }));
+      assert.ok(Math.abs(pair.getView().center[axis] - 0.5) < 1e-9);
+      release("pointerup", 60, 90, 514);
+      advanceFrame();
+      assert.ok(pair.getView().center[axis] < 0.5, `${axis} short reversal should continue after release`);
+    }
+  });
   comparison.abort();
   await tick();
   assert.ok(signals.every((signal) => signal.aborted));

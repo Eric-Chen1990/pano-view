@@ -1,5 +1,5 @@
 import type { MapPoint as Point, MapRect as Rect } from "../map/geometry";
-import { clampAxis, resolveDragMotion, velocityFromSamples, type PanoDragMotion } from "../drag-motion";
+import { clampAxis, velocityFromSamples } from "../drag-motion";
 import {
   anchorView, constrainView, FIT_VIEW, moveView, normalizeScaleLimit, planarPaneCenter, viewportGeometry, viewRect,
   type PlanarView, type PlanarZoomRange,
@@ -8,23 +8,22 @@ import type { PlanarManifest, Size } from "./manifest";
 import type { CompareConfig } from "../compare/view";
 import { createPlanarTileLayer, type PlanarStatus } from "./tile-layer";
 import {
-  coastPlanarView, dragPlanarView, followPlanarView, NO_VELOCITY, ZOOM_MOTION_SCALE,
-  type PlanarVelocity,
+  coastPlanarView, dragPlanarView, estimatePlanarPanVelocity, followPlanarView,
+  GESTURE_SAMPLE_WINDOW_MS, NO_VELOCITY, PAN_SPEED_LIMIT, resolvePlanarDragMotion, ZOOM_MOTION_SCALE,
+  type PlanarDragMotion, type PlanarVelocity,
 } from "./motion";
 
 export type { PlanarStatus } from "./tile-layer";
 
 export type PlanarViewOptions = {
+  /** Minimum zoom relative to the fitted image. Defaults to 1. */
+  minScale?: number;
   /** Maximum zoom relative to the fitted image. Defaults to a resolution-based limit. */
   maxScale?: number;
   /** Opening zoom relative to the fitted image. Defaults to 1. */
   initialScale?: number;
   /** Drag and pinch inertia and edge bounce. Both default to true. */
-  dragMotion?: PanoDragMotion | false;
-};
-export type PlanarComparisonViewOptions = PlanarViewOptions & {
-  /** Minimum zoom relative to the fitted image. Defaults to 1. */
-  minScale?: number;
+  dragMotion?: PlanarDragMotion | false;
 };
 export type PlanarControls = {
   zoom: (factor: number) => void;
@@ -34,9 +33,11 @@ export type PlanarControls = {
   getView: () => PlanarView;
   panTo: (center: Point) => void;
   subscribeOverview: (listener: OverviewListener) => () => void;
+  subscribeAutoMaxScale: (listener: AutoMaxScaleListener) => () => void;
 };
 
 type OverviewListener = (viewport: Size, image: Rect, preview: ImageBitmap) => void;
+type AutoMaxScaleListener = (scale: number) => void;
 type GestureSample = PlanarVelocity & { t: number };
 type ViewAnimation =
   | { target: PlanarView }
@@ -68,7 +69,7 @@ export function mountPlanarSurfaces(
   viewportElement: HTMLElement,
   surfaces: readonly [PlanarSurface] | readonly [PlanarSurface, PlanarSurface],
   signal: AbortSignal,
-  options: PlanarComparisonViewOptions,
+  options: PlanarViewOptions,
   comparison?: CompareConfig,
 ) {
   const viewport = { width: 0, height: 0 };
@@ -78,11 +79,13 @@ export function mountPlanarSurfaces(
   const range: PlanarZoomRange = { min: 1, max: 2 };
   let minScale = normalizeScaleLimit(options.minScale);
   let maxScale = normalizeScaleLimit(options.maxScale);
-  let motion = resolveDragMotion(options.dragMotion);
+  let motion = resolvePlanarDragMotion(options.dragMotion);
   let initialized = false;
   let pixelRatio = 1;
   let frame = 0;
   let overviewListener: OverviewListener | undefined;
+  let autoMaxScale: number | undefined;
+  let autoMaxScaleListener: AutoMaxScaleListener | undefined;
   const layers = surfaces.map(({ canvas, manifest, report }) => ({
     canvas, manifest, fit: EMPTY_RECT,
     tiles: createPlanarTileLayer(canvas, manifest, signal, schedule, report, surfaces.length === 2),
@@ -94,6 +97,7 @@ export function mountPlanarSurfaces(
   let animationTime = 0;
   let samples: GestureSample[] = [];
   let samplePointerCount = 0;
+  let panOrigin: Point | undefined;
 
   function animate(next: ViewAnimation) {
     if (!animation) animationTime = performance.now();
@@ -165,6 +169,7 @@ export function mountPlanarSurfaces(
     const backingWidth = Math.max(1, Math.floor(width * pixelRatio));
     const backingHeight = Math.max(1, Math.floor(height * pixelRatio));
     range.max = Infinity;
+    let nextAutoMaxScale = Infinity;
     let fitWidth = 0;
     let fitHeight = 0;
     for (const layer of layers) {
@@ -174,6 +179,7 @@ export function mountPlanarSurfaces(
       const geometry = viewportGeometry(manifest, viewport, pixelRatio, maxScale, minScale);
       layer.fit = geometry.fit;
       range.max = Math.min(range.max, geometry.maxZoom);
+      nextAutoMaxScale = Math.min(nextAutoMaxScale, geometry.autoMaxZoom);
       fitWidth = Math.max(fitWidth, layer.fit.width);
       fitHeight = Math.max(fitHeight, layer.fit.height);
     }
@@ -191,6 +197,10 @@ export function mountPlanarSurfaces(
     }
     view = constrainView(view, viewport, fit, range);
     schedule();
+    if (nextAutoMaxScale !== autoMaxScale) {
+      autoMaxScale = nextAutoMaxScale;
+      autoMaxScaleListener?.(autoMaxScale);
+    }
   }
 
   function targetView() {
@@ -222,9 +232,12 @@ export function mountPlanarSurfaces(
     if (samplePointerCount !== pointers.size) {
       samples = [];
       samplePointerCount = pointers.size;
+      panOrigin = samplePointerCount === 1 ? from : undefined;
     }
-    samples = samples.filter(({ t }) => time - t <= 100).slice(-7);
-    samples.push({ ...to, zoom: Math.log(after) * ZOOM_MOTION_SCALE, t: time });
+    if (samplePointerCount === 2 || from.x !== to.x || from.y !== to.y) {
+      samples = samples.filter(({ t }) => time - t <= GESTURE_SAMPLE_WINDOW_MS).slice(-7);
+      samples.push({ ...to, zoom: Math.log(after) * ZOOM_MOTION_SCALE, t: time });
+    }
     schedule();
   }
 
@@ -252,6 +265,13 @@ export function mountPlanarSurfaces(
         if (overviewListener === listener) overviewListener = undefined;
       };
     },
+    subscribeAutoMaxScale(listener: AutoMaxScaleListener) {
+      autoMaxScaleListener = listener;
+      if (autoMaxScale !== undefined) listener(autoMaxScale);
+      return () => {
+        if (autoMaxScaleListener === listener) autoMaxScaleListener = undefined;
+      };
+    },
     setView(next: PlanarView) {
       animation = undefined;
       view = constrainView(next, viewport, fit, range);
@@ -263,16 +283,17 @@ export function mountPlanarSurfaces(
       comparison = next;
       if (resizeNeeded) resize();
     },
-    configure(next: PlanarComparisonViewOptions) {
+    configure(next: PlanarViewOptions) {
       options = next;
       const nextMin = normalizeScaleLimit(next.minScale);
       const nextMax = normalizeScaleLimit(next.maxScale);
-      const nextMotion = resolveDragMotion(next.dragMotion);
-      if (minScale === nextMin && maxScale === nextMax &&
-          motion.inertia === nextMotion.inertia && motion.bounce === nextMotion.bounce) return;
+      const nextMotion = resolvePlanarDragMotion(next.dragMotion);
+      const needsResize = minScale !== nextMin || maxScale !== nextMax ||
+        motion.inertia !== nextMotion.inertia || motion.bounce !== nextMotion.bounce;
+      motion = nextMotion;
+      if (!needsResize) return;
       minScale = nextMin;
       maxScale = nextMax;
-      motion = nextMotion;
       resize();
     },
   };
@@ -318,10 +339,12 @@ export function mountPlanarSurfaces(
     const anchor = second ? midpoint(first!, second) : first!;
     const span = second ? Math.max(1, Math.hypot(first!.x - second.x, first!.y - second.y)) : 1;
     samplePointerCount = pointers.size;
-    samples.push({ ...toSharedPoint(anchor, gesturePane), zoom: Math.log(span) * ZOOM_MOTION_SCALE, t: event.timeStamp });
+    const sharedAnchor = toSharedPoint(anchor, gesturePane);
+    panOrigin = samplePointerCount === 1 ? sharedAnchor : undefined;
+    samples.push({ ...sharedAnchor, zoom: Math.log(span) * ZOOM_MOTION_SCALE, t: event.timeStamp });
     viewportElement.dataset.dragging = "";
   }, { signal });
-  viewportElement.addEventListener("pointermove", (event) => {
+  function movePointer(event: PointerEvent) {
     const previous = pointers.get(event.pointerId);
     if (!previous) return;
     const current = localPoint(event);
@@ -335,10 +358,33 @@ export function mountPlanarSurfaces(
     const after = Math.max(1, Math.hypot(current.x - other.x, current.y - other.y));
     drag(toSharedPoint(midpoint(previous, other), gesturePane),
       toSharedPoint(midpoint(current, other), gesturePane), event.timeStamp, before, after);
+  }
+
+  viewportElement.addEventListener("pointermove", (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    // A short out-and-back drag can be delivered as one event at its starting position.
+    const moves = pointers.size === 1 ? event.getCoalescedEvents?.() : undefined;
+    if (moves?.length) {
+      for (const move of moves) movePointer(move);
+    } else {
+      movePointer(event);
+    }
   }, { signal });
 
   function midpoint(a: Point, b: Point): Point {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  function releaseVelocity(time: number): PlanarVelocity {
+    const { inertia, inertiaStrength } = motion;
+    if (!inertia || inertiaStrength === 0) return NO_VELOCITY;
+    if (samplePointerCount === 1) return estimatePlanarPanVelocity(samples, time, inertiaStrength, panOrigin);
+    const recent = samples.filter(({ t }) => time - t <= GESTURE_SAMPLE_WINDOW_MS);
+    const speed = (axis: keyof PlanarVelocity, limit: number) => {
+      const velocity = velocityFromSamples(recent.map((sample) => ({ t: sample.t, position: sample[axis] })));
+      return clampAxis(velocity * inertiaStrength, -limit, limit);
+    };
+    return { x: speed("x", PAN_SPEED_LIMIT), y: speed("y", PAN_SPEED_LIMIT), zoom: speed("zoom", 600) };
   }
 
   const releasePointer = (event: PointerEvent) => {
@@ -350,14 +396,9 @@ export function mountPlanarSurfaces(
     if (pointers.size) return;
     delete viewportElement.dataset.dragging;
     const last = samples[samples.length - 1];
-    const recent = samples.filter(({ t }) => event.timeStamp - t <= 100);
-    const speed = (axis: keyof PlanarVelocity, limit: number) => clampAxis(
-      velocityFromSamples(recent.map((sample) => ({ t: sample.t, position: sample[axis] }))), -limit, limit,
-    );
-    const velocity = motion.inertia && recent.length > 1
-      ? { x: speed("x", 1800), y: speed("y", 1800), zoom: speed("zoom", 600) }
-      : NO_VELOCITY;
+    const velocity = releaseVelocity(event.timeStamp);
     samples = [];
+    panOrigin = undefined;
     animate({ velocity, anchor: last ?? toSharedPoint(localPoint(event), gesturePane) });
   };
   for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
@@ -418,6 +459,7 @@ export function mountPlanarSurfaces(
   function clearPointers() {
     const ids = Array.from(pointers.keys());
     pointers.clear();
+    panOrigin = undefined;
     for (const id of ids) {
       if (viewportElement.hasPointerCapture(id)) viewportElement.releasePointerCapture(id);
     }
@@ -430,6 +472,7 @@ export function mountPlanarSurfaces(
   signal.addEventListener("abort", () => {
     observer.disconnect();
     overviewListener = undefined;
+    autoMaxScaleListener = undefined;
     cancelAnimationFrame(frame);
     clearPointers();
   }, { once: true });

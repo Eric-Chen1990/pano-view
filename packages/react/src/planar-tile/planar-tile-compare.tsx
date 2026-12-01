@@ -8,7 +8,7 @@ import type {
 } from "../compare/view";
 import { loadPlanarManifest } from "./manifest";
 import {
-  mountPlanarSurfaces, type PlanarComparisonViewOptions, type PlanarStatus,
+  mountPlanarSurfaces, type PlanarViewOptions, type PlanarStatus,
 } from "./runtime";
 import type { PlanarTileViewerProps } from "./planar-tile-viewer";
 import { PlanarZoomControls } from "./zoom-controls";
@@ -26,7 +26,7 @@ export type PlanarTileCompareSceneError = {
   error: unknown;
 };
 
-export type PlanarTileCompareProps = PlanarComparisonViewOptions & CompareDividerAppearance & {
+export type PlanarTileCompareProps = PlanarViewOptions & CompareDividerAppearance & {
   scenes: readonly PlanarTileCompareScene[];
   activeSceneId?: string;
   defaultActiveSceneId?: string;
@@ -65,7 +65,7 @@ function PlanarPair({
   scene: PlanarTileCompareScene;
   active: boolean;
   comparison: CompareConfig;
-  options: PlanarComparisonViewOptions;
+  options: PlanarViewOptions;
   label: string;
   getPreviousView: () => ReturnType<PairControls["getView"]> | undefined;
   onReady: (controls: PairControls) => void;

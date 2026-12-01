@@ -15,6 +15,8 @@ export type PlanarTileViewerProps = PlanarViewOptions & {
   showZoomControls?: boolean;
   /** Shows a draggable overview of the image. Defaults to false. */
   showMinimap?: boolean;
+  /** Reports the automatic upper zoom limit, including when maxScale is set. */
+  onAutoMaxScaleChange?: (scale: number) => void;
   /**
    * CSS font-family for status and scene-picker text. Unset keeps
    * `system-ui, sans-serif`. Zoom control chrome stays on the default face.
@@ -26,14 +28,14 @@ export type PlanarTileViewerProps = PlanarViewOptions & {
 
 /** An independently mounted, zoomable viewer for one tiled flat image. */
 export function PlanarTileViewer({
-  manifestUrl, alt, maxScale, initialScale, dragMotion,
+  manifestUrl, alt, minScale, maxScale, initialScale, dragMotion, onAutoMaxScaleChange,
   showZoomControls = true, showMinimap = false, fontFamily, className, style,
 }: PlanarTileViewerProps) {
   const t = usePanoUiTranslation();
   const root = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const options = useRef<PlanarViewOptions>({ maxScale, initialScale, dragMotion });
+  const options = useRef<PlanarViewOptions>({ minScale, maxScale, initialScale, dragMotion });
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<PlanarStatus>("loading");
   const [loaded, setLoaded] = useState<{
@@ -49,9 +51,13 @@ export function PlanarTileViewer({
   }, []);
 
   useEffect(() => {
-    options.current = { maxScale, initialScale, dragMotion };
+    options.current = { minScale, maxScale, initialScale, dragMotion };
     current?.controls.configure(options.current);
-  }, [current, maxScale, initialScale, dragMotion]);
+  }, [current, minScale, maxScale, initialScale, dragMotion]);
+
+  useEffect(() => {
+    if (onAutoMaxScaleChange) return current?.controls.subscribeAutoMaxScale(onAutoMaxScaleChange);
+  }, [current, onAutoMaxScaleChange]);
 
   useEffect(() => {
     const viewportElement = viewport.current!;
@@ -100,7 +106,8 @@ export function PlanarTileViewer({
         </div>
       )}
       {showZoomControls && (
-        <PlanarZoomControls controls={current?.controls ?? null} ready={status === "ready"} maxScale={maxScale} />
+        <PlanarZoomControls controls={current?.controls ?? null} ready={status === "ready"}
+          minScale={minScale} maxScale={maxScale} />
       )}
       {showMinimap && current && <PlanarMinimap source={current.source} controls={current.controls} />}
     </div>

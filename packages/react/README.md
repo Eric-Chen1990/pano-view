@@ -758,6 +758,7 @@ import "@ericchen1990/pano-view/styles.css";
 <PlanarTileViewer
   manifestUrl="/scan/manifest.json"
   alt="A scanned architectural drawing"
+  minScale={1.25}
   maxScale={3}
   dragMotion={{ bounce: false }}
   showMinimap
@@ -773,22 +774,34 @@ manifest. For a cross-origin CDN, enable CORS for the manifest, thumbnail, and t
 Drag with a mouse or one finger to pan. Use the wheel, pinch gesture, or zoom
 buttons to zoom. Move the pointer outside the viewer to scroll the page with
 the wheel. With the image focused, use the arrow keys to pan, `+` or `-`
-to zoom, and `Home` or `0` to fit the image. The viewer shows a thumbnail during
-progressive loading and requests detail tiles for the current viewport.
+to zoom, and `Home` or `0` to center the image at the minimum scale. The viewer
+shows a thumbnail during progressive loading and requests detail tiles for the current viewport.
 Scales use the fitted image as `1×`.
 
 | Prop | Default | Behavior |
 | --- | --- | --- |
+| `minScale` | `1` | Explicit lower limit for all inputs, including pinch and momentum. Omit it to allow pinch bounce below the fitted scale. |
 | `maxScale` | Automatic | The automatic upper limit uses the highest tile resolution and effective screen pixel density, with at least `2×` zoom. An explicit limit applies to all inputs, including pinch and momentum. Set `1` for fit-only viewing. |
-| `initialScale` | `1` | Centered zoom when a source first opens, clamped from `1` to the maximum. Fit always returns to `1×`. |
+| `initialScale` | `1` | Centered zoom when a source first opens, clamped to the effective range. |
+| `onAutoMaxScaleChange` | — | Receives the automatic upper limit once the manifest and viewport dimensions are available and when that limit changes, including when `maxScale` is set. |
 | `dragMotion` | `{ inertia: true, bounce: true }` | Disable either effect independently. `{ bounce: false }` clamps the image at the edges while retaining inertia. Pass `false` to disable both. |
-| `showZoomControls` | `true` | Shows the zoom and Fit buttons. Wheel, touch, and keyboard controls remain available when the buttons are hidden. |
+| `showZoomControls` | `true` | Shows the zoom buttons and a button that centers the image at the minimum scale. Its label is Fit at `1×` and Reset view above `1×`. Wheel, touch, and keyboard controls remain available when the buttons are hidden. |
 | `showMinimap` | `false` | Shows a thumbnail of the whole image with a rectangle marking the visible area. Drag the rectangle or focus the minimap and use the arrow keys to pan. The wheel zooms around the point under the cursor in the thumbnail. A point outside the rectangle is brought toward the nearest edge of the main view. Toggling it preserves the current view. |
 | `fontFamily` | Host / `system-ui` | Optional CSS font-family for status and scene-picker text. Zoom control chrome keeps `system-ui`. |
 
-Finite `maxScale` values below `1` are clamped to `1`. A non-finite
-`maxScale` uses the automatic limit. Wheel and button zoom ease toward the
-target. The system's reduced-motion preference disables animated movement.
+With `dragMotion={{ inertiaStrength: 1.5, inertiaDamping: 16 }}`, the image starts
+coasting faster and slows down more quickly. `inertiaStrength` multiplies the
+release speed for drag and pinch (`0`–`3`, default `1`; `0` disables coasting).
+`inertiaDamping` controls how quickly it decays within the image and zoom bounds
+(`1`–`32` per second, default `12`). `bounce` independently controls edge bounce.
+Finite values are clamped to their ranges and non-finite values use the defaults.
+
+Finite limits below `1` are clamped to `1`, and non-finite limits are treated as
+omitted. The automatic maximum is raised to the minimum when needed. If an
+explicit maximum is lower than the minimum, the maximum takes precedence.
+Equal limits fix the zoom while allowing panning. Limit changes constrain the
+current view in place. Wheel and button zoom ease toward the target. The
+system's reduced-motion preference disables animated movement.
 
 ### PlanarTileCompare
 

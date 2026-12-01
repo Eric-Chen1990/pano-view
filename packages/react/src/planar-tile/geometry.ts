@@ -101,10 +101,9 @@ export function viewportGeometry(
     highest.width / (fit.width * pixelRatio),
     highest.height / (fit.height * pixelRatio),
   ));
-  return { fit, maxZoom: Math.min(
-    normalizeScaleLimit(maxScale) ?? Math.max(autoZoom, minScale),
-    Number.MAX_SAFE_INTEGER / Math.max(1, fit.width, fit.height),
-  ) };
+  const sizeLimit = Number.MAX_SAFE_INTEGER / Math.max(1, fit.width, fit.height);
+  const autoMaxZoom = Math.min(Math.max(autoZoom, minScale), sizeLimit);
+  return { fit, autoMaxZoom, maxZoom: Math.min(normalizeScaleLimit(maxScale) ?? autoMaxZoom, sizeLimit) };
 }
 
 export function selectLevel(levels: PlanarLevel[], image: Rect, pixelRatio: number) {
