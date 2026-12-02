@@ -2726,10 +2726,12 @@ These are props on `Gyro` itself. `PanoEvents` `onGyro*` callbacks subscribe to 
 VR settings use independent v2 storage for simulated desktop and MobileVR; legacy v1 values are ignored. Reset affects the active fallback mode, or both outside VR. The neutral `none` preset uses 80° vertical FOV, 60 mm virtual eye spacing and centered optics regardless of physical screen size. Only MobileVR auto screen size queries DPDB (5-second timeout); ambiguous matches require manual calibration. Phone detection never selects a lens preset. Explicit props take precedence and their controls are read-only in Setup.
 
 
-`WebVR` adds immersive viewing to the nearest `PanoViewer`. It prefers an
-`immersive-vr` WebXR session on supported headsets. On phones without WebXR it
-uses a stereoscopic split-screen view with device orientation, and on desktop
-it can provide a mouse-driven simulated VR preview. Host apps provide Enter VR
+`WebVR` adds immersive viewing to the nearest `PanoViewer`. Supported standalone
+headsets use an `immersive-vr` WebXR session. Handheld Android phones and tablets
+use a stereoscopic split-screen view with device orientation, because phone Chrome's
+WebXR session asks for Google VR Services, which is no longer available. Other
+phones without WebXR use the same stereoscopic view, and desktop can provide a
+mouse-driven simulated VR preview. Host apps provide Enter VR
 through the viewer handle; the built-in chrome only shows Exit VR and MobileVR
 setup controls while a session is active (they fade after idle interaction).
 
