@@ -46,21 +46,12 @@ type PanelProps = Omit<PanoSceneLoadProgressProps, "progress" | "showDelayMs">;
 const getIdle = () => IDLE_SCENE_LOAD_PROGRESS;
 const subscribeIdle = () => () => {};
 
-function BuiltInIndicator({
-  variant,
-  percent,
-}: {
-  variant: PanoSceneLoadProgressVariant;
-  percent: number | null;
-}) {
+function BuiltInIndicator({ variant }: { variant: PanoSceneLoadProgressVariant }) {
   switch (variant) {
     case "bar":
       return (
         <div className="pano-scene-load-progress__track">
-          <div
-            className="pano-scene-load-progress__fill"
-            style={percent === null ? undefined : { width: `${percent}%` }}
-          />
+          <div className="pano-scene-load-progress__fill" />
         </div>
       );
     case "ring":
@@ -153,6 +144,7 @@ function ProgressPanel({
     "--pano-load-indicator-size": pixels(appearance?.indicatorSize),
     "--pano-load-font-family": appearance?.fontFamily,
     "--pano-load-angle": percent === null ? undefined : `${percent * 3.6}deg`,
+    "--pano-load-bar-offset": percent === null ? undefined : `${percent - 100}%`,
     ...style,
     pointerEvents: "none",
   };
@@ -171,7 +163,7 @@ function ProgressPanel({
         )}
       </div>
       <div className="pano-scene-load-progress__indicator" aria-hidden="true">
-        {renderIndicator ? renderIndicator(progress) : <BuiltInIndicator variant={variant} percent={percent} />}
+        {renderIndicator ? renderIndicator(progress) : <BuiltInIndicator variant={variant} />}
       </div>
     </div>
   );

@@ -1501,10 +1501,16 @@
 }
 
 .pano-scene-load-progress__fill {
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--pano-load-accent, #22bbb5), var(--pano-load-accent, #a3ffdd));
-  transition: width 140ms ease-out;
+  transform: translateX(var(--pano-load-bar-offset, 0%));
+  transition: transform 140ms ease-out;
+}
+
+.pano-scene-load-progress__fill:dir(rtl) {
+  transform: translateX(calc(-1 * var(--pano-load-bar-offset, 0%)));
 }
 
 .pano-scene-load-progress[data-indeterminate] .pano-scene-load-progress__fill {
