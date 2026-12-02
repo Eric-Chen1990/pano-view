@@ -1,5 +1,19 @@
 # @ericchen1990/pano-view
 
+## 5.32.0
+
+### Minor Changes
+
+- Add text marks to classroom annotations, and automatic quality for file-based 360 video.
+
+  `PanoAnnotations` adds a text tool beside arrows, rectangles, circles, and freehand strokes. Choose Text, then click or tap the panorama to edit. Enter saves, Shift+Enter inserts a line, and Escape cancels. Selected text can change size, color, and transparency, move by drag or arrow keys, and change width from the right edge or Shift+Left / Shift+Right. Drawing tools share the color for new marks. In Browse, text follows its scene position at a fixed screen size.
+
+  `PanoVideo` accepts `autoQuality` for aligned MP4 or WebM variants that set `width` and `height`. Auto starts at the lowest eligible variant and caps phones and tablets at `2048 × 1080`. Choosing a resolution locks it; `controller.setAutoQuality?.()` returns to Auto. Playback snapshots expose `autoQuality` when automatic file quality is available. Caption appearance accepts `maxWidth`.
+
+### Patch Changes
+
+- Keep handheld Android phones and tablets on MobileVR. Phone Chrome reports immersive-vr support only to offer discontinued Google VR Services, so those devices use the stereoscopic orientation view. Standalone headsets still enter an immersive-vr WebXR session.
+
 ## 5.31.0
 
 ### Minor Changes

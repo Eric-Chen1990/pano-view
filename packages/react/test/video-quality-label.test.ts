@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_PANO_VIDEO_PLAYBACK_RATES } from "../src/video/format";
 import { PanoVideoControlsHud } from "../src/video/pano-video-controls";
-import { DEFAULT_PANO_VIDEO_CAPTION_APPEARANCE } from "../src/video/pano-video-captions";
+import { DEFAULT_PANO_VIDEO_CAPTION_APPEARANCE, PanoVideoCaptionsOverlay } from "../src/video/pano-video-captions";
 import {
   formatVideoQualitySize,
   hlsLevelLabels,
@@ -31,6 +31,24 @@ const defaultVariant: PanoVideoVariant = {
   label: "Default",
   sources: [{ src: "/video.m3u8" }],
 };
+
+test("screen captions preserve authored breaks and offer Chinese word boundaries without splitting punctuation", () => {
+  const captionText = "宇航员在这里训练，\n准备执行太空行走任务。";
+  const state = snapshot(undefined, {
+    captionText,
+    trackId: "chinese",
+    tracks: [{ id: "chinese", srcLang: "zh-Hans", label: "中文", src: "/captions-zh.vtt" }],
+    captionAppearance: { ...DEFAULT_PANO_VIDEO_CAPTION_APPEARANCE, maxWidth: "60%" },
+  });
+  const html = renderToStaticMarkup(createElement(PanoVideoCaptionsOverlay, { controller: {
+    subscribe: () => () => {},
+    getSnapshot: () => state,
+  } }));
+  assert.match(html, /lang="zh-Hans"/);
+  assert.match(html, /max-width:60%/);
+  assert.match(html, /<wbr\s*\/>训练，\n准备/);
+  assert.equal(html.replace(/<[^>]+>/g, ""), captionText);
+});
 
 function quality(
   patch: Partial<PanoVideoHlsQuality> & Pick<PanoVideoHlsQuality, "selectedLevel">,

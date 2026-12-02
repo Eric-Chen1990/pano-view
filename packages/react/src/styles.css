@@ -134,6 +134,20 @@
   z-index: 1;
 }
 
+.pano-video-captions-text {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: pre-wrap;
+  text-wrap: balance;
+}
+
+.pano-video-captions-text[data-word-wrap] {
+  word-break: keep-all;
+}
+
 .pano-context-menu {
   pointer-events: auto;
   position: relative;
@@ -1487,10 +1501,16 @@
 }
 
 .pano-scene-load-progress__fill {
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--pano-load-accent, #22bbb5), var(--pano-load-accent, #a3ffdd));
-  transition: width 140ms ease-out;
+  transform: translateX(var(--pano-load-bar-offset, 0%));
+  transition: transform 140ms ease-out;
+}
+
+.pano-scene-load-progress__fill:dir(rtl) {
+  transform: translateX(calc(-1 * var(--pano-load-bar-offset, 0%)));
 }
 
 .pano-scene-load-progress[data-indeterminate] .pano-scene-load-progress__fill {
@@ -2079,8 +2099,118 @@
   box-shadow: inset 0 0 0 2px #79e4ee;
 }
 
+.pano-annotation-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pano-annotation-text-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  box-sizing: border-box;
+  width: var(--pano-annotation-text-preview-width, var(--pano-annotation-text-width));
+  font-family: system-ui, sans-serif;
+  line-height: 1.25;
+}
+
+.pano-annotation-text-content,
+.pano-annotation-text-box textarea,
+.pano-annotation-text-measure {
+  box-sizing: border-box;
+  padding: 4px 8px;
+  max-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pano-annotation-text-content {
+  overflow: hidden;
+}
+
+.pano-annotation-text-content::after {
+  content: "\200b";
+}
+
+.pano-annotation-text-box[data-selected] {
+  outline: 1px solid var(--pano-annotation-text-outline);
+  z-index: 1;
+}
+
+.pano-annotation-text-box[data-typing] {
+  outline-width: 2px;
+}
+
+.pano-annotation-text-box[data-typing] .pano-annotation-text-content {
+  opacity: 0;
+}
+
+.pano-annotation-text-measure {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: none;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pano-annotation-text-box textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  color: inherit;
+  caret-color: var(--pano-annotation-text-outline);
+  font: inherit;
+  text-shadow: inherit;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+
+.pano-annotation-text-box[data-selected]:not([data-typing]) {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: move;
+}
+
+.pano-annotation-text-box[data-selected]:focus-visible {
+  outline-width: 2px;
+}
+
+.pano-annotation-text-resize-edge {
+  position: absolute;
+  inset-block: 0;
+  right: -7px;
+  width: 14px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
 .pano-annotation-toolbar {
   position: absolute;
+  /* Above later overlay siblings such as a host fullscreen button.
+     Same level as other overlay chrome; portaled dialogs still paint later. */
+  z-index: 1;
   width: max-content;
   pointer-events: auto;
   display: grid;
@@ -2110,10 +2240,6 @@
 
 .pano-annotation-toolbar[data-align^="bottom"] .pano-annotation-style {
   order: -1;
-}
-
-.pano-annotation-toolbar[data-align^="bottom"] .pano-annotation-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
 }
 
 .pano-annotation-style {
@@ -2240,6 +2366,7 @@
   border-inline-start: 0;
   border-block-start: 1px solid var(--pano-annotation-border);
 }
+
 
 .pano-annotation-slider {
   display: grid;

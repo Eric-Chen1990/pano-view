@@ -13,6 +13,7 @@ type VideoRecovery = {
   muted: boolean;
   volume: number;
   variantId: string;
+  autoQuality?: boolean;
   trackId: string | null;
 };
 
@@ -80,6 +81,7 @@ export function capturePanoVideoXRRecovery(host: PanoVideoHost): void {
     muted: snapshot.muted,
     volume: snapshot.volume,
     variantId: snapshot.variantId,
+    autoQuality: snapshot.autoQuality,
     trackId: snapshot.trackId,
   };
 }

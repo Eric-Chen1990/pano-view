@@ -11,11 +11,16 @@ type ArrowDrawing = {
   camera: PerspectiveCamera;
 };
 
-export type Annotation = StrokeStyle & {
+export type StrokeAnnotation = StrokeStyle & {
+  kind: "stroke";
   id: number;
   paths: Vector3[][];
   arrow?: ArrowDrawing;
 };
+
+export type AnnotationTextStyle = { fontSize: number; color: string; opacity: number };
+export type TextAnnotation = { kind: "text"; id: number; text: string; anchor: Vector3; style: AnnotationTextStyle; width?: number };
+export type Annotation = StrokeAnnotation | TextAnnotation;
 
 export function drawingPaths(tool: DrawingTool, points: Point[], width: number): Point[][] {
   const start = points[0]!;
@@ -50,16 +55,33 @@ export function drawingPaths(tool: DrawingTool, points: Point[], width: number):
   }
 }
 
-export function anchorPaths(paths: Point[][], size: Size, camera: PerspectiveCamera): Vector3[][] {
+function createAnchor(size: Size, camera: PerspectiveCamera) {
   const sphere = new Sphere(new Vector3(), DEFAULT_PANORAMA_RADIUS);
   const ray = new Raycaster();
   const ndc = new Vector2();
 
-  return paths.map((path) => path.map(({ x, y }) => {
+  return ({ x, y }: Point) => {
     ndc.set(x / size.width * 2 - 1, 1 - y / size.height * 2);
     ray.setFromCamera(ndc, camera);
     return ray.ray.intersectSphere(sphere, new Vector3()) ?? ray.ray.at(DEFAULT_PANORAMA_RADIUS, new Vector3());
-  }));
+  };
+}
+
+export function anchorPoint(point: Point, size: Size, camera: PerspectiveCamera): Vector3 {
+  return createAnchor(size, camera)(point);
+}
+
+export function anchorPaths(paths: Point[][], size: Size, camera: PerspectiveCamera): Vector3[][] {
+  const anchor = createAnchor(size, camera);
+  return paths.map((path) => path.map(anchor));
+}
+
+export function projectAnchor(anchor: Vector3, camera: PerspectiveCamera, size: Size, clip = new Vector4()): Point | null {
+  if (size.width <= 0 || size.height <= 0) return null;
+  clip.set(anchor.x, anchor.y, anchor.z, 1).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+  const { x, y, w } = clip;
+  if (w <= 1e-4 || Math.abs(x / w) > 1 + 1e-8 || Math.abs(y / w) > 1 + 1e-8) return null;
+  return clampPoint({ x: (x / w + 1) * size.width / 2, y: (1 - y / w) * size.height / 2 }, size);
 }
 
 export function createAnnotation(
@@ -68,14 +90,14 @@ export function createAnnotation(
   size: Size,
   camera: PerspectiveCamera,
   style: StrokeStyle,
-): Omit<Annotation, "id"> {
+): Omit<StrokeAnnotation, "id"> {
   const paths = anchorPaths(drawingPaths(tool, points, style.width), size, camera);
-  if (tool !== "arrow") return { ...style, paths };
+  if (tool !== "arrow") return { ...style, kind: "stroke", paths };
   // Rebuild the head in the original drawing view so the arrow stays attached to the panorama.
-  return { ...style, paths, arrow: { points: [points[0]!, points[points.length - 1]!], size, camera } };
+  return { ...style, kind: "stroke", paths, arrow: { points: [points[0]!, points[points.length - 1]!], size, camera } };
 }
 
-export function annotationPaths(mark: Annotation, width: number): Vector3[][] {
+export function annotationPaths(mark: StrokeAnnotation, width: number): Vector3[][] {
   if (!mark.arrow || width === mark.width) return mark.paths;
   const { points, size, camera } = mark.arrow;
   const [, head] = drawingPaths("arrow", points, width);

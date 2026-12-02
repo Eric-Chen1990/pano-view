@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
-import { anchorPaths, annotationPaths, createAnnotation, drawingPaths, hitsPaths, projectPaths } from "../src/annotations/geometry";
+import { anchorPaths, anchorPoint, annotationPaths, createAnnotation, drawingPaths, hitsPaths, projectAnchor, projectPaths } from "../src/annotations/geometry";
 
 const size = { width: 800, height: 450 };
 
@@ -44,6 +44,22 @@ test("clipping hides behind-camera paths and preserves visible parts for selecti
   assert.ok(Math.abs(visible[0]!.at(-1)!.x - size.width) < 1e-6);
   assert.ok(hitsPaths({ x: 420, y: 228 }, visible, 4));
   assert.ok(!hitsPaths({ x: 420, y: 240 }, visible, 4));
+});
+
+test("a text anchor tracks the viewport through zoom and the yaw seam and hides outside the view", () => {
+  const point = { x: 530, y: 260 };
+  const source = cameraAt(179, 80, 0.27);
+  const anchor = anchorPoint(point, size, source);
+  const original = projectAnchor(anchor, source, size)!;
+  assert.ok(Math.hypot(original.x - point.x, original.y - point.y) < 1e-6);
+  const seam = projectAnchor(anchor, cameraAt(-179, 80, 0.27), size)!;
+  assert.ok(Math.abs(seam.x - original.x) < 40);
+  const zoomed = projectAnchor(anchor, cameraAt(-179, 45, 0.27), size)!;
+  assert.ok(Math.abs(zoomed.x - size.width / 2) > Math.abs(seam.x - size.width / 2));
+  assert.equal(projectAnchor(anchor, cameraAt(-179, 10, 0.27), size), null);
+  assert.equal(projectAnchor(anchor, cameraAt(-1), size), null);
+  const edge = projectAnchor(anchorPoint({ x: 0, y: size.height }, size, source), source, size)!;
+  assert.ok(Math.hypot(edge.x, edge.y - size.height) < 1e-6);
 });
 
 test("circle uses the drag origin as center and the arrowhead meets the drag end", () => {

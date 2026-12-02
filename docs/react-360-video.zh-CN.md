@@ -84,6 +84,31 @@ export function TourVideo() {
 
 在 Playground 的 `/video` 选择 **Mobile HLS**，用画质菜单对比 **4K** 与 **Auto**。移动自动档和 **Full HLS ladder** 共用在线流的分片，移动自动档最高为 `2026×1080`，完整清单最高为 `3840×2048`。测试 8K 时请使用有原生 8K 档位的素材。记录实际分辨率、首个解码帧耗时、缓冲等待、视频掉帧率和转动视角时的 p95 帧间隔。在同一设备、同一档位下比较默认 DPR 和 **1×**。字节范围分片的 CDN 需对范围请求返回 `206 Partial Content`。
 
+## 播放中切换 MP4 和 WebM 画质
+
+为同一段点播视频提供时间轴和音轨对齐的不同分辨率。每档可同时提供 MP4 和 WebM 作为备选格式。切档时，播放器在后台按当前进度准备新档，准备好后再交接画面和音频。候选加载失败时继续使用当前档。
+
+```tsx
+<PanoVideo
+  autoQuality
+  poster="/tour/poster.jpg"
+  variants={[
+    { id: "low", label: "960 × 512", width: 960, height: 512, sources: [
+      { src: "/tour/960.mp4", type: "video/mp4" },
+      { src: "/tour/960.webm", type: "video/webm" },
+    ] },
+    { id: "high", label: "1920 × 1024", width: 1920, height: 1024, sources: [
+      { src: "/tour/1920.mp4", type: "video/mp4" },
+      { src: "/tour/1920.webm", type: "video/webm" },
+    ] },
+  ]}
+/>
+```
+
+开启 `autoQuality` 并提供至少两档标明宽高的文件后，播放器从最低合格档起播，播放中根据缓冲情况调节。手机和平板的自动画质最高为 `2048 × 1080`，同时受渲染器的纹理尺寸限制。观众仍可手动选择更高档，所选画质会保持到再次选择**自动**。自定义控制栏可调用 `controller.setAutoQuality?.()` 恢复自动选档，通过 `variantId` 读取当前实际档位。
+
+每次切档都会发起独立的文件请求。媒体服务器需支持 HTTP Range，让播放器从当前进度准备候选视频。
+
 ## 在真实设备上验证
 
 构建与类型检查无法验证浏览器自动播放策略和触控行为。发布前请在当前版本的

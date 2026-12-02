@@ -929,7 +929,9 @@ The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows b
 
 ## Classroom annotations
 
-Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports text, arrows, rectangles, circles, and freehand strokes. Click a stroke to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+
+Choose Text, then click or tap the panorama to open a transparent multiline input. Press Enter to save, Shift+Enter for a new line, or Escape to cancel. Select the text, then click inside the box again or press Enter to edit the text. Use the toolbar to adjust size, color, and transparency. Drag inside the selected box or use the arrow keys to move it. Drawing tools share the color for new marks and start with red unless `defaultStroke.color` is set. The input grows as you type. Drag the right edge or press Shift+Left or Shift+Right to adjust the width and wrap the text. In Browse, text follows its scene position at a fixed screen size and the editing outline is hidden.
 
 ```tsx
 <PanoOverlay>
@@ -1703,9 +1705,10 @@ AAC MP4 fallback, poster, CORS, and Range support.
 - `src` — video file or HLS playlist; mutually exclusive with `variants`.
 - `poster` — cover image. Variants may also set `variants[].poster`.
 - `variants` / `defaultVariantId` — multi-quality list; missing `defaultVariantId` falls back to the first item. Switching keeps current time and play/pause.
+- `autoQuality` — starts in Auto for aligned MP4 or WebM variants with `width` and `height`. Automatic quality starts with the lowest eligible variant and caps phones and tablets at `2048 × 1080`. Select a resolution to lock it, or call `controller.setAutoQuality?.()` to return to Auto.
 - `fallbackVariantId` — optionally try this variant once when the active source fails with a decoding, format support, or texture size error. Restores playback position and state where possible.
 - `tracks` — WebVTT tracks. Each may include `src`, `srcLang`, `label`, `default`, `id` (defaults to `srcLang`), and `kind` (`"subtitles"` or `"captions"`, default `"subtitles"`).
-- `captions` — `true` / omit shows the default overlay; `false` hides the overlay and language menu; an object merges with defaults. Defaults: `color` `#ffffff`, `background` `rgba(0, 0, 0, 0.55)`, `fontSize` `16`, `fontFamily` Inter / system-ui, `fontWeight` `500`, `textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`, `padding` `"6px 10px"`, `borderRadius` `6`, `maxWidth` `"72%"`, `bottom` `72`, `lineHeight` `1.35`.
+- `captions` — `true` / omit shows the default overlay; `false` hides the overlay and language menu; an object merges with defaults. Defaults: `color` `#ffffff`, `background` `rgba(0, 0, 0, 0.55)`, `fontSize` `16`, `fontFamily` Inter / system-ui, `fontWeight` `500`, `textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`, `padding` `"6px 10px"`, `borderRadius` `6`, `maxWidth` `"min(90%, max(80%, 28em), 48em)"`, `bottom` `72`, `lineHeight` `1.35`. The on-screen overlay keeps authored WebVTT line breaks and wraps longer lines to the available width using the selected track's language.
 - `controls` — `true` or omitted mounts the default bar. `false` hides it. A `PanoVideoControlsOptions` object accepts `buttons` and the appearance keys `background` (default `rgba(16, 16, 16, 0.88)`), `color` (`#f4f4f4`), `accent` (`#75cbd3`), `borderRadius` (`8`), `fontSize` (`12`), `fontFamily` (`Inter, ui-sans-serif, system-ui, sans-serif`), and `padding` (`"8px 10px"`).
 - `clickToTogglePlayback` — Defaults to `true`. Click or tap the panorama to play or pause in screen mode, including fullscreen. Set `false` to disable this gesture. Call `nativeEvent.preventDefault()` in a panorama click callback to cancel the toggle for that click.
 - `showCenterPlayButton` — Defaults to `true`. Shows a translucent play button at the center while playback is paused, blocked, or ended in screen mode. Set `false` to hide it. This button and `clickToTogglePlayback` are configured independently of `controls`.
@@ -2723,10 +2726,12 @@ These are props on `Gyro` itself. `PanoEvents` `onGyro*` callbacks subscribe to 
 VR settings use independent v2 storage for simulated desktop and MobileVR; legacy v1 values are ignored. Reset affects the active fallback mode, or both outside VR. The neutral `none` preset uses 80° vertical FOV, 60 mm virtual eye spacing and centered optics regardless of physical screen size. Only MobileVR auto screen size queries DPDB (5-second timeout); ambiguous matches require manual calibration. Phone detection never selects a lens preset. Explicit props take precedence and their controls are read-only in Setup.
 
 
-`WebVR` adds immersive viewing to the nearest `PanoViewer`. It prefers an
-`immersive-vr` WebXR session on supported headsets. On phones without WebXR it
-uses a stereoscopic split-screen view with device orientation, and on desktop
-it can provide a mouse-driven simulated VR preview. Host apps provide Enter VR
+`WebVR` adds immersive viewing to the nearest `PanoViewer`. Supported standalone
+headsets use an `immersive-vr` WebXR session. Handheld Android phones and tablets
+use a stereoscopic split-screen view with device orientation, because phone Chrome's
+WebXR session asks for Google VR Services, which is no longer available. Other
+phones without WebXR use the same stereoscopic view, and desktop can provide a
+mouse-driven simulated VR preview. Host apps provide Enter VR
 through the viewer handle; the built-in chrome only shows Exit VR and MobileVR
 setup controls while a session is active (they fade after idle interaction).
 

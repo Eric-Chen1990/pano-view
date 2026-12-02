@@ -878,7 +878,9 @@ import "@ericchen1990/pano-view/styles.css";
 
 ## 全景课堂标注
 
-在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持箭头、方框、圆圈和手绘。点击已有标注可修改颜色、线宽和透明度。右键点击标注可发起删除确认，右键点击空白处返回浏览。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
+在 `<PanoOverlay>` 中挂载 `<PanoAnnotations />`，并导入包的 `styles.css`。视图内工具栏支持文字、箭头、方框、圆圈和手绘。点击笔迹可修改颜色、线宽和透明度。右键点击标注可发起删除确认，右键点击空白处返回浏览。切回浏览后恢复全景控制，标注仍贴在原来的位置。每个场景的标注与历史保留到组件卸载。每个查看器挂载一个实例即可。
+
+选择「文本」后点击场景，在透明的多行输入框内输入。按回车提交，Shift+回车换行，Esc 取消。选中文字后再点击框内或按回车可重编辑，字号、颜色和透明度可在工具栏调整。直接拖动文字框内或用方向键即可移动。各绘制工具共用新建标注的颜色，默认红色，可用 `defaultStroke.color` 设置初始颜色。输入框随内容增大，拖动右边缘或按 Shift 加左右方向键即可调整宽度，让文字自动换行。浏览时文字随场景位置移动，字号保持固定，编辑轮廓会隐藏。
 
 ```tsx
 <PanoOverlay>
@@ -1578,9 +1580,10 @@ export function VideoExample() {
 - `src` — 单个视频文件或 HLS 清单；与 `variants` 二选一。
 - `poster` — 封面图。多档时也可写在各 `variants[].poster`。
 - `variants` / `defaultVariantId` — 多分辨率列表；找不到 `defaultVariantId` 时回退到第一项。切换档位保留当前时间与播放/暂停状态。
+- `autoQuality` — 为同一视频、带 `width` 和 `height` 的 MP4 或 WebM 档位启用自动画质。从最低合格档起播，手机和平板自动最高 `2048 × 1080`。可手动锁档，或通过 `controller.setAutoQuality?.()` 恢复自动。
 - `fallbackVariantId` — 可选。在活动源因解码、格式支持或纹理尺寸错误无法继续时，尝试指定变体一次，并恢复可用的播放进度和播放状态。
 - `tracks` — WebVTT 字幕轨。每项可含 `src`、`srcLang`、`label`、`default`、`id`（省略时用 `srcLang`）、`kind`（`"subtitles"` 或 `"captions"`，默认 `"subtitles"`）。
-- `captions` — `true` / 省略显示默认字幕层；`false` 隐藏叠加层与语言菜单；对象与默认外观合并。默认外观：`color` `#ffffff`，`background` `rgba(0, 0, 0, 0.55)`，`fontSize` `16`，`fontFamily` Inter / system-ui，`fontWeight` `500`，`textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`，`padding` `"6px 10px"`，`borderRadius` `6`，`maxWidth` `"72%"`，`bottom` `72`，`lineHeight` `1.35`。
+- `captions` — `true` / 省略显示默认字幕层；`false` 隐藏叠加层与语言菜单；对象与默认外观合并。默认外观：`color` `#ffffff`，`background` `rgba(0, 0, 0, 0.55)`，`fontSize` `16`，`fontFamily` Inter / system-ui，`fontWeight` `500`，`textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`，`padding` `"6px 10px"`，`borderRadius` `6`，`maxWidth` `"min(90%, max(80%, 28em), 48em)"`，`bottom` `72`，`lineHeight` `1.35`。屏幕字幕保留 WebVTT 的手动分行，过长的行会根据可用宽度和所选字幕轨语言自动换行。
 - `controls` — `true` 或省略时挂载默认播放栏，`false` 隐藏播放栏。`PanoVideoControlsOptions` 对象支持 `buttons`，以及 `background`（默认 `rgba(16, 16, 16, 0.88)`）、`color`（`#f4f4f4`）、`accent`（`#75cbd3`）、`borderRadius`（`8`）、`fontSize`（`12`）、`fontFamily`（`Inter, ui-sans-serif, system-ui, sans-serif`）和 `padding`（`"8px 10px"`）外观字段。
 - `clickToTogglePlayback` — 默认 `true`。在普通观看和全屏时，点击或轻触全景画面可切换播放与暂停。传 `false` 关闭此手势，也可在全景点击回调中调用 `nativeEvent.preventDefault()` 取消本次切换。
 - `showCenterPlayButton` — 默认 `true`。在普通观看和全屏时，视频暂停、自动播放受阻或播完时，画面中央显示半透明播放按钮。传 `false` 隐藏。此按钮与 `clickToTogglePlayback` 均独立于 `controls`。
@@ -2445,7 +2448,7 @@ export function GyroExample() {
 VR 设置按桌面模拟与手机分屏分别保存到 v2 存储，不继承旧版 v1。Reset 仅重置当前回退模式，未进入 VR 时重置两种模式。默认 `none` 使用每眼垂直 FOV 80°、虚拟眼距 60 mm 和居中光轴，不根据屏幕尺寸校准。只有手机自动尺寸查询 DPDB（5 秒超时），冲突结果需要手动校准；识别手机不会自动选择镜头。显式 props 优先，相关设置项只读。桌面解锁期间顶部按钮常显；锁定后空闲 3 秒淡出，悬停、键盘焦点或设置面板打开时保持显示。
 
 
-`WebVR` 为最近的 `PanoViewer` 增加沉浸式观看。支持的头戴设备优先使用 `immersive-vr` WebXR 会话。无 WebXR 的手机使用设备方向的立体分屏；桌面可提供鼠标驱动的模拟 VR 预览。进入 VR 由宿主通过查看器句柄触发；内置 chrome 仅在会话中显示退出 VR 与 MobileVR 设置（空闲后淡出）。
+`WebVR` 为最近的 `PanoViewer` 增加沉浸式观看。独立头戴设备使用 `immersive-vr` WebXR 会话。手持 Android 手机和平板使用设备方向的立体分屏，因为手机 Chrome 的 WebXR 会话会要求安装已停用的 Google VR Services。其他没有 WebXR 的手机同样使用立体分屏；桌面可提供鼠标驱动的模拟 VR 预览。进入 VR 由宿主通过查看器句柄触发；内置 chrome 仅在会话中显示退出 VR 与 MobileVR 设置（空闲后淡出）。
 
 ```tsx
 import { useRef } from "react";

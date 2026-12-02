@@ -9,6 +9,9 @@ export type PanoVideoSource = {
 export type PanoVideoVariant = {
   id: string;
   label: string;
+  /** Decoded dimensions used to rank file variants for automatic quality. */
+  width?: number;
+  height?: number;
   poster?: string;
   sources: readonly PanoVideoSource[];
 };
@@ -34,6 +37,7 @@ export type PanoVideoCaptionAppearance = {
   textShadow?: string;
   padding?: string;
   borderRadius?: number | string;
+  /** The maximum on-screen caption width within the viewer. */
   maxWidth?: number | string;
   bottom?: number | string;
   lineHeight?: number | string;
@@ -115,6 +119,8 @@ export type PanoVideoPlaybackSnapshot = {
   variantId: string;
   variants: readonly PanoVideoVariant[];
   hlsQuality?: PanoVideoHlsQuality;
+  /** Present when the player offers automatic quality for its file variants. */
+  autoQuality?: boolean;
   qualitySwitch?: PanoVideoQualitySwitch;
   trackId: string | null;
   tracks: readonly PanoVideoTrack[];
@@ -137,6 +143,7 @@ export type PanoVideoController = {
   toggleMuted: () => void;
   setPlaybackRate: (rate: number) => void;
   setVariantId: (id: string) => void;
+  setAutoQuality?: () => void;
   setHlsLevel?: (level: PanoVideoHlsSelection) => void;
   setTrackId: (id: string | null) => void;
   setCaptionAppearance: (

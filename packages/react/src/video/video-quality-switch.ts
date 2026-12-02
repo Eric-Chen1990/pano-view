@@ -14,7 +14,7 @@ function bufferedAt(video: HTMLVideoElement, time: number, ahead: number): boole
   return false;
 }
 
-export function prepareNativeHlsSwitch(
+export function prepareVideoQualitySwitch(
   current: HTMLVideoElement,
   next: HTMLVideoElement,
   callbacks: {
@@ -22,8 +22,11 @@ export function prepareNativeHlsSwitch(
     awaitingGesture: () => void;
     fail: (error: unknown) => void;
     validateFrame?: () => Error | undefined;
+    file?: { requireAlignedDuration: boolean; minimumBuffer?: number };
   },
 ) {
+  const { file } = callbacks;
+  const mediaName = file ? "video" : "HLS";
   let running = true;
   let waitingForGesture = false;
   let playingCandidate = false;
@@ -32,7 +35,7 @@ export function prepareNativeHlsSwitch(
   let lastSeek = -Infinity;
   let restoreAudio: (() => void) | undefined;
   let audioTimeout: ReturnType<typeof setTimeout> | undefined;
-  const timeout = setTimeout(() => fail(new Error("The requested HLS quality could not be prepared in time.")), SWITCH_TIMEOUT);
+  const timeout = setTimeout(() => fail(new Error(`The requested ${mediaName} quality could not be prepared in time.`)), SWITCH_TIMEOUT);
 
   const stop = () => {
     if (!running) return;
@@ -40,7 +43,7 @@ export function prepareNativeHlsSwitch(
     clearTimeout(timeout);
     clearTimeout(audioTimeout);
     cancelAnimationFrame(animationFrame);
-    next.removeEventListener("error", onError);
+    next.removeEventListener("error", handleMediaError);
     restoreAudio?.();
   };
 
@@ -50,22 +53,28 @@ export function prepareNativeHlsSwitch(
     callbacks.fail(error);
   }
 
-  function onError() {
-    fail(next.error ?? new Error("Unable to load the requested HLS quality."));
+  function onError(error?: unknown) {
+    fail(error ?? next.error ?? new Error(`Unable to load the requested ${mediaName} quality.`));
   }
 
+  const isPlaying = () => !current.paused && !current.ended;
+  const targetTime = () => file && Number.isFinite(next.duration)
+    ? Math.min(current.currentTime, Math.max(0, next.duration - 0.001))
+    : current.currentTime;
+
   const aligned = () => {
-    const isPlaying = !current.paused;
-    const time = current.currentTime;
-    return !current.seeking && !current.ended && !next.seeking && next.videoWidth > 0 &&
-      next.readyState >= (isPlaying ? next.HAVE_FUTURE_DATA : next.HAVE_CURRENT_DATA) &&
-      (!isPlaying || bufferedAt(next, time, MIN_BUFFER)) &&
+    const playing = isPlaying();
+    const time = targetTime();
+    return !current.seeking && (file || !current.ended) && !next.seeking && next.videoWidth > 0 &&
+      next.readyState >= (playing ? next.HAVE_FUTURE_DATA : next.HAVE_CURRENT_DATA) &&
+      (!playing || bufferedAt(next, time, file?.minimumBuffer ?? MIN_BUFFER)) &&
+      (!playing || !file?.minimumBuffer || next.duration - time >= file.minimumBuffer) &&
       Math.abs(next.currentTime - time) <= MAX_DRIFT &&
-      (probeMediaHasAudio(current) !== true || probeMediaHasAudio(next) !== false);
+      ((file && !file.requireAlignedDuration) || probeMediaHasAudio(current) !== true || probeMediaHasAudio(next) !== false);
   };
 
   const commit = () => {
-    const playing = !current.paused;
+    const playing = isPlaying();
     const muted = current.muted;
     next.loop = current.loop;
     next.volume = current.volume;
@@ -111,10 +120,10 @@ export function prepareNativeHlsSwitch(
       finish();
       return;
     }
-    audioTimeout = setTimeout(() => retry(new Error("The target HLS quality did not start playing.")), 400);
+    audioTimeout = setTimeout(() => retry(new Error(`The target ${mediaName} quality did not start playing.`)), 400);
     void next.play().then(() => {
       if (!running || !committing) return;
-      if (current.paused || !aligned()) {
+      if (!isPlaying() || !aligned()) {
         retry();
         return;
       }
@@ -144,36 +153,49 @@ export function prepareNativeHlsSwitch(
       fail(frameError);
       return;
     }
-    if (committing || playingCandidate || current.seeking || next.readyState < next.HAVE_METADATA) return;
-    const playing = !current.paused;
-    const drift = current.currentTime - next.currentTime;
-    if (!waitingForGesture && aligned() && (current.paused || !next.paused)) {
+    if (committing || (!file && playingCandidate) || current.seeking || next.readyState < next.HAVE_METADATA) return;
+    if (file?.requireAlignedDuration && (!Number.isFinite(current.duration) || !Number.isFinite(next.duration) ||
+        Math.abs(next.duration - current.duration) > 1)) {
+      fail(new Error("Automatic video quality requires aligned on-demand files."));
+      return;
+    }
+    const playing = isPlaying();
+    const advancing = playing && (!file || current.readyState >= current.HAVE_FUTURE_DATA);
+    const position = targetTime();
+    const drift = position - next.currentTime;
+    if (!waitingForGesture && aligned() && (!playing || !next.paused)) {
       commit();
       return;
     }
-    if (next.paused && !waitingForGesture && (playing || next.seeking)) {
+    if (!playingCandidate && next.paused && !waitingForGesture && (playing || next.seeking)) {
       // Some native decoders leave a paused seek pending until playback starts.
       prime();
     }
-    if (playingCandidate || (waitingForGesture && next.paused)) return;
+    if ((!file && playingCandidate) || (waitingForGesture && next.paused)) return;
     if (next.seeking && now - lastSeek < 1_500) return;
-    if (!next.seeking && next.readyState < next.HAVE_CURRENT_DATA) return;
-    if (!Number.isFinite(current.duration) || !Number.isFinite(next.duration) ||
-        Math.abs(next.duration - current.duration) > 1 || current.ended) {
+    if (!file && !next.seeking && next.readyState < next.HAVE_CURRENT_DATA) return;
+    if (!file && (!Number.isFinite(current.duration) || !Number.isFinite(next.duration) ||
+        Math.abs(next.duration - current.duration) > 1 || current.ended)) {
       fail(new Error("HLS quality switching requires aligned on-demand playlists."));
       return;
     }
-    if ((next.seeking || Math.abs(drift) > (playing ? SEEK_DRIFT : MAX_DRIFT)) && now - lastSeek > 300) {
-      const time = Math.min(next.duration, current.currentTime + (playing ? SEEK_LEAD : 0));
+    const seekDrift = advancing && !next.paused ? SEEK_DRIFT : MAX_DRIFT;
+    if ((next.seeking || Math.abs(drift) > seekDrift) && now - lastSeek > 300) {
+      const desired = position + (advancing ? SEEK_LEAD : 0);
+      const time = Number.isFinite(next.duration) ? Math.min(next.duration, desired) : desired;
       if (lastSeek === -Infinity || !playing || bufferedAt(next, time, MIN_BUFFER) || now - lastSeek > 1_000) {
         lastSeek = now;
-        next.currentTime = time;
+        try {
+          next.currentTime = time;
+        } catch (error) {
+          fail(error);
+        }
         return;
       }
     }
     // Once the clocks are close, close the gap without another decoder flush.
     const rate = current.playbackRate * (
-      playing && Math.abs(drift) > MAX_DRIFT / 2 ? (drift > 0 ? 1.15 : 0.85) : 1
+      advancing && Math.abs(drift) > MAX_DRIFT / 2 ? (drift > 0 ? 1.15 : 0.85) : 1
     );
     if (next.playbackRate !== rate) {
       try {
@@ -184,11 +206,13 @@ export function prepareNativeHlsSwitch(
     }
   };
 
-  next.addEventListener("error", onError);
+  const handleMediaError = () => onError();
+  if (!file) next.addEventListener("error", handleMediaError);
   animationFrame = requestAnimationFrame(sync);
   return {
     start: () => prime(),
     cancel: stop,
+    fail: onError,
     confirm() {
       if (!running || !waitingForGesture || committing) return;
       if (aligned()) commit();
