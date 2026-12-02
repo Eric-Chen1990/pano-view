@@ -778,7 +778,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "limits automatic quality to 1080p to reduce playback load. You can still select 4K in the player.": "将自动画质限制在 1080p，以降低播放负载。仍可在播放器中手动选择 4K。",
   "Full HLS ladder": "完整 HLS 画质档位",
   "plays the same stream and can select 4K automatically when the connection and device allow it.": "播放同一视频流，并在网络和设备支持时自动选择 4K。",
-  "plays a separate short clip at the resolution you select.": "按所选分辨率播放另一段短片。",
+  "plays NASA’s spacewalk training video at the resolution you select.": "按所选分辨率播放 NASA 太空行走训练全景视频。",
   "Click to play or pause": "点击播放或暂停",
   "Center play button": "中央播放按钮",
   "Captions": "字幕",

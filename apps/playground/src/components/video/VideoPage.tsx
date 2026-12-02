@@ -35,7 +35,9 @@ const HLS_SAMPLE = "https://storage.web-3d.tech/videos/ZyCNIoP5er5jEpgDwHvHKo6zJ
 const HLS_EXAMPLE_URL = "/your-360-video/master.m3u8";
 const exampleSource = fullSource.split(HLS_SAMPLE).join(HLS_EXAMPLE_URL);
 const QUALITY_PATH = "/fixtures/360video/quality";
+const SPACE_WALK_PATH = "/fixtures/360video/space-walk-v1";
 const AUTO_VARIANT = "auto";
+const DEFAULT_FILE_VARIANT = "960";
 const MOBILE_VARIANTS: readonly PanoVideoVariant[] = [
   {
     id: AUTO_VARIANT,
@@ -47,40 +49,40 @@ const MOBILE_VARIANTS: readonly PanoVideoVariant[] = [
 
 const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
   {
-    id: "1024",
-    label: "1024p",
-    poster: "/fixtures/360video/1/video-1024x512-poster.jpg",
+    id: DEFAULT_FILE_VARIANT,
+    label: "960 × 512",
+    poster: `${SPACE_WALK_PATH}/poster.jpg`,
     sources: [
-      { src: "/fixtures/360video/1/video-1024x512.mp4", type: "video/mp4" },
-      { src: "/fixtures/360video/1/video-1024x512.webm", type: "video/webm" },
+      { src: `${SPACE_WALK_PATH}/video-960x512.mp4`, type: "video/mp4" },
+      { src: `${SPACE_WALK_PATH}/video-960x512.webm`, type: "video/webm" },
     ],
   },
   {
     id: "1920",
-    label: "1920p",
-    poster: "/fixtures/360video/1/video-1920x960-poster.jpg",
+    label: "1920 × 1024",
+    poster: `${SPACE_WALK_PATH}/poster.jpg`,
     sources: [
-      { src: "/fixtures/360video/1/video-1920x960.mp4", type: "video/mp4" },
-      { src: "/fixtures/360video/1/video-1920x960.webm", type: "video/webm" },
+      { src: `${SPACE_WALK_PATH}/video-1920x1024.mp4`, type: "video/mp4" },
+      { src: `${SPACE_WALK_PATH}/video-1920x1024.webm`, type: "video/webm" },
     ],
   },
 ];
 
-const VIDEO_TRACKS: readonly PanoVideoTrack[] = [
+const FILE_TRACKS: readonly PanoVideoTrack[] = [
   {
-    src: "/fixtures/360video/1/en.vtt",
+    src: `${SPACE_WALK_PATH}/captions-en.vtt`,
     srcLang: "en",
     label: "English",
     default: true,
   },
   {
-    src: "/fixtures/360video/1/zh.vtt",
+    src: `${SPACE_WALK_PATH}/captions-zh.vtt`,
     srcLang: "zh",
     label: "中文",
   },
 ];
 
-const HLS_TRACKS = VIDEO_TRACKS.map((track) => ({
+const HLS_TRACKS = FILE_TRACKS.map((track) => ({
   ...track,
   src: `/fixtures/360video/hls-${track.srcLang}.vtt`,
 }));
@@ -112,10 +114,10 @@ function buildVideoSnippet(
   vr: PanoVideoVROptions,
 ): string {
   const defaultTrack = captionLang === "zh" ? "zh" : "en";
-  const tracks = profile === "files" ? VIDEO_TRACKS : HLS_TRACKS;
+  const tracks = profile === "files" ? FILE_TRACKS : HLS_TRACKS;
   const variants = profile === "files" ? VIDEO_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined;
   const sourceProps = variants ? [
-    `        defaultVariantId="${profile === "files" ? "1024" : AUTO_VARIANT}"`,
+    `        defaultVariantId="${profile === "files" ? DEFAULT_FILE_VARIANT : AUTO_VARIANT}"`,
     ...(profile === "mobile" ? [`        fallbackVariantId="${AUTO_VARIANT}"`, '        crossOrigin="anonymous"'] : []),
     `        variants={${JSON.stringify(variants, null, 2).replace(/\n/g, "\n        ")}}`,
   ].join("\n") : `        src="${HLS_SAMPLE}"\n        crossOrigin="anonymous"`;
@@ -159,9 +161,11 @@ ${tracks.map((track) => `          { src: "${track.src}", srcLang: "${track.srcL
 export function VideoPage() {
   const { t } = usePlaygroundLanguage();
   const viewer = usePanoViewer();
-  const [profile, setProfile] = useState<VideoProfile>(() =>
-    window.matchMedia("(pointer: coarse)").matches ? "mobile" : "desktop",
-  );
+  const [{ profile, muted, volume }, setSource] = useState<{
+    profile: VideoProfile;
+    muted?: boolean;
+    volume?: number;
+  }>(() => ({ profile: window.matchMedia("(pointer: coarse)").matches ? "mobile" : "desktop" }));
   const viewerRoot = useRef<HTMLDivElement>(null);
   const motion = useRef<VideoMotionStats>({ lastViewChange: -Infinity, frames: [], nextFrame: 0 }).current;
   const markViewChange = useCallback(() => {
@@ -179,7 +183,7 @@ export function VideoPage() {
   const [playbackMessage, setPlaybackMessage] = useState<LocalizedMessage | null>(null);
 
   const tracks = useMemo(() => {
-    const sourceTracks = profile === "files" ? VIDEO_TRACKS : HLS_TRACKS;
+    const sourceTracks = profile === "files" ? FILE_TRACKS : HLS_TRACKS;
     if (captionLang === "off") return sourceTracks;
     return sourceTracks.map((track) => ({
       ...track,
@@ -217,8 +221,13 @@ export function VideoPage() {
               className={cn(controlInputClassName, "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand")}
               value={profile}
               onChange={(event) => {
+                const audio = viewer.getVideo()?.getSnapshot();
                 setPlaybackMessage(null);
-                setProfile(event.currentTarget.value as VideoProfile);
+                setSource({
+                  profile: event.currentTarget.value as VideoProfile,
+                  muted: audio?.muted ?? muted,
+                  volume: audio?.volume ?? volume,
+                });
               }}
             >
               <option value="mobile">{t("Mobile HLS · Auto up to 1080p")}</option>
@@ -237,7 +246,7 @@ export function VideoPage() {
             </div>
             <div>
               <dt className="inline font-semibold text-[#e7f2f5]">MP4 / WebM</dt>{" "}
-              <dd className="inline">{t("plays a separate short clip at the resolution you select.")}</dd>
+              <dd className="inline">{t("plays NASA’s spacewalk training video at the resolution you select.")}</dd>
             </div>
           </dl>
         </div>
@@ -357,11 +366,13 @@ export function VideoPage() {
               captions={captions}
               clickToTogglePlayback={clickToTogglePlayback}
               controls={controls}
-              defaultVariantId={profile === "files" ? "1024" : profile === "mobile" ? AUTO_VARIANT : undefined}
+              defaultVariantId={profile === "files" ? DEFAULT_FILE_VARIANT : profile === "mobile" ? AUTO_VARIANT : undefined}
               fallbackVariantId={profile === "mobile" ? AUTO_VARIANT : undefined}
               loop={loop}
+              muted={muted}
               showCenterPlayButton={showCenterPlayButton}
               tracks={tracks}
+              volume={volume}
               vr={vr}
               src={profile === "desktop" ? HLS_SAMPLE : undefined}
               crossOrigin={profile === "files" ? undefined : "anonymous"}
