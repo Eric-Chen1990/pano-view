@@ -41,7 +41,7 @@ export function AnnotationsPage() {
   return (
     <ExamplePage
       title={t("Panorama annotations")}
-      description={t("Draw directly on the panorama while teaching. Switch back to Browse to look around with your marks still in place.")}
+      description={t("Draw or add text directly to the panorama. Choose Text, then click the scene to type. Switch back to Browse to look around with your marks still in place.")}
     >
       <div className={pageControlsClassName}>
         <label className={controlLabelClassName}>

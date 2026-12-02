@@ -140,7 +140,7 @@ export const PAGE_META = {
   "/annotations": {
     title: "Panorama Annotations Demo | Pano View",
     description:
-      "Draw arrows, boxes, circles, and freehand strokes that stay anchored to a 360° panorama during a lesson.",
+      "Add editable text, arrows, boxes, circles, and freehand strokes that stay anchored to a 360° panorama during a lesson.",
   },
   "/screenshot": {
     title: "Panorama Screenshot Demo | Pano View",

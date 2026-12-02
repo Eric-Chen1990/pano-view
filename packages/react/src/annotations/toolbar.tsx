@@ -1,7 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { usePanoOverlay } from "../overlay/pano-overlay";
 import { usePanoUiTranslation } from "../ui-translation";
-import type { Point, StrokeStyle } from "./geometry";
+import type { AnnotationTextStyle, Point, StrokeStyle } from "./geometry";
 import type { PanoAnnotationsProps } from "./pano-annotations";
 import type { AnnotationTool } from "./surface";
 
@@ -11,6 +11,7 @@ const tools = [
   ["arrow", "Arrow", "M5 19L19 5m0 0h-8m8 0v8"],
   ["rectangle", "Rectangle", "M4 6h16v12H4z"],
   ["circle", "Circle", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z"],
+  ["text", "Text", "M5 7V4h14v3M12 4v16M8 20h8"],
 ] as const;
 
 const colors = [
@@ -57,7 +58,7 @@ function Icon({ path }: { path: string }) {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
 }
 
-function StrokeSlider({ label, value, min, max, step = 1, unit, onPreview, onCommit, onCancel }: {
+function AnnotationSlider({ label, value, min, max, step = 1, unit, onPreview, onCommit, onCancel }: {
   label: string;
   value: number;
   min: number;
@@ -101,17 +102,18 @@ function StrokeSlider({ label, value, min, max, step = 1, unit, onPreview, onCom
   );
 }
 
-function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
-  style: StrokeStyle;
+function StyleControls({ color: value, label, onColor, stacked, children }: {
+  color: string;
+  label: string;
+  onColor: (color: string) => void;
   stacked: boolean;
-  onStyle: (style: Partial<StrokeStyle>) => void;
-  onPreviewStyle: (style: Partial<StrokeStyle> | null) => void;
+  children: ReactNode;
 }) {
   const t = usePanoUiTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const customButton = useRef<HTMLButtonElement>(null);
   const customColor = hexColor(draft ?? undefined);
-  const usesCustomColor = !colors.some(([color]) => color === style.color);
+  const usesCustomColor = !colors.some(([color]) => color === value);
 
   function closePicker() {
     setDraft(null);
@@ -120,7 +122,7 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
 
   function applyColor() {
     if (!customColor) return;
-    onStyle({ color: customColor });
+    onColor(customColor);
     closePicker();
   }
 
@@ -138,17 +140,17 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
       }}
     >
       <div className="pano-annotation-bar pano-annotation-style-bar" data-stacked={stacked || undefined}>
-        <div className="pano-annotation-swatches" role="group" aria-label={t("Stroke color")}>
+        <div className="pano-annotation-swatches" role="group" aria-label={label}>
           {colors.map(([color, label]) => <button
             key={color}
             className="pano-annotation-swatch"
             type="button"
-            aria-pressed={style.color === color}
+            aria-pressed={value === color}
             aria-label={t(label)}
             title={t(label)}
             onClick={() => {
               setDraft(null);
-              onStyle({ color });
+              onColor(color);
             }}
           ><span style={{ backgroundColor: color }} /></button>)}
           <button
@@ -159,39 +161,17 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
             aria-expanded={draft !== null}
             title={t("Custom color")}
             data-custom-selected={usesCustomColor || undefined}
-            onClick={() => setDraft(draft === null ? style.color : null)}
-          ><span className={usesCustomColor ? undefined : "pano-annotation-color-spectrum"} style={usesCustomColor ? { backgroundColor: style.color } : undefined} /></button>
+            onClick={() => setDraft(draft === null ? value : null)}
+          ><span className={usesCustomColor ? undefined : "pano-annotation-color-spectrum"} style={usesCustomColor ? { backgroundColor: value } : undefined} /></button>
         </div>
-        <div className="pano-annotation-sliders">
-          <StrokeSlider
-            label={t("Line width")}
-            value={style.width}
-            min={1}
-            max={maxStrokeWidth}
-            unit=" px"
-            onPreview={(width) => onPreviewStyle({ width })}
-            onCommit={(width) => onStyle({ width })}
-            onCancel={() => onPreviewStyle(null)}
-          />
-          <StrokeSlider
-            label={t("Transparency")}
-            value={Math.round((1 - style.opacity) * 100)}
-            min={0}
-            max={maxTransparency}
-            step={transparencyStep}
-            unit="%"
-            onPreview={(transparency) => onPreviewStyle({ opacity: (100 - transparency) / 100 })}
-            onCommit={(transparency) => onStyle({ opacity: (100 - transparency) / 100 })}
-            onCancel={() => onPreviewStyle(null)}
-          />
-        </div>
+        {children}
       </div>
       {draft !== null && (
         <div className="pano-annotation-bar pano-annotation-color-picker">
           <input
             type="color"
             aria-label={t("Pick a custom color")}
-            value={customColor ?? style.color}
+            value={customColor ?? value}
             onInput={(event) => setDraft(event.currentTarget.value)}
           />
           <input
@@ -215,14 +195,76 @@ function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
   );
 }
 
+function StrokeControls({ style, stacked, onStyle, onPreviewStyle }: {
+  style: StrokeStyle;
+  stacked: boolean;
+  onStyle: (style: Partial<StrokeStyle>) => void;
+  onPreviewStyle: (style: Partial<StrokeStyle> | null) => void;
+}) {
+  const t = usePanoUiTranslation();
+  return (
+    <StyleControls color={style.color} label={t("Stroke color")} stacked={stacked} onColor={(color) => onStyle({ color })}>
+      <div className="pano-annotation-sliders">
+        <AnnotationSlider
+          label={t("Line width")}
+          value={style.width}
+          min={1}
+          max={maxStrokeWidth}
+          unit=" px"
+          onPreview={(width) => onPreviewStyle({ width })}
+          onCommit={(width) => onStyle({ width })}
+          onCancel={() => onPreviewStyle(null)}
+        />
+        <AnnotationSlider
+          label={t("Transparency")}
+          value={Math.round((1 - style.opacity) * 100)}
+          min={0}
+          max={maxTransparency}
+          step={transparencyStep}
+          unit="%"
+          onPreview={(transparency) => onPreviewStyle({ opacity: (100 - transparency) / 100 })}
+          onCommit={(transparency) => onStyle({ opacity: (100 - transparency) / 100 })}
+          onCancel={() => onPreviewStyle(null)}
+        />
+      </div>
+    </StyleControls>
+  );
+}
+
+function TextControls({ style, stacked, onStyle, onPreviewStyle }: {
+  style: AnnotationTextStyle;
+  stacked: boolean;
+  onStyle: (style: Partial<AnnotationTextStyle>) => void;
+  onPreviewStyle: (style: Partial<AnnotationTextStyle> | null) => void;
+}) {
+  const t = usePanoUiTranslation();
+  return (
+    <StyleControls color={style.color} label={t("Text color")} stacked={stacked} onColor={(color) => onStyle({ color })}>
+      <div className="pano-annotation-sliders">
+        <AnnotationSlider label={t("Font size")} value={style.fontSize} min={12} max={72} unit=" px"
+          onPreview={(fontSize) => onPreviewStyle({ fontSize })} onCommit={(fontSize) => onStyle({ fontSize })}
+          onCancel={() => onPreviewStyle(null)} />
+        <AnnotationSlider label={t("Transparency")} value={Math.round((1 - style.opacity) * 100)} min={0} max={maxTransparency}
+          step={transparencyStep} unit="%" onPreview={(value) => onPreviewStyle({ opacity: (100 - value) / 100 })}
+          onCommit={(value) => onStyle({ opacity: (100 - value) / 100 })} onCancel={() => onPreviewStyle(null)} />
+      </div>
+    </StyleControls>
+  );
+}
+
 export function AnnotationToolbar({
-  anchor, defaultCollapsed, tool, style, locked, canUndo, canRedo, hasMarks, selectedId,
+  anchor, defaultCollapsed, tool, style, textStyle, textEditing, onTextStyle, onPreviewTextStyle,
+  locked, canUndo, canRedo, hasMarks, selectedId,
   onTool, onExit, onStyle, onPreviewStyle, onUndo, onRedo, onDelete, onClear, browseButtonRef,
 }: {
   anchor: PanoAnnotationsProps["anchor"];
   defaultCollapsed: boolean;
   tool: AnnotationTool;
   style: StrokeStyle;
+  textStyle: AnnotationTextStyle | null;
+  textEditing: boolean;
+  onTextStyle: (style: Partial<AnnotationTextStyle>) => void;
+  onPreviewTextStyle: (style: Partial<AnnotationTextStyle> | null) => void;
   locked: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -380,7 +422,7 @@ export function AnnotationToolbar({
             setCollapsed(!collapsed);
             toggle.current?.focus({ preventScroll: true });
           }}
-        ><Icon path={collapsed ? "M5 19l5-1L21 7l-4-4L6 14zM14 6l4 4" : "M6 14l6-6 6 6"} /></button>
+        ><Icon path={collapsed ? "M5 19l5-1L21 7l-4-4L6 14zM14 6l4 4" : "M6 4v16M18 7l-6 5 6 5"} /></button>
         {!collapsed && <>
           <div className="pano-annotation-controls" role="group" aria-label={t("Drawing tools")}>
             {tools.map(([value, label, icon]) => <button
@@ -395,20 +437,23 @@ export function AnnotationToolbar({
             ><Icon path={icon} /></button>)}
           </div>
           <div className="pano-annotation-controls" role="group" aria-label={t("Annotation history")}>
-            <button type="button" aria-label={t("Undo annotation")} title={t("Undo annotation")} disabled={locked || !canUndo} onClick={onUndo}><Icon path="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10" /></button>
-            <button type="button" aria-label={t("Redo annotation")} title={t("Redo annotation")} disabled={locked || !canRedo} onClick={onRedo}><Icon path="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10" /></button>
-            <button type="button" aria-label={t("Delete selected annotation")} title={t("Delete selected annotation")} disabled={locked || selectedId === null} onClick={(event) => onDelete(event.currentTarget)}><Icon path="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13m-6 4v5m2-5v5" /></button>
-            <button type="button" aria-label={t("Clear all annotations")} title={t("Clear all annotations")} disabled={locked || !hasMarks} onClick={onClear}><Icon path="M4 4h16v16H4zm5 5 6 6m0-6-6 6" /></button>
+            <button type="button" aria-label={t("Undo annotation")} title={t("Undo annotation")} disabled={locked || textEditing || !canUndo} onClick={onUndo}><Icon path="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10" /></button>
+            <button type="button" aria-label={t("Redo annotation")} title={t("Redo annotation")} disabled={locked || textEditing || !canRedo} onClick={onRedo}><Icon path="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10" /></button>
+            <button type="button" aria-label={t("Delete selected annotation")} title={t("Delete selected annotation")} disabled={locked || textEditing || selectedId === null} onClick={(event) => onDelete(event.currentTarget)}><Icon path="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13m-6 4v5m2-5v5" /></button>
+            <button type="button" aria-label={t("Clear all annotations")} title={t("Clear all annotations")} disabled={locked || textEditing || !hasMarks} onClick={onClear}><Icon path="M4 4h16v16H4zm5 5 6 6m0-6-6 6" /></button>
           </div>
         </>}
       </div>
-      {showStyle && <StrokeControls
+      {showStyle && (textStyle ? <TextControls key={selectedId ?? "text"}
+        style={textStyle} stacked={availableWidth < 324}
+        onStyle={onTextStyle} onPreviewStyle={onPreviewTextStyle}
+      /> : <StrokeControls
         key={selectedId ?? tool}
         style={style}
         stacked={availableWidth < 324}
         onStyle={onStyle}
         onPreviewStyle={onPreviewStyle}
-      />}
+      />)}
     </div>
   );
 }

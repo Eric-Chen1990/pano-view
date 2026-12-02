@@ -929,7 +929,9 @@ The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows b
 
 ## Classroom annotations
 
-Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports arrows, rectangles, circles, and freehand strokes. Click a mark to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+Mount `<PanoAnnotations />` inside `<PanoOverlay>` and import the package's `styles.css`. The viewer-local toolbar supports text, arrows, rectangles, circles, and freehand strokes. Click a stroke to edit its color, width, or transparency. Right-click a mark to open the delete confirmation, or right-click empty space to resume browsing. Browse mode resumes camera controls while keeping marks attached to the panorama. Each scene's marks and history last until the component unmounts. Use one instance per viewer.
+
+Choose Text, then click or tap the panorama to open a transparent multiline input. Press Enter to save, Shift+Enter for a new line, or Escape to cancel. Select the text, then click inside the box again or press Enter to edit the text. Use the toolbar to adjust size, color, and transparency. Drag inside the selected box or use the arrow keys to move it. Drawing tools share the color for new marks and start with red unless `defaultStroke.color` is set. The input grows as you type. Drag the right edge or press Shift+Left or Shift+Right to adjust the width and wrap the text. In Browse, text follows its scene position at a fixed screen size and the editing outline is hidden.
 
 ```tsx
 <PanoOverlay>
