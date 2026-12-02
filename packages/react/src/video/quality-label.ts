@@ -26,6 +26,7 @@ type QualityLabelInput = {
   variantId: string;
   variants: readonly PanoVideoVariant[];
   hlsQuality?: PanoVideoHlsQuality;
+  autoQuality?: boolean;
   qualitySwitch?: PanoVideoQualitySwitch;
 };
 
@@ -103,10 +104,17 @@ export function videoQualityButtonLabel({
   variantId,
   variants,
   hlsQuality,
+  autoQuality,
   qualitySwitch,
 }: QualityLabelInput, t: PanoUiTranslate = defaultPanoUiTranslate): string {
   const explicitVariants = variants.length > 1;
   if (explicitVariants) {
+    if (!variantId && !qualitySwitch) return t("Select quality");
+    if (autoQuality) {
+      const active = variants.find((variant) => variant.id === variantId);
+      const size = active?.width && active.height ? `${active.width} × ${active.height}` : active?.label;
+      return withStatus(size ? `${t("Auto")} · ${size}` : t("Auto"), qualitySwitch, t);
+    }
     const target = qualitySwitch?.target;
     const id = target && "variantId" in target ? target.variantId : variantId;
     const name = variants.find((variant) => variant.id === id)?.label ?? t("Quality");

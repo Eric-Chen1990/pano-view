@@ -90,6 +90,31 @@ If the active source hits a decoding, format support or texture size error, the 
 
 Select **Mobile HLS** on Playground's `/video` page to compare **4K** and **Auto**. Mobile and **Full HLS ladder** share the online stream's segments. Mobile Auto tops out at `2026×1080`, and the full playlist reaches `3840×2048`. Use a source with a native 8K rendition for 8K testing. Record decoded resolution, time to the first decoded frame, buffer waits, video frame drop rate, and p95 frame time while moving the view. Compare the default canvas pixel ratio and **1×** on the same device and rendition. For byte-range segments, confirm the CDN answers range requests with `206 Partial Content`.
 
+## Switch MP4 and WebM quality during playback
+
+Provide file variants of the same on-demand video with aligned timelines and audio. Keep MP4 and WebM as alternative sources within each resolution. The player prepares the selected file at the current position and keeps playing the current source until the replacement is ready. A failed switch leaves the current source available.
+
+```tsx
+<PanoVideo
+  autoQuality
+  poster="/tour/poster.jpg"
+  variants={[
+    { id: "low", label: "960 × 512", width: 960, height: 512, sources: [
+      { src: "/tour/960.mp4", type: "video/mp4" },
+      { src: "/tour/960.webm", type: "video/webm" },
+    ] },
+    { id: "high", label: "1920 × 1024", width: 1920, height: 1024, sources: [
+      { src: "/tour/1920.mp4", type: "video/mp4" },
+      { src: "/tour/1920.webm", type: "video/webm" },
+    ] },
+  ]}
+/>
+```
+
+With `autoQuality` and at least two file variants with declared dimensions, the player starts at the lowest eligible resolution and adjusts during playback based on buffering. Automatic quality on phones and tablets is capped at `2048 × 1080`, subject to the renderer's texture limit. Higher resolutions remain available through the manual menu. Manual selection locks the resolution until the viewer selects **Auto** again. For custom controls, call `controller.setAutoQuality?.()` to return to Auto, and read `variantId` for the active file variant.
+
+Each switch prepares a separate file request. Serve seekable files with HTTP Range support so the candidate can load at the current position.
+
 ## Validate on real devices
 
 Build and type checks cannot verify browser autoplay policy or touch behavior.

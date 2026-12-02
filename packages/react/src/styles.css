@@ -134,6 +134,20 @@
   z-index: 1;
 }
 
+.pano-video-captions-text {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: pre-wrap;
+  text-wrap: balance;
+}
+
+.pano-video-captions-text[data-word-wrap] {
+  word-break: keep-all;
+}
+
 .pano-context-menu {
   pointer-events: auto;
   position: relative;

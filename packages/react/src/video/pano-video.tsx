@@ -29,8 +29,18 @@ import { useStandaloneSceneLoad } from "../scene-load-progress";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { WebVRRuntimeContext } from "../webvr/host";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
+import { isMobileVRDevice } from "../webvr/detect";
+import {
+  contiguousVideoBuffer,
+  fileQualityLadder,
+  FILE_QUALITY_UPGRADE_BUFFER,
+  FILE_QUALITY_UPGRADE_COOLDOWN,
+  getFileQualityDirection,
+  isFileVariant,
+  isFileQualitySizeAllowed,
+} from "./file-quality";
 import { applyInlineVideoPlayback, mountTextureVideo } from "./inline-playback";
-import { prepareNativeHlsSwitch } from "./native-hls-switch";
+import { prepareVideoQualitySwitch } from "./video-quality-switch";
 import { isHlsSource, loadVideoSources, resetVideoSource } from "./video-source";
 import {
   canRecoverWithVideoVariant,
@@ -75,6 +85,8 @@ export type PanoVideoProps = {
   poster?: string;
   variants?: readonly PanoVideoVariant[];
   defaultVariantId?: string;
+  /** Start in automatic quality for aligned file variants with declared dimensions. */
+  autoQuality?: boolean;
   /** Variant to try once when the active source cannot be decoded or rendered. */
   fallbackVariantId?: string;
   tracks?: readonly PanoVideoTrack[];
@@ -124,7 +136,10 @@ type PendingQualitySwitch = {
   video: HTMLVideoElement;
   target: PanoVideoQualitySwitch["target"];
   state: PanoVideoQualitySwitch["state"];
-  transition: ReturnType<typeof prepareNativeHlsSwitch>;
+  transition: ReturnType<typeof prepareVideoQualitySwitch>;
+  source?: ReturnType<typeof loadVideoSources>;
+  automatic?: "up" | "down";
+  enableAuto?: boolean;
 };
 
 type PlaybackResume = { time: number; playing: boolean; rate: number };
@@ -199,6 +214,14 @@ function findTextTrack(video: HTMLVideoElement, trackId: string | null): TextTra
   return [...video.querySelectorAll<HTMLTrackElement>("track")].find(
     (element) => element.dataset.panoVideoTrack === trackId,
   )?.track ?? null;
+}
+
+function applyTextTrackModes(video: HTMLVideoElement, selected: TextTrack | null): void {
+  for (let index = 0; index < video.textTracks.length; index += 1) {
+    const track = video.textTracks[index];
+    const mode = track === selected ? "hidden" : "disabled";
+    if (track && track.mode !== mode) track.mode = mode;
+  }
 }
 
 function applyEquirectangularLayout(texture: Texture, anisotropy: number): void {
@@ -301,6 +324,7 @@ export function PanoVideo({
   poster,
   variants: variantsProp,
   defaultVariantId,
+  autoQuality = false,
   fallbackVariantId,
   tracks: tracksProp,
   captions = true,
@@ -328,12 +352,21 @@ export function PanoVideo({
   usePanoMediaActivationIntent(autoPlay);
   const gl = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
+  const maxTextureSize = getMaxTextureSize(gl);
   const host = useContext(PanoVideoHostContext);
   const vrMode = useContext(WebVRRuntimeContext)?.mode;
   const variants = useMemo(
     () => resolvePanoVideoVariants({ poster, src, variants: variantsProp }),
     [poster, src, variantsProp],
   );
+  const mobile = isMobileVRDevice();
+  const fileLadder = useMemo(() => autoQuality ? fileQualityLadder(variants) : [], [autoQuality, variants]);
+  const eligibleFiles = useMemo(() => fileLadder.filter(({ width, height }) =>
+    isFileQualitySizeAllowed(width, height, mobile, maxTextureSize)), [fileLadder, maxTextureSize, mobile]);
+  const eligibleFilesRef = useRef(eligibleFiles);
+  eligibleFilesRef.current = eligibleFiles;
+  const hasAutoFileQuality = fileLadder.length > 1;
+  const autoAvailable = hasAutoFileQuality && eligibleFiles.length > 0;
   const fallbackVariant = useRef<PanoVideoVariant | undefined>(undefined);
   fallbackVariant.current = variants.find(({ id, sources }) =>
     id === fallbackVariantId && sources.some(({ src }) => src.trim().length > 0));
@@ -362,9 +395,14 @@ export function PanoVideo({
     [captions],
   );
   const [selection, setSelection] = useState(() => ({
-    id: resolvePanoVideoVariantId(variants, xrRecovery?.variantId ?? defaultVariantId),
+    id: xrRecovery?.variantId || (hasAutoFileQuality
+      ? eligibleFiles[0]?.variant.id
+      : resolvePanoVideoVariantId(variants, defaultVariantId)),
     revision: 0,
   }));
+  const autoFileQuality = useRef(xrRecovery?.autoQuality ?? hasAutoFileQuality);
+  const upgradeAfter = useRef(-Infinity);
+  const downgradeAfter = useRef(-Infinity);
   const [trackId, setTrackId] = useState<string | null>(() =>
     captionsAvailable ? (xrRecovery ? xrRecovery.trackId : defaultPanoVideoTrackId(tracks)) : null,
   );
@@ -403,6 +441,7 @@ export function PanoVideo({
     setMuted: (_muted: boolean) => {},
     setPlaybackRate: (_rate: number) => {},
     setVariantId: (_id: string) => {},
+    setAutoQuality: () => {},
     setHlsLevel: (_level: PanoVideoHlsSelection) => {},
     setTrackId: (_id: string | null) => {},
     setCaptionAppearance: (
@@ -428,15 +467,17 @@ export function PanoVideo({
   const videoRef = useRef(video);
   const sourceRef = useRef<ReturnType<typeof loadVideoSources> | null>(null);
   const initialSourceVideoRef = useRef<HTMLVideoElement | null>(null);
+  const retiredSources = useRef(new Map<HTMLVideoElement, ReturnType<typeof loadVideoSources>>());
   const pendingSwitch = useRef<PendingQualitySwitch | null>(null);
-  const nativeVariantId = useRef<string | null>(null);
+  const switchedVariantId = useRef<string | null>(null);
+  const selectionRevision = useRef<number | undefined>(undefined);
+  const startFileSwitchRef = useRef<(variant: PanoVideoVariant, automatic?: "up" | "down", enforceAutoLimits?: boolean) => void>(() => {});
   const resume = useRef<PlaybackResume | null>(xrRecovery);
   const playAfterLoad = useRef(false);
   const sourceFailure = useRef<((error: unknown) => void) | null>(null);
   const failedSource = useRef(false);
   const fallbackAttempted = useRef(false);
   const meshRef = useRef<Mesh>(null);
-  const maxTextureSize = getMaxTextureSize(gl);
   const [textureRevision, setTextureRevision] = useState(0);
   const videoTexture = useMemo(() => {
     if (!video || !ready) return null;
@@ -475,31 +516,37 @@ export function PanoVideo({
 
   useLayoutEffect(() => () => {
     if (!video) return;
+    retiredSources.current.get(video)?.dispose();
+    retiredSources.current.delete(video);
     resetVideoSource(video);
     video.querySelectorAll("track").forEach((node) => node.remove());
   }, [video]);
 
-  const resolvedVariantId = resolvePanoVideoVariantId(variants, selection.id);
+  const resolvedVariantId = selection.id === undefined && hasAutoFileQuality
+    ? eligibleFiles[0]?.variant.id ?? ""
+    : resolvePanoVideoVariantId(variants, selection.id);
   const activeVariant = variants.find((variant) => variant.id === resolvedVariantId);
-  const videoInteractionsEnabled = visible && activeVariant?.sources.some(({ src }) => src.trim().length > 0) === true;
+  const videoInteractionsEnabled = visible && (hasAutoFileQuality ||
+    activeVariant?.sources.some(({ src }) => src.trim().length > 0) === true);
   const mediaKey = activeVariant ? JSON.stringify([
     activeVariant.id,
     selection.revision,
     activeVariant.sources,
     tracks.map(({ id, src, srcLang, kind, label }) => [id, src, srcLang, kind, label]),
     crossOrigin,
-    variants.some((variant) => variant.sources.some(isHlsSource))
+    variants.length > 1
       ? variants.map(({ id, sources }) => ({ id, sources }))
       : null,
   ]) : "";
-  const posterUrl = variants.find((variant) => variant.id === nativeVariantId.current)?.poster ?? activeVariant?.poster ?? poster;
+  const posterUrl = variants.find((variant) => variant.id === switchedVariantId.current)?.poster ??
+    activeVariant?.poster ?? (hasAutoFileQuality ? fileLadder[0]?.variant.poster : undefined) ?? poster;
   const { texture: posterTexture, failure: posterFailure } = usePosterTexture(posterUrl, onError);
   const loadKey = useMemo(() => ({ sourceKey: mediaSourceKey, crossOrigin, gl }), [mediaSourceKey, crossOrigin, gl]);
   const canLoadVideo = activeVariant?.sources.some(({ src }) => src.trim().length > 0) === true;
   const load = useStandaloneSceneLoad(
     loadKey,
     visible && variants.length > 0,
-    !posterUrl && preload === "none" && !autoPlay,
+    !posterUrl && ((!activeVariant && hasAutoFileQuality) || (preload === "none" && !autoPlay)),
   );
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -533,9 +580,10 @@ export function PanoVideo({
         volumeAdjustable: mediaCapabilitiesRef.current.volumeAdjustable,
         muted: video?.muted ?? muted,
         playbackRate: video?.playbackRate ?? 1,
-        variantId: nativeVariantId.current ?? resolvedVariantId,
+        variantId: switchedVariantId.current ?? resolvedVariantId,
         variants,
         hlsQuality: video ? sourceRef.current?.quality(video) : undefined,
+        autoQuality: autoAvailable ? autoFileQuality.current : undefined,
         qualitySwitch: pending ? { target: pending.target, state: pending.state } : undefined,
         trackId,
         tracks,
@@ -555,6 +603,7 @@ export function PanoVideo({
     },
     [
       captionsEnabled,
+      autoAvailable,
       muted,
       ready,
       resolvedVariantId,
@@ -574,6 +623,7 @@ export function PanoVideo({
     if (!pending) return;
     pendingSwitch.current = null;
     pending.transition.cancel();
+    pending.source?.dispose();
     resetVideoSource(pending.video);
     pending.video.remove();
     emitSnapshotRef.current();
@@ -638,6 +688,7 @@ export function PanoVideo({
       setVariantId: (id) => {
         actionsRef.current.setVariantId(id);
       },
+      setAutoQuality: () => actionsRef.current.setAutoQuality(),
       setHlsLevel: (level) => actionsRef.current.setHlsLevel(level),
       setTrackId: (id) => {
         actionsRef.current.setTrackId(id);
@@ -661,8 +712,8 @@ export function PanoVideo({
     host.captions = screenCaptionsEnabled;
     host.vrControls = vrControls;
     host.vrCaptions = vrCaptionsEnabled;
-    host.clickToTogglePlayback = videoInteractionsEnabled && clickToTogglePlayback;
-    host.showCenterPlayButton = videoInteractionsEnabled && showCenterPlayButton;
+    host.clickToTogglePlayback = videoInteractionsEnabled && Boolean(resolvedVariantId) && clickToTogglePlayback;
+    host.showCenterPlayButton = videoInteractionsEnabled && Boolean(resolvedVariantId) && showCenterPlayButton;
     host.controller = controller;
     host.visibleSourceKey = videoInteractionsEnabled ? sourceKey : null;
     if (videoInteractionsEnabled && host.xrRecovery?.sourceKey !== sourceKey) {
@@ -679,7 +730,7 @@ export function PanoVideo({
     };
   }, [
     clickToTogglePlayback, controller, controls, host, screenCaptionsEnabled,
-    showCenterPlayButton, sourceKey, variants.length, videoInteractionsEnabled, vrCaptionsEnabled, vrControls,
+    resolvedVariantId, showCenterPlayButton, sourceKey, variants.length, videoInteractionsEnabled, vrCaptionsEnabled, vrControls,
   ]);
 
   useLayoutEffect(() => {
@@ -698,13 +749,18 @@ export function PanoVideo({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    nativeVariantId.current = null;
+    const retainedVariant = selectionRevision.current === selection.revision
+      ? variants.find(({ id }) => id === switchedVariantId.current)
+      : undefined;
+    const requestedVariant = retainedVariant ?? activeVariant;
+    selectionRevision.current = selection.revision;
+    switchedVariantId.current = retainedVariant?.id ?? null;
     blockedRef.current = false;
     failedSource.current = false;
     setReady(false);
     setFrameKey(undefined);
     setMediaFailure(undefined);
-    if (!activeVariant || !mediaKey) {
+    if (!requestedVariant || !mediaKey) {
       resetVideoSource(video);
       return;
     }
@@ -716,7 +772,7 @@ export function PanoVideo({
     let restoredPosition = false;
     let restoredRate = false;
     initialSourceVideoRef.current = video;
-    video.crossOrigin = crossOrigin ?? (activeVariant.sources.some(isHlsSource) ? "anonymous" : null);
+    video.crossOrigin = crossOrigin ?? (requestedVariant.sources.some(isHlsSource) ? "anonymous" : null);
     replaceTextTracks(video, tracks);
     emitSnapshotRef.current({ ready: false, captionText: "" });
     const capturePlayback = (current: HTMLVideoElement): PlaybackResume => ({
@@ -727,8 +783,10 @@ export function PanoVideo({
     const fail = (error: unknown) => {
       if (sourceFailure.current !== fail || failedSource.current) return;
       const current = videoRef.current!;
-      const selected = nativeVariantId.current ?? activeVariant.id;
-      const fallback = fallbackVariant.current;
+      const selected = switchedVariantId.current ?? requestedVariant.id;
+      const fallback = autoAvailable && autoFileQuality.current
+        ? eligibleFiles.find(({ variant }) => variant.id === fallbackVariant.current?.id)?.variant
+        : fallbackVariant.current;
       const shouldRecover = canRecoverWithVideoVariant(error) &&
         !fallbackAttempted.current && fallback && fallback.id !== selected;
       failedSource.current = true;
@@ -751,9 +809,16 @@ export function PanoVideo({
     sourceFailure.current = fail;
     const validateFrame = () => {
       if (failedSource.current || videoRef.current !== video) return false;
-      if (!exceedsVideoTextureLimit(video, maxTextureSize)) return true;
-      fail(new VideoTextureSizeError(video, maxTextureSize));
-      return false;
+      if (exceedsVideoTextureLimit(video, maxTextureSize)) {
+        fail(new VideoTextureSizeError(video, maxTextureSize));
+        return false;
+      }
+      if (autoAvailable && autoFileQuality.current && isFileVariant(requestedVariant) &&
+          !isFileQualitySizeAllowed(video.videoWidth, video.videoHeight, mobile, maxTextureSize)) {
+        fail(new Error("The video exceeds the automatic quality limit."));
+        return false;
+      }
+      return true;
     };
     const handleLoadedMetadata = () => {
       if (!validateFrame()) return;
@@ -785,7 +850,7 @@ export function PanoVideo({
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
     video.addEventListener("loadeddata", handleLoadedData);
     video.addEventListener("canplay", handleLoadedData);
-    const source = loadVideoSources(video, activeVariant.sources, {
+    const source = loadVideoSources(video, requestedVariant.sources, {
       crossOrigin,
       startImmediately: video.preload !== "none" || playAfterLoad.current || Boolean(saved && saved.time > 0),
       hasLoaded: () => loaded,
@@ -804,6 +869,7 @@ export function PanoVideo({
       resume.current ??= capturePlayback(current);
       cancelSwitch();
       sourceFailure.current = null;
+      sourceRef.current?.dispose();
       sourceRef.current = null;
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("loadeddata", handleLoadedData);
@@ -815,9 +881,16 @@ export function PanoVideo({
 
   useLayoutEffect(() => {
     if (!video) return;
-    const startNativeSwitch = (current: HTMLVideoElement, url: string, target: PanoVideoQualitySwitch["target"]) => {
+    const startSwitch = (
+      current: HTMLVideoElement,
+      input: { url: string } | { variant: PanoVideoVariant; automatic?: "up" | "down"; enableAuto?: boolean },
+      target: PanoVideoQualitySwitch["target"],
+    ) => {
+      const file = "variant" in input ? input : undefined;
+      const automatic = file?.automatic;
       const pending = pendingSwitch.current;
-      if (pending && JSON.stringify(pending.target) === JSON.stringify(target)) {
+      if (pending && pending.automatic === automatic && pending.enableAuto === file?.enableAuto &&
+          JSON.stringify(pending.target) === JSON.stringify(target)) {
         pending.transition.confirm();
         return;
       }
@@ -827,53 +900,102 @@ export function PanoVideo({
       next.preload = "auto";
       next.crossOrigin = current.crossOrigin;
       next.muted = true;
+      next.loop = current.loop;
       replaceTextTracks(next, tracks);
+      applyTextTrackModes(next, findTextTrack(next, trackId));
       mountTextureVideo(next, gl.domElement);
-      const transition = prepareNativeHlsSwitch(current, next, {
-        validateFrame: () => exceedsVideoTextureLimit(next, maxTextureSize)
-          ? new VideoTextureSizeError(next, maxTextureSize)
-          : undefined,
+      let adopted = false;
+      let candidateSource: ReturnType<typeof loadVideoSources> | undefined;
+      const fail = (error: unknown) => {
+        cancelSwitch();
+        if (automatic === "up") upgradeAfter.current = performance.now() + FILE_QUALITY_UPGRADE_COOLDOWN;
+        if (automatic === "down") downgradeAfter.current = performance.now() + 10_000;
+        if (!automatic) onErrorRef.current?.({ source: "video", error });
+      };
+      const transition = prepareVideoQualitySwitch(current, next, {
+        file: file && {
+          requireAlignedDuration: Boolean(automatic || file.enableAuto),
+          minimumBuffer: automatic === "up" ? FILE_QUALITY_UPGRADE_BUFFER : undefined,
+        },
+        validateFrame: () => {
+          if (exceedsVideoTextureLimit(next, maxTextureSize)) return new VideoTextureSizeError(next, maxTextureSize);
+          if ((automatic || file?.enableAuto) &&
+              !isFileQualitySizeAllowed(next.videoWidth, next.videoHeight, mobile, maxTextureSize)) {
+            return new Error("The requested video exceeds the automatic quality limit.");
+          }
+        },
         commit: () => {
           pendingSwitch.current = null;
-          current.pause();
+          if (candidateSource) {
+            if (sourceRef.current) retiredSources.current.set(current, sourceRef.current);
+            sourceRef.current = candidateSource;
+            adopted = true;
+          }
+          if (file?.enableAuto) autoFileQuality.current = true;
+          if (automatic === "down") upgradeAfter.current = performance.now() + FILE_QUALITY_UPGRADE_COOLDOWN;
           next.preload = current.preload;
           videoRef.current = next;
+          current.pause();
           setVideo(next);
           if ("level" in target) {
             sourceRef.current?.selectLevel(target.level);
           } else {
-            nativeVariantId.current = target.variantId;
+            switchedVariantId.current = target.variantId;
             sourceRef.current?.selectLevel("auto");
-            onVariantChangeRef.current?.(target.variantId);
           }
-          emitSnapshotRef.current();
+          const activeTrackId = storeRef.current?.snapshot.trackId ?? null;
+          emitSnapshotRef.current({ captionText: collectCaptionText(findTextTrack(next, activeTrackId)) });
+          if ("variantId" in target) onVariantChangeRef.current?.(target.variantId);
+          if (file) onLoadRef.current?.();
+          invalidate();
         },
         awaitingGesture: () => {
+          if (automatic) {
+            fail(new DOMException("Automatic quality switch requires playback permission.", "NotAllowedError"));
+            return;
+          }
           if (!pendingSwitch.current) return;
           pendingSwitch.current.state = "awaiting-gesture";
           emitSnapshotRef.current();
         },
-        fail: (error) => {
-          cancelSwitch();
-          onErrorRef.current?.({ source: "video", error });
-        },
+        fail,
       });
-      pendingSwitch.current = { video: next, target, transition, state: "buffering" };
-      next.src = url;
-      next.load();
-      // Prime playback in the selection gesture, including when the current
-      // video is paused. Native preload can stop at metadata.
+      const request: PendingQualitySwitch = {
+        video: next, target, transition, state: "buffering", automatic, enableAuto: file?.enableAuto,
+      };
+      pendingSwitch.current = request;
+      if ("url" in input) {
+        next.src = input.url;
+        next.load();
+      } else {
+        candidateSource = loadVideoSources(next, input.variant.sources, {
+          crossOrigin,
+          startImmediately: true,
+          hasLoaded: () => adopted,
+          onError: (error) => queueMicrotask(() => {
+            if (adopted && videoRef.current === next) sourceFailure.current?.(error);
+            else if (pendingSwitch.current === request) transition.fail(error);
+          }),
+          onChange: () => {},
+        });
+        request.source = candidateSource;
+      }
+      // A playback request also primes browsers that only preload metadata.
       transition.start();
       emitSnapshotRef.current();
     };
+    startFileSwitchRef.current = (variant, automatic, enableAuto) => {
+      startSwitch(videoRef.current!, { variant, automatic, enableAuto }, { variantId: variant.id });
+    };
     actionsRef.current = {
       play: async () => {
+        if (!resolvedVariantId && !switchedVariantId.current) return;
         loadRef.current.current?.loading();
         const video = videoRef.current!;
         if (failedSource.current) {
           if (resume.current) resume.current.playing = true;
           fallbackAttempted.current = false;
-          const id = nativeVariantId.current ?? resolvedVariantId;
+          const id = switchedVariantId.current ?? resolvedVariantId;
           setSelection(({ revision }) => ({ id, revision: revision + 1 }));
           return;
         }
@@ -948,20 +1070,49 @@ export function PanoVideo({
         const requested = variants.find((variant) => variant.id === id);
         if (!requested) return;
         const current = videoRef.current!;
-        const selected = nativeVariantId.current ?? resolvedVariantId;
+        const selected = switchedVariantId.current ?? resolvedVariantId;
+        autoFileQuality.current = false;
         if (selected === id && !failedSource.current) {
           cancelSwitch();
+          emitSnapshot();
           return;
         }
         fallbackAttempted.current = false;
         const first = requested.sources[0];
         if (sourceRef.current?.native && current.readyState > 0 && first && isHlsSource(first)) {
-          startNativeSwitch(current, first.src, { variantId: id });
+          startSwitch(current, { url: first.src }, { variantId: id });
+          return;
+        }
+        if (ready && !failedSource.current && current.readyState >= current.HAVE_METADATA && isFileVariant(requested)) {
+          startFileSwitchRef.current(requested);
           return;
         }
         cancelSwitch();
         setSelection(({ revision }) => ({ id, revision: revision + 1 }));
         onVariantChangeRef.current?.(id);
+      },
+      setAutoQuality: () => {
+        if (!autoAvailable) return;
+        const selected = switchedVariantId.current ?? resolvedVariantId;
+        if (eligibleFiles.some(({ variant }) => variant.id === selected)) {
+          if (!autoFileQuality.current) {
+            cancelSwitch();
+            autoFileQuality.current = true;
+            upgradeAfter.current = -Infinity;
+            emitSnapshot();
+          }
+          return;
+        }
+        const lowest = eligibleFiles[0]!.variant;
+        if (ready && !failedSource.current) {
+          startFileSwitchRef.current(lowest, undefined, true);
+        } else {
+          cancelSwitch();
+          autoFileQuality.current = true;
+          upgradeAfter.current = -Infinity;
+          setSelection(({ revision }) => ({ id: lowest.id, revision: revision + 1 }));
+          onVariantChangeRef.current?.(lowest.id);
+        }
       },
       setHlsLevel: (level) => {
         const source = sourceRef.current;
@@ -977,7 +1128,7 @@ export function PanoVideo({
           cancelSwitch();
           return;
         }
-        startNativeSwitch(current, url, { level });
+        startSwitch(current, { url }, { level });
       },
       setTrackId: (id) => {
         setTrackId((current) => {
@@ -996,7 +1147,72 @@ export function PanoVideo({
         emitSnapshot();
       },
     };
-  }, [cancelSwitch, emitSnapshot, gl, maxTextureSize, resolvedVariantId, tracks, variants, video]);
+  }, [autoAvailable, cancelSwitch, crossOrigin, eligibleFiles, emitSnapshot, gl, invalidate, maxTextureSize,
+    mobile, ready, resolvedVariantId, trackId, tracks, variants, video]);
+
+  useEffect(() => {
+    if (!autoAvailable || !ready || !video || !visible) return;
+    const doc = video.ownerDocument;
+    let stableSince = Infinity;
+    let waitingSince = Infinity;
+    const reset = () => {
+      stableSince = Infinity;
+      waitingSince = Infinity;
+      if (pendingSwitch.current?.automatic) cancelSwitch();
+    };
+    const noteWaiting = () => {
+      if (video.seeking || video.paused) return;
+      stableSince = Infinity;
+      if (waitingSince === Infinity) waitingSince = performance.now();
+    };
+    const notePlaying = () => { waitingSince = Infinity; };
+    const sample = () => {
+      if (videoRef.current !== video || failedSource.current) return;
+      if (!autoFileQuality.current || video.paused || video.ended || video.seeking || doc.hidden ||
+          !Number.isFinite(video.duration)) {
+        reset();
+        return;
+      }
+      const now = performance.now();
+      const ahead = contiguousVideoBuffer(video, video.currentTime);
+      if (video.readyState < video.HAVE_FUTURE_DATA || ahead <= 0.1) {
+        noteWaiting();
+      } else {
+        if (stableSince === Infinity) stableSince = now;
+        waitingSince = Infinity;
+      }
+      if (pendingSwitch.current?.automatic === "up" && ahead < FILE_QUALITY_UPGRADE_BUFFER) {
+        cancelSwitch();
+        upgradeAfter.current = now + FILE_QUALITY_UPGRADE_COOLDOWN;
+      }
+      if (pendingSwitch.current) return;
+      const direction = getFileQualityDirection({
+        now, stableSince, waitingSince, upgradeAfter: upgradeAfter.current, ahead,
+        remaining: video.duration - video.currentTime,
+      });
+      const ladder = eligibleFilesRef.current;
+      const activeIndex = ladder.findIndex(({ variant }) =>
+        variant.id === (switchedVariantId.current ?? resolvedVariantId));
+      if (activeIndex < 0 || !direction || (direction === "down" && now < downgradeAfter.current)) return;
+      const target = ladder[activeIndex + (direction === "up" ? 1 : -1)]?.variant;
+      if (target) startFileSwitchRef.current(target, direction);
+    };
+    const timer = window.setInterval(sample, 1_000);
+    video.addEventListener("waiting", noteWaiting);
+    video.addEventListener("playing", notePlaying);
+    video.addEventListener("seeking", reset);
+    video.addEventListener("pause", reset);
+    doc.addEventListener("visibilitychange", reset);
+    return () => {
+      window.clearInterval(timer);
+      video.removeEventListener("waiting", noteWaiting);
+      video.removeEventListener("playing", notePlaying);
+      video.removeEventListener("seeking", reset);
+      video.removeEventListener("pause", reset);
+      doc.removeEventListener("visibilitychange", reset);
+      if (videoRef.current === video && pendingSwitch.current?.automatic) cancelSwitch();
+    };
+  }, [autoAvailable, cancelSwitch, ready, resolvedVariantId, video, visible]);
 
   useLayoutEffect(() => {
     const video = videoRef.current;
@@ -1065,7 +1281,7 @@ export function PanoVideo({
       emitSnapshot();
     };
     const handleSwitchedSourceError = () => {
-      if (videoRef.current === video && video !== initialSourceVideoRef.current) {
+      if (videoRef.current === video && video !== initialSourceVideoRef.current && sourceRef.current?.native) {
         sourceFailure.current?.(video.error ?? new Error("Unable to play the switched HLS source."));
       }
     };
@@ -1097,6 +1313,8 @@ export function PanoVideo({
 
   useEffect(() => {
     if (!video) return;
+    const candidate = pendingSwitch.current?.video;
+    if (candidate) applyTextTrackModes(candidate, findTextTrack(candidate, trackId));
     let selected: TextTrack | null = null;
     const handleCueChange = () => {
       if (videoRef.current !== video) return;
@@ -1110,12 +1328,7 @@ export function PanoVideo({
         selected = next;
         selected?.addEventListener("cuechange", handleCueChange);
       }
-      const list = video.textTracks;
-      for (let index = 0; index < list.length; index += 1) {
-        const textTrack = list[index];
-        const mode = textTrack === selected ? "hidden" : "disabled";
-        if (textTrack && textTrack.mode !== mode) textTrack.mode = mode;
-      }
+      applyTextTrackModes(video, selected);
       handleCueChange();
     };
 
@@ -1145,8 +1358,8 @@ export function PanoVideo({
 
   const activeTexture = ready ? videoTexture : posterTexture;
   useEffect(() => {
-    if (posterUrl || preload !== "none" || autoPlay) load.current?.loading();
-  }, [autoPlay, load, posterUrl, preload]);
+    if (posterUrl || (canLoadVideo && (preload !== "none" || autoPlay))) load.current?.loading();
+  }, [autoPlay, canLoadVideo, load, posterUrl, preload]);
 
   useEffect(() => {
     if (posterTexture || (videoTexture && frameKey === mediaKey)) {
@@ -1154,10 +1367,10 @@ export function PanoVideo({
       return;
     }
     const failure = mediaFailure?.key === mediaKey ? mediaFailure : undefined;
-    if ((!canLoadVideo || failure) && (!posterUrl || posterFailure)) {
+    if (((!canLoadVideo && !hasAutoFileQuality) || failure) && (!posterUrl || posterFailure)) {
       load.current?.fail(failure?.error ?? posterFailure?.error ?? new Error("Panorama video source is missing"));
     }
-  }, [canLoadVideo, frameKey, load, mediaFailure, mediaKey, posterFailure, posterTexture, posterUrl, videoTexture]);
+  }, [canLoadVideo, frameKey, hasAutoFileQuality, load, mediaFailure, mediaKey, posterFailure, posterTexture, posterUrl, videoTexture]);
 
   if (variants.length === 0) {
     return null;

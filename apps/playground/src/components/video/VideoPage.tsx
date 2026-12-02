@@ -51,6 +51,8 @@ const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
   {
     id: DEFAULT_FILE_VARIANT,
     label: "960 × 512",
+    width: 960,
+    height: 512,
     poster: `${SPACE_WALK_PATH}/poster.jpg`,
     sources: [
       { src: `${SPACE_WALK_PATH}/video-960x512.mp4`, type: "video/mp4" },
@@ -60,6 +62,8 @@ const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
   {
     id: "1920",
     label: "1920 × 1024",
+    width: 1920,
+    height: 1024,
     poster: `${SPACE_WALK_PATH}/poster.jpg`,
     sources: [
       { src: `${SPACE_WALK_PATH}/video-1920x1024.mp4`, type: "video/mp4" },
@@ -117,7 +121,7 @@ function buildVideoSnippet(
   const tracks = profile === "files" ? FILE_TRACKS : HLS_TRACKS;
   const variants = profile === "files" ? VIDEO_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined;
   const sourceProps = variants ? [
-    `        defaultVariantId="${profile === "files" ? DEFAULT_FILE_VARIANT : AUTO_VARIANT}"`,
+    profile === "files" ? "        autoQuality" : `        defaultVariantId="${AUTO_VARIANT}"`,
     ...(profile === "mobile" ? [`        fallbackVariantId="${AUTO_VARIANT}"`, '        crossOrigin="anonymous"'] : []),
     `        variants={${JSON.stringify(variants, null, 2).replace(/\n/g, "\n        ")}}`,
   ].join("\n") : `        src="${HLS_SAMPLE}"\n        crossOrigin="anonymous"`;
@@ -246,7 +250,7 @@ export function VideoPage() {
             </div>
             <div>
               <dt className="inline font-semibold text-[#e7f2f5]">MP4 / WebM</dt>{" "}
-              <dd className="inline">{t("plays NASA’s spacewalk training video at the resolution you select.")}</dd>
+              <dd className="inline">{t("plays NASA’s spacewalk training video with automatic quality up to 1080p on mobile. You can also choose a resolution.")}</dd>
             </div>
           </dl>
         </div>
@@ -363,10 +367,11 @@ export function VideoPage() {
             <PanoVideo
               key={profile}
               autoPlay
+              autoQuality={profile === "files"}
               captions={captions}
               clickToTogglePlayback={clickToTogglePlayback}
               controls={controls}
-              defaultVariantId={profile === "files" ? DEFAULT_FILE_VARIANT : profile === "mobile" ? AUTO_VARIANT : undefined}
+              defaultVariantId={profile === "mobile" ? AUTO_VARIANT : undefined}
               fallbackVariantId={profile === "mobile" ? AUTO_VARIANT : undefined}
               loop={loop}
               muted={muted}

@@ -828,6 +828,7 @@ export function PanoVideoControlsHud({
     variantId: snapshot.variantId,
     variants: snapshot.variants,
     hlsQuality,
+    autoQuality: snapshot.autoQuality,
     qualitySwitch,
   }, t);
   const switchLabel = qualitySwitch ? t(videoQualitySwitchStatus(qualitySwitch.state)) : undefined;
@@ -894,17 +895,25 @@ export function PanoVideoControlsHud({
       const pendingTarget = qualitySwitch?.target;
       const pendingVariant = pendingTarget && "variantId" in pendingTarget ? pendingTarget.variantId : undefined;
       const items: ChromeMenuItem[] = explicitVariants
-        ? snapshot.variants.map((variant) => ({
-            id: variant.id,
+        ? [...(snapshot.autoQuality !== undefined ? [{
+            id: "file-auto",
+            label: t("Auto"),
+            active: snapshot.autoQuality,
+            onSelect: () => {
+              controller.setAutoQuality?.();
+              closeMenu();
+            },
+          }] : []), ...snapshot.variants.map((variant) => ({
+            id: `variant-${variant.id}`,
             label: pendingVariant === variant.id && switchLabel
               ? `${variant.label} · ${switchLabel}`
               : variant.label,
-            active: (pendingVariant ?? snapshot.variantId) === variant.id,
+            active: !snapshot.autoQuality && (pendingVariant ?? snapshot.variantId) === variant.id,
             onSelect: () => {
               controller.setVariantId(variant.id);
               closeMenu();
             },
-          }))
+          }))]
         : hlsQualityMenuItems(
             hlsQuality ?? { levels: [], selectedLevel: "auto", activeLevel: null },
             qualitySwitch,

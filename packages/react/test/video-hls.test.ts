@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { M3U8Parser } from "hls.js/dist/hls.mjs";
 import { isHlsSource, loadVideoSources, nativeHlsLevels } from "../src/video/video-source";
+import { prepareVideoQualitySwitch } from "../src/video/video-quality-switch";
 import {
   canRecoverWithVideoVariant,
   exceedsVideoTextureLimit,
@@ -115,7 +116,6 @@ function mockAnimationFrame(t: TestContext) {
 }
 
 test("a paused native handoff waits for a decoded frame at the requested position", async (t) => {
-  const { prepareNativeHlsSwitch } = await import("../src/video/native-hls-switch");
   const frame = mockAnimationFrame(t);
   const current = new SwitchVideo();
   current.currentTime = 9;
@@ -123,7 +123,7 @@ test("a paused native handoff waits for a decoded frame at the requested positio
   next.readyState = 2;
   const commit = t.mock.fn();
   const fail = t.mock.fn();
-  prepareNativeHlsSwitch(current.asMedia(), next.asMedia(), { commit, fail, awaitingGesture() {} });
+  prepareVideoQualitySwitch(current.asMedia(), next.asMedia(), { commit, fail, awaitingGesture() {} });
 
   frame(0);
   assert.equal(next.currentTime, 9);
@@ -137,7 +137,6 @@ test("a paused native handoff waits for a decoded frame at the requested positio
 });
 
 test("an oversized native HLS candidate fails before replacing the current video", async (t) => {
-  const { prepareNativeHlsSwitch } = await import("../src/video/native-hls-switch");
   const frame = mockAnimationFrame(t);
   const current = new SwitchVideo();
   current.paused = false;
@@ -147,7 +146,7 @@ test("an oversized native HLS candidate fails before replacing the current video
   next.videoWidth = 7680;
   const commit = t.mock.fn();
   const fail = t.mock.fn();
-  prepareNativeHlsSwitch(current.asMedia(), next.asMedia(), {
+  prepareVideoQualitySwitch(current.asMedia(), next.asMedia(), {
     commit,
     fail,
     awaitingGesture() {},
@@ -178,7 +177,6 @@ test("guards either texture dimension and only recovers from media capability er
 });
 
 test("an audible native handoff restores current audio when a gesture is required", async (t) => {
-  const { prepareNativeHlsSwitch } = await import("../src/video/native-hls-switch");
   const frame = mockAnimationFrame(t);
   const current = new SwitchVideo();
   current.paused = false;
@@ -194,7 +192,7 @@ test("an audible native handoff restores current audio when a gesture is require
   const commit = t.mock.fn();
   const awaitingGesture = t.mock.fn();
   const fail = t.mock.fn();
-  const transition = prepareNativeHlsSwitch(current.asMedia(), next.asMedia(), { commit, awaitingGesture, fail });
+  const transition = prepareVideoQualitySwitch(current.asMedia(), next.asMedia(), { commit, awaitingGesture, fail });
   frame(0);
   await Promise.resolve();
   assert.equal(awaitingGesture.mock.callCount(), 1);
@@ -207,4 +205,67 @@ test("an audible native handoff restores current audio when a gesture is require
   await Promise.resolve();
   assert.equal(commit.mock.callCount(), 1);
   assert.equal(fail.mock.callCount(), 0);
+});
+
+test("a paused file switch seeks from metadata, follows a second seek, and keeps the paused state", (t) => {
+  const frame = mockAnimationFrame(t);
+  const current = new SwitchVideo();
+  current.currentTime = 9;
+  current.muted = false;
+  current.playbackRate = 1.5;
+  current.volume = 0.4;
+  const next = new SwitchVideo();
+  next.videoWidth = 1920;
+  next.paused = false;
+  const commit = t.mock.fn();
+  const fail = t.mock.fn();
+  prepareVideoQualitySwitch(current.asMedia(), next.asMedia(), {
+    file: { requireAlignedDuration: false }, commit, fail, awaitingGesture() {},
+  });
+
+  frame(0);
+  assert.equal(next.currentTime, 9);
+  current.currentTime = 12;
+  next.readyState = 2;
+  frame(320);
+  assert.equal(next.currentTime, 12);
+  assert.equal(commit.mock.callCount(), 0);
+  frame(336);
+  assert.equal(commit.mock.callCount(), 1);
+  assert.equal(fail.mock.callCount(), 0);
+  assert.equal(next.paused, true);
+  assert.equal(next.muted, false);
+  assert.equal(next.playbackRate, 1.5);
+  assert.equal(next.volume, 0.4);
+});
+
+test("a file upgrade requires two seconds at the handoff point and a failed candidate leaves playback alone", (t) => {
+  const frame = mockAnimationFrame(t);
+  const current = new SwitchVideo();
+  current.currentTime = 11;
+  current.paused = false;
+  current.readyState = 4;
+  const next = new SwitchVideo();
+  next.paused = false;
+  next.muted = true;
+  next.readyState = 4;
+  next.videoWidth = 1920;
+  next.currentTime = 11;
+  const commit = t.mock.fn();
+  const fail = t.mock.fn();
+  const transition = prepareVideoQualitySwitch(current.asMedia(), next.asMedia(), {
+    file: { requireAlignedDuration: true, minimumBuffer: 2 }, commit, fail, awaitingGesture() {},
+  });
+
+  frame(0);
+  assert.equal(commit.mock.callCount(), 0);
+  const error = new Error("candidate media request failed");
+  transition.fail(error);
+  frame(16);
+  assert.equal(commit.mock.callCount(), 0);
+  assert.equal(fail.mock.callCount(), 1);
+  assert.equal(fail.mock.calls[0]?.arguments[0], error);
+  assert.equal(current.paused, false);
+  assert.equal(current.muted, false);
+  assert.equal(current.currentTime, 11);
 });
