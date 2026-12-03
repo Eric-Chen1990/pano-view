@@ -5,7 +5,7 @@ import { useThree } from "@react-three/fiber";
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { BackSide, Mesh, Raycaster, Sphere, Vector2, Vector3, type Intersection } from "three";
 import { vector3ToPanoPosition } from "./hotspot/coordinates";
-import type { PanoramaPointerEvent } from "./hotspot/types";
+import type { PanoramaDropEvent, PanoramaPointerEvent } from "./hotspot/types";
 import { PanoEventBusContext } from "./pano-event-bus";
 import { DEFAULT_PANORAMA_RADIUS } from "./panorama-radius";
 import { PanoVideoHostContext, subscribePanoVideoHost } from "./video/host";
@@ -53,8 +53,10 @@ function makePanoramaPointerEvent(
  */
 export function PanoramaEventSurface({
   videoInteractionsDisabled,
+  onDrop,
 }: {
   videoInteractionsDisabled: boolean;
+  onDrop?: (event: PanoramaDropEvent) => void;
 }) {
   const spatialHost = useContext(SpatialHostContext);
   const eventBus = useContext(PanoEventBusContext);
@@ -97,26 +99,29 @@ export function PanoramaEventSurface({
     const element = gl.domElement;
     const ndc = new Vector2();
     const raycaster = new Raycaster();
-    const direction = new Vector3();
+    function positionAt(nativeEvent: MouseEvent, canvasOnly = false) {
+      const rect = element.getBoundingClientRect();
+      const { clientX, clientY } = nativeEvent;
+      if (rect.width <= 0 || rect.height <= 0 || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+      if (canvasOnly && (clientX < rect.left || clientX >= rect.right ||
+        clientY < rect.top || clientY >= rect.bottom)) return;
+
+      const pane = aimComparePointer(compareHost, nativeEvent, element, camera, size, gl.getPixelRatio(), ndc);
+      if (!pane) ndc.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, pane?.camera ?? camera);
+      return vector3ToPanoPosition(raycaster.ray.direction);
+    }
 
     const handleContextMenu = (nativeEvent: MouseEvent) => {
       tap.clear();
       if (spatialHost?.mode && spatialHost.surfaces.size) return;
-      const rect = element.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) {
-        return;
-      }
-
-      const pane = aimComparePointer(compareHost, nativeEvent, element, camera, size, gl.getPixelRatio(), ndc);
-      if (!pane) ndc.set(
-        ((nativeEvent.clientX - rect.left) / rect.width) * 2 - 1,
-        -((nativeEvent.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      raycaster.setFromCamera(ndc, pane?.camera ?? camera);
-      direction.copy(raycaster.ray.direction);
-
+      const position = positionAt(nativeEvent);
+      if (!position) return;
       eventBus.emit("contextmenu", {
-        position: vector3ToPanoPosition(direction),
+        position,
         nativeEvent,
         pointerId:
           "pointerId" in nativeEvent
@@ -129,11 +134,19 @@ export function PanoramaEventSurface({
       });
     };
 
+    const handleDrop = (nativeEvent: DragEvent) => {
+      if (nativeEvent.target !== element || gl.xr.isPresenting || spatialHost?.mode) return;
+      const position = positionAt(nativeEvent, true);
+      if (position) onDrop?.({ position, nativeEvent });
+    };
+
     element.addEventListener("contextmenu", handleContextMenu);
+    if (onDrop) element.addEventListener("drop", handleDrop);
     return () => {
       element.removeEventListener("contextmenu", handleContextMenu);
+      if (onDrop) element.removeEventListener("drop", handleDrop);
     };
-  }, [camera, compareHost, eventBus, gl, size, spatialHost, tap]);
+  }, [camera, compareHost, eventBus, gl, onDrop, size, spatialHost, tap]);
 
   if (!eventBus) {
     return null;

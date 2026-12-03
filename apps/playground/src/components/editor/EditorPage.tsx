@@ -109,8 +109,8 @@ export function EditorPage() {
       <div className="mt-4">
         <p className="mb-4 text-sm text-muted-2">
           {locale === "en"
-            ? "Select the image or video hotspot in Entrance to drag its corners or rotate it. Click the video in Preview to play it."
-            : "在入口场景选中图片或视频热点，即可拖动四角或旋转。在预览中点击视频即可播放。"}
+            ? "Drop a local image, video, or audio file onto the panorama to place a hotspot. Select an image or video hotspot to drag its corners or rotate it."
+            : "将本地图片、视频或音频拖到全景画面，松手即可创建热点。选中图片或视频热点后，可以拖动四角或旋转。"}
         </p>
         {error ? (
           <p role="alert" className="m-0 text-sm text-muted-2">

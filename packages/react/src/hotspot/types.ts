@@ -171,6 +171,11 @@ export type HotspotCommonProps = {
   onDragEnd?: (event: HotspotDragEvent) => void;
 };
 
+export type PanoramaDropEvent = {
+  position: HotspotPosition;
+  nativeEvent: DragEvent;
+};
+
 export type PanoramaPointerEvent = {
   position: HotspotPosition;
   nativeEvent: MouseEvent | PointerEvent;

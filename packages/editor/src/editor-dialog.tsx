@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type DragEvent, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { LocalFiles } from "./local-files";
-import { droppedDirectoryFiles } from "./dropped-files";
+import { droppedDirectoryFiles, hasDraggedFiles, hasDroppedDirectory } from "./dropped-files";
 import { hotspotKinds, type HotspotKind } from "./document";
 import type { Translate } from "./i18n";
 import { errorMessage } from "./errors";
@@ -82,14 +82,11 @@ export function EditorDialog({
       onError(t(errorMessage(cause)));
     }
   }
-  function isFileDrag(event: DragEvent) {
-    return event.dataTransfer.types.includes("Files");
-  }
   return (
     <div
       className="pne-modal-backdrop"
-      onDragOver={mediaKind ? (event) => { if (isFileDrag(event)) event.preventDefault(); } : undefined}
-      onDrop={mediaKind ? (event) => { if (isFileDrag(event)) event.preventDefault(); } : undefined}
+      onDragOver={mediaKind ? (event) => { if (hasDraggedFiles(event.dataTransfer)) event.preventDefault(); } : undefined}
+      onDrop={mediaKind ? (event) => { if (hasDraggedFiles(event.dataTransfer)) event.preventDefault(); } : undefined}
     >
       <div
         ref={elementRef}
@@ -99,7 +96,7 @@ export function EditorDialog({
         aria-labelledby={titleId}
         aria-describedby={dialog.kind === "delete" ? `${helpId}-delete` : undefined}
         onDragOver={mediaKind ? (event) => {
-          if (!isFileDrag(event)) return;
+          if (!hasDraggedFiles(event.dataTransfer)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = busy ? "none" : "copy";
           setDragging(!busy);
@@ -108,12 +105,10 @@ export function EditorDialog({
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
         } : undefined}
         onDrop={mediaKind ? (event) => {
-          if (!isFileDrag(event)) return;
+          if (!hasDraggedFiles(event.dataTransfer)) return;
           event.preventDefault();
           setDragging(false);
-          const { files, items } = event.dataTransfer;
-          const directory = Array.from(items).some((item) => item.webkitGetAsEntry?.()?.isDirectory);
-          chooseMedia(Array.from(files), directory);
+          chooseMedia(Array.from(event.dataTransfer.files), hasDroppedDirectory(event.dataTransfer));
         } : undefined}
       >
         <h2 id={titleId}>

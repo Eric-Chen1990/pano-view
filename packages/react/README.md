@@ -1126,6 +1126,7 @@ which use their spherical center. Hotspot ids must be unique within a viewer.
 - `renderOverlay` — optional callback-style DOM UI outside the Three.js tree and inside fullscreen; the callback receives `portalContainer`, `size`, `visibleRect`, and `isFullscreen`. Prefer `<PanoOverlay>` as a child.
 - `onViewChange` — `{ yaw, pitch, fov }` in degrees.
 - `onPanoramaClick` / `onPanoramaDoubleClick` / `onPanoramaPointerMove` — panorama pointer events with `position` (yaw / pitch), `nativeEvent`, `button`, `buttons`, `clientX`, `clientY`, and optional `pointerId`.
+- `onPanoramaDrop` — reports `{ position, nativeEvent }` for a drop on the panorama canvas. Call `preventDefault()` in `onDragOver` for the drag types you accept. The native event exposes `dataTransfer`.
 - Other standard `div` props (`className`, `style`, `id`, …) are accepted; conflicting `onChange` and `contextMenu` are omitted from the type.
 
 ### Choosing a frame loop
