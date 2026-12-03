@@ -1,5 +1,11 @@
 # @ericchen1990/pano-editor
 
+## 3.10.0
+
+### Minor Changes
+
+- 0f43652: Drop one local image, video, or audio file onto the panorama to create a media hotspot in the editor. Images and videos retain their original aspect ratio and open with corner and rotation handles. The viewer exposes an optional `onPanoramaDrop` callback with the canvas drop position and native event.
+
 ## 3.9.0
 
 ### Minor Changes
