@@ -25,7 +25,7 @@ import { ExampleCode } from "../ExampleCode";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
-import { PlaygroundVRViewer } from "../webvr/PlaygroundVRViewer";
+import { PlaygroundVRViewer, VR_HEADSET_ICON_PATH } from "../webvr/PlaygroundVRViewer";
 
 function CopyIcon() {
   return (
@@ -98,6 +98,11 @@ export function PanoramaContextMenu() {
   const vrEntry: PanoContextMenuActionItem = {
     id: "enter-vr",
     label: "Enter VR",
+    icon: (
+      <svg aria-hidden fill="currentColor" height="100%" viewBox="0 0 24 24" width="100%">
+        <path d="${VR_HEADSET_ICON_PATH}" />
+      </svg>
+    ),
     hidden: !available,
     onSelect: () => { void pano.enterVR(); },
   };
