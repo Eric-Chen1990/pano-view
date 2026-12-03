@@ -8,7 +8,13 @@ import { ExampleCode } from "../ExampleCode";
 import { SiteHeader } from "../SiteHeader";
 import { SiteFooter } from "../SiteFooter";
 import { GEO_MAP, GEO_MAP_SOURCES, OPEN_STREET_MAP } from "./geo-map-example";
-import { pageSectionClassName, playgroundViewerHeight, shellClassName } from "../../ui";
+import {
+  controlLabelClassName,
+  pageControlsClassName,
+  pageSectionClassName,
+  playgroundViewerHeight,
+  shellClassName,
+} from "../../ui";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 
 const TOUR = "/fixtures/projects/tour/project.json";
@@ -71,21 +77,29 @@ export function GeoMapPage() {
         title={t("Online scene map")}
         description={t("Choose a map marker to switch scenes. The example uses points near the Golden Gate Bridge in San Francisco.")}
       />
-      <label className="my-2 flex items-center gap-2">{t("Map presentation")}<select className="rounded border border-line bg-surface p-1" value={presentation}
-          onChange={(event) => setPresentation(event.target.value === "dialog" ? "dialog" : "panel")}>
-          <option value="panel">{t("Panel")}</option><option value="dialog">{t("Dialog")}</option>
-        </select>
-      </label>
-      <label className="my-2 flex items-center gap-2">{t("Map control layout")}<select className="rounded border border-line bg-surface p-1" value={controlsLayout}
-          onChange={(event) => setControlsLayout(event.target.value === "vertical" ? "vertical" : "horizontal")}>
-          <option value="horizontal">{t("Horizontal")}</option><option value="vertical">{t("Vertical")}</option>
-        </select>
-      </label>
-      <label className="my-2 flex items-center gap-2">{t("Marker labels")}<select className="rounded border border-line bg-surface p-1" value={markerLabels}
-          onChange={(event) => setMarkerLabels(event.target.value === "always" ? "always" : "hover")}>
-          <option value="hover">{t("Hover")}</option><option value="always">{t("Always")}</option>
-        </select>
-      </label>
+      <div className={pageControlsClassName}>
+        <label className={controlLabelClassName}>
+          {t("Map presentation")}
+          <select className="border border-line-3 bg-canvas-2 px-2 py-2 text-xs" value={presentation}
+            onChange={(event) => setPresentation(event.target.value === "dialog" ? "dialog" : "panel")}>
+            <option value="panel">{t("Panel")}</option><option value="dialog">{t("Dialog")}</option>
+          </select>
+        </label>
+        <label className={controlLabelClassName}>
+          {t("Map control layout")}
+          <select className="border border-line-3 bg-canvas-2 px-2 py-2 text-xs" value={controlsLayout}
+            onChange={(event) => setControlsLayout(event.target.value === "vertical" ? "vertical" : "horizontal")}>
+            <option value="horizontal">{t("Horizontal")}</option><option value="vertical">{t("Vertical")}</option>
+          </select>
+        </label>
+        <label className={controlLabelClassName}>
+          {t("Marker labels")}
+          <select className="border border-line-3 bg-canvas-2 px-2 py-2 text-xs" value={markerLabels}
+            onChange={(event) => setMarkerLabels(event.target.value === "always" ? "always" : "hover")}>
+            <option value="hover">{t("Hover")}</option><option value="always">{t("Always")}</option>
+          </select>
+        </label>
+      </div>
       {project ? <PanoViewer style={{ width: "100%", height: playgroundViewerHeight }}>
         <ProjectScenes project={project} activeSceneId={sceneId} onActiveSceneIdChange={setSceneId} />
         <PanoOverlay>
