@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -50,6 +51,7 @@ import { HotspotLayer } from "./hotspot-layer";
 import type { PanoEditorProps } from "./types";
 import type { Translate } from "./i18n";
 import { errorMessage } from "./errors";
+import { hasDraggedFiles, hasDroppedDirectory } from "./dropped-files";
 
 class ViewerBoundary extends Component<
   { children: ReactNode; sceneId?: string },
@@ -142,6 +144,7 @@ export function EditorViewer({
   onBegin,
   onEnd,
   onPlace,
+  onDropMedia,
   onError,
   onReady,
   testRequest,
@@ -186,6 +189,12 @@ export function EditorViewer({
   onBegin: () => void;
   onEnd: () => void;
   onPlace: (position: HotspotPosition) => void;
+  onDropMedia?: (
+    files: readonly File[],
+    directory: boolean,
+    position: HotspotPosition,
+    viewport: { width: number; height: number },
+  ) => void;
   onError: (message: string) => void;
   onReady?: (id: string) => void;
   testRequest?: HotspotTestRequest;
@@ -210,6 +219,7 @@ export function EditorViewer({
   if (popupSelection.sceneId !== activeId || popupSelection.preview !== preview)
     setPopupSelection({ sceneId: activeId, preview });
   const [readyScene, setReadyScene] = useState<{ id: string; preview: boolean }>();
+  const [dragSceneId, setDragSceneId] = useState<string>();
   const readyId = readyScene?.id;
   const [viewportHeight, setViewportHeight] = useState(768);
   const horizonGuide = useRef<HTMLDivElement | null>(null);
@@ -456,6 +466,29 @@ export function EditorViewer({
   const viewerSceneId = active?.scene.id ??
     (activeId && scenes.some((scene) => scene.id === readyId) ? readyId : undefined);
   const canEditScene = activeId !== undefined && readyId === activeId;
+  const acceptsMedia = Boolean(onDropMedia && active && canEditScene && !readyScene?.preview);
+  const showingDropHint = acceptsMedia && dragSceneId === activeId;
+  useEffect(() => setDragSceneId(undefined), [acceptsMedia, activeId, sourceKey]);
+
+  function canDropOnCanvas() {
+    const viewer = viewerRef.current;
+    if (!acceptsMedia || !viewer) return false;
+    const load = viewer.getSceneLoadProgress();
+    return load.status === "ready" && load.sceneId === activeId &&
+      viewer.getActiveSceneId() === activeId && !viewer.isSceneTransitioning();
+  }
+  function overPanorama(event: DragEvent<HTMLDivElement>) {
+    if (!hasDraggedFiles(event.dataTransfer)) return;
+    const target = event.target;
+    if (target instanceof HTMLCanvasElement && event.currentTarget.contains(target) &&
+      target.closest("[data-pano-screenshot-canvas]") && canDropOnCanvas()) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setDragSceneId(activeId);
+    } else {
+      setDragSceneId(undefined);
+    }
+  }
   const BlurEditor = options.blurRegionEditor;
   const ready = (id: string) => {
     setReadyScene({ id, preview });
@@ -471,7 +504,14 @@ export function EditorViewer({
     onReady?.(id);
   };
   return (
-    <div className="pne-viewer-area">
+    <div className="pne-viewer-area"
+      onDragOver={overPanorama}
+      onDragLeave={(event) => {
+        if (event.target instanceof HTMLCanvasElement && event.relatedTarget !== event.target)
+          setDragSceneId(undefined);
+      }}
+      onDrop={() => setDragSceneId(undefined)}
+    >
       {!preview && arrivalPreviewSlot && arrivalView && arrivalSceneId ? createPortal(
         arrivalScene ? <ViewerBoundary key={sourceKey} sceneId={arrivalSceneId}>
           <ArrivalViewPreview key={arrivalSceneId} scene={arrivalScene} view={arrivalView} t={t} />
@@ -514,6 +554,19 @@ export function EditorViewer({
             onPanoramaClick={({ position }) => {
               if (!preview && canEditScene) onPlace(toSourcePanoPosition(position, active?.scene.levelCorrection));
             }}
+            onPanoramaDrop={acceptsMedia ? ({ position, nativeEvent }) => {
+              const data = nativeEvent.dataTransfer;
+              const canvas = nativeEvent.currentTarget;
+              if (!data || !hasDraggedFiles(data) || !(canvas instanceof HTMLCanvasElement) || !canDropOnCanvas()) return;
+              nativeEvent.preventDefault();
+              const { width, height } = canvas.getBoundingClientRect();
+              onDropMedia?.(
+                Array.from(data.files),
+                hasDroppedDirectory(data),
+                position,
+                { width, height },
+              );
+            } : undefined}
           >
             {!preview ? (
               <PanoEvents onResize={({ height }) => {
@@ -598,6 +651,11 @@ export function EditorViewer({
               />
             )}
             <PanoOverlay>
+              {showingDropHint ? (
+                <div className="pne-media-drop" role="status">
+                  <span>{t("Drop here to add a media hotspot")}</span>
+                </div>
+              ) : null}
               {BlurEditor && blurEditing && !preview && canEditScene && active ? (
                 <BlurEditor
                   sceneId={active.scene.id}

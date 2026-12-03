@@ -1066,6 +1066,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `renderOverlay` — 可选的回调式 DOM UI，在画布外、全屏内渲染；回调收到 `portalContainer`、`size`、`visibleRect`、`isFullscreen`。优先用子组件 `<PanoOverlay>`。
 - `onViewChange` — 参数为 `{ yaw, pitch, fov }`（度）。
 - `onPanoramaClick` / `onPanoramaDoubleClick` / `onPanoramaPointerMove` — 参数为全景指针事件：`position`（yaw / pitch）、`nativeEvent`、`button`、`buttons`、`clientX`、`clientY`，以及可选的 `pointerId`。
+- `onPanoramaDrop` — 在全景画布上放下时返回 `{ position, nativeEvent }`。在 `onDragOver` 中对接受的拖放类型调用 `preventDefault()`，再通过原生事件的 `dataTransfer` 读取数据。
 - 其余标准 `div` 属性（如 `className`、`style`、`id`）可原样传入；类型已去掉冲突的 `onChange` 与 `contextMenu`。
 
 ### 如何选择帧循环模式

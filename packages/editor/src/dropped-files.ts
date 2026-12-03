@@ -1,3 +1,11 @@
+export function hasDraggedFiles(data: DataTransfer) {
+  return data.types.includes("Files");
+}
+
+export function hasDroppedDirectory(data: DataTransfer) {
+  return Array.from(data.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory);
+}
+
 /** Capture entries synchronously: browsers clear the drag data after the event. */
 export function droppedDirectoryFiles(data: DataTransfer): Promise<File[]> {
   const entries = Array.from(data.items, (item) => item.webkitGetAsEntry?.());

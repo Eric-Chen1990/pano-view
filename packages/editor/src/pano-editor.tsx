@@ -42,6 +42,7 @@ import {
 import {
   parsePanoProject,
   toSourcePanoPosition,
+  validateHotspotCorners,
   type PanoProjectDefinition,
   type PanoGeoMapDefinition,
   type PanoGeoMapEdit,
@@ -73,7 +74,15 @@ import {
   type HotspotGeometryPatch,
 } from "./document";
 import { LocalFiles } from "./local-files";
-import { hotspotAssetPicker, popupAssetPicker } from "./local-media";
+import { hasDraggedFiles } from "./dropped-files";
+import {
+  hotspotAssetPicker,
+  mediaHotspotCorners,
+  mediaHotspotSize,
+  popupAssetPicker,
+  readDroppedMediaSize,
+  selectDroppedMedia,
+} from "./local-media";
 import { SceneSources } from "./sources";
 import { ImportTask } from "./import-task";
 import { translator } from "./i18n";
@@ -156,6 +165,11 @@ export function PanoEditor(props: PanoEditorProps) {
   const [dialog, setDialog] = useState<Dialog>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const canDropMedia = Boolean(active && localMediaEnabled && sidebarMode === "scenes" &&
+    !preview && !busy && !dialog && !tool && !placement && blurSceneId !== active.id);
+  const pendingMediaDrop = useRef<AbortController | null>(null);
+  const [readingMediaDrop, setReadingMediaDrop] = useState(false);
+  useEffect(() => () => pendingMediaDrop.current?.abort(), [canDropMedia, active?.id]);
   const [progress, setProgress] = useState<PanoImportProgress>();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(() => JSON.stringify(project));
@@ -386,6 +400,7 @@ export function PanoEditor(props: PanoEditorProps) {
   }
   function navigate(id: string) {
     history.end();
+    pendingMediaDrop.current?.abort();
     setBlurSceneId(undefined);
     pickerOperation.current++;
     setTestRequest(undefined);
@@ -1058,6 +1073,61 @@ export function PanoEditor(props: PanoEditorProps) {
     setPlacement(undefined);
     setDraft([]);
   }
+  async function addDroppedMedia(
+    files: readonly File[],
+    directory: boolean,
+    position: HotspotPosition,
+    viewport: { width: number; height: number },
+  ) {
+    if (!canDropMedia || !active || pendingMediaDrop.current) return;
+    const view = viewerRef.current?.getView();
+    if (!view) return;
+    const token = generation.current;
+    const controller = new AbortController();
+    try {
+      const { kind, file } = selectDroppedMedia(files, directory);
+      let size;
+      if (kind !== "audio") {
+        pendingMediaDrop.current = controller;
+        setReadingMediaDrop(true);
+        setError("");
+        size = await readDroppedMediaSize(file, kind, controller.signal);
+      }
+      if (controller.signal.aborted || !alive.current || token !== generation.current) return;
+      const scene = history.current.scenes.find((entry) => entry.id === active.id);
+      if (!scene) return;
+
+      const imported = LocalFiles.imported(file, `assets/media/${newId()}/`);
+      const path = LocalFiles.reference(imported.files.keys().next().value!);
+      const toSource = (point: HotspotPosition) => toSourcePanoPosition(point, scene.levelCorrection);
+      const hotspot = createHotspot(kind, toSource(position), path, { hotspots: scene.hotspots, t });
+      if (size && (hotspot.type === "image" || hotspot.type === "video")) {
+        const dimensions = mediaHotspotSize(size, viewport, view.fov);
+        const corners = mediaHotspotCorners(position, view, dimensions, toSource);
+        Object.assign(hotspot, dimensions);
+        if (validateHotspotCorners(corners)) hotspot.corners = corners;
+      }
+      history.end();
+      try {
+        appendHotspot(hotspot);
+      } finally {
+        // Retain committed assets through undo/redo, even if onChange throws.
+        if (history.current.scenes.find((scene) => scene.id === active.id)
+          ?.hotspots?.some((item) => item.id === hotspot.id)) {
+          retainedFiles.current.push(imported);
+          setMedia((current) => [...current, imported]);
+        }
+      }
+      setError("");
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(t(errorMessage(cause)));
+    } finally {
+      if (pendingMediaDrop.current === controller) {
+        pendingMediaDrop.current = null;
+        if (alive.current) setReadingMediaDrop(false);
+      }
+    }
+  }
   function finishDrawing() {
     if (tool !== "polygon" && tool !== "polyline") return;
     const hotspot = {
@@ -1334,6 +1404,14 @@ export function PanoEditor(props: PanoEditorProps) {
       style={props.style}
       lang={props.locale ?? "en"}
       onKeyDown={keyDown}
+      onDragOver={(event) => {
+        if (event.defaultPrevented || !hasDraggedFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+      }}
+      onDrop={(event) => {
+        if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
+      }}
       tabIndex={-1}
       aria-label={t("Tour editor")}
     >
@@ -1776,6 +1854,7 @@ export function PanoEditor(props: PanoEditorProps) {
             onBegin={begin}
             onEnd={end}
             onPlace={place}
+            onDropMedia={canDropMedia && !readingMediaDrop ? addDroppedMedia : undefined}
             onError={(message) => { setError(message); setTestRequest(undefined); }}
             onReady={(id) => {
               const restore = restoreView.current;
@@ -1811,7 +1890,9 @@ export function PanoEditor(props: PanoEditorProps) {
           />
           <div className="pne-canvas-status" role="status">
             <span>
-              {draftKind
+              {readingMediaDrop
+                ? t("Reading media dimensions…")
+                : draftKind
                 ? t("Click to draw vertices; Enter finishes; Escape cancels")
                 : placement
                   ? t(placement.type === "portal" ? "Click the panorama to place the portal" : "Click the panorama to place a hotspot")

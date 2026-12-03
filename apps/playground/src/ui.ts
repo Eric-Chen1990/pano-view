@@ -16,7 +16,7 @@ export const pageSectionClassName =
   "border border-[#1a3137] bg-[#081619]/70";
 
 export const pageHeadingWrapClassName =
-  "flex items-end justify-between gap-6 border-b border-[#244047] p-6 max-[760px]:flex-col max-[760px]:items-start";
+  "flex flex-col items-start gap-3 border-b border-[#244047] px-6 py-4 min-[760px]:flex-row min-[760px]:gap-6 min-[760px]:py-6";
 
 export const landingHeroTitleClassName =
   "m-0 mt-4 max-w-[16ch] text-[clamp(2.25rem,4.5vw,3.5rem)] leading-tight font-extrabold tracking-tight text-[#f5fbfc]";
@@ -28,7 +28,7 @@ export const pageHeadingTitleClassName =
   "m-0 text-2xl leading-tight font-bold text-[#f5fbfc] sm:text-3xl";
 
 export const pageHeadingStatusClassName =
-  "m-0 max-w-[36rem] text-sm leading-6 text-[#9ab1b7]";
+  "m-0 max-w-xl text-sm leading-6 wrap-break-word text-[#9ab1b7] min-[760px]:max-w-[min(36rem,55%)]";
 
 export const pageControlsClassName =
   "flex flex-wrap items-end gap-4 border-b border-[#244047] px-6 py-4";

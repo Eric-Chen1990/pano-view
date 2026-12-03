@@ -379,6 +379,7 @@ export type {
   HotspotTooltipTrigger,
   HotspotTooltipScaleMode,
   PanoramaPointerEvent,
+  PanoramaDropEvent,
 } from "./hotspot/types";
 export type {
   AudioHotspotDefinition,

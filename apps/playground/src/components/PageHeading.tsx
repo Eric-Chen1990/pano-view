@@ -19,7 +19,7 @@ export function PageHeading({
 }) {
   return (
     <div className={pageHeadingWrapClassName}>
-      <div>
+      <div className="min-w-0 min-[760px]:flex-1">
         {eyebrow && <p className={eyebrowClassName}>{eyebrow}</p>}
         <h1 className={pageHeadingTitleClassName} id={id}>
           {title}

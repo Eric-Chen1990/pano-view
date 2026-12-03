@@ -66,7 +66,7 @@ import {
   createHotspotTargetRegistry,
   HotspotTargetRegistryContext,
 } from "./hotspot/target-registry";
-import type { PanoramaPointerEvent } from "./hotspot/types";
+import type { PanoramaDropEvent, PanoramaPointerEvent } from "./hotspot/types";
 import {
   KeyboardControls,
   type KeyboardControlsProps,
@@ -231,6 +231,8 @@ export type PanoViewerProps = Omit<
   onPanoramaClick?: (event: PanoramaPointerEvent) => void;
   onPanoramaDoubleClick?: (event: PanoramaPointerEvent) => void;
   onPanoramaPointerMove?: (event: PanoramaPointerEvent) => void;
+  /** Reports a drop on the panorama canvas. Use onDragOver to allow dropping. */
+  onPanoramaDrop?: (event: PanoramaDropEvent) => void;
   /** Canvas pixel ratio. Defaults to a capped range of 1–2. */
   dpr?: number | [number, number];
   /**
@@ -351,6 +353,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       onPanoramaClick,
       onPanoramaDoubleClick,
       onPanoramaPointerMove,
+      onPanoramaDrop,
       dpr = [1, 2],
       frameloop = "always",
       style,
@@ -1105,7 +1108,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     enabled={legacyAutoRotate && !spatialOpen}
                     speed={legacyAutoRotateOptions.autoRotateSpeed}
                   />
-                  <PanoramaEventSurface videoInteractionsDisabled={vrActive || modalOpen} />
+                  <PanoramaEventSurface
+                    videoInteractionsDisabled={vrActive || modalOpen}
+                    onDrop={vrActive || modalOpen ? undefined : onPanoramaDrop}
+                  />
                   {contextMenuChannel.mount ? (
                     <PanoContextMenu {...contextMenuChannel.props} />
                   ) : null}

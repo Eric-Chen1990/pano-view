@@ -122,7 +122,9 @@ Run `pnpm --filter @ericchen1990/pano-editor test`, `typecheck`, `build`, and (a
 
 ### Portable project packages
 
-In a browser or local project session, open **Browse assets** to drop or choose one image, video, or audio file for the selected field, then confirm. The picker title identifies the field, such as a hotspot video poster or popup audio. For a new hotspot, click the panorama to place it. You can also enter a resource path or select a file from the project directory. Local files stay in the current session. Export a project package to keep them with the project. Media playback depends on browser codec support.
+In a browser or local project session, drag one image, video, or audio file onto the panorama while editing a scene. Release it where you want the hotspot. The editor picks the type and selects the new hotspot. Images and videos keep their original aspect ratio and align with the screen. Their longer edge starts at about one third of the panorama canvas’s shorter edge. The four corner handles and rotation handle are available immediately, and you can undo the drop in one step.
+
+Use **Browse assets** to choose or drop a file for a specific field, such as a hotspot video poster or popup audio. You can also enter a resource path or select a file from the project directory. Local media stays in the current session. Export a project package to keep it with the project. Media playback depends on browser codec support.
 
 Select an image or video hotspot and choose **Enable corner placement** in **Position and size**. Drag individual corners, drag the media to move it, or drag the round rotation handle to rotate it. The inspector also accepts exact coordinates and a clockwise rotation amount. **Restore rectangle** restores the original placement. Each drag, rotation, or mode change can be undone. Project JSON and ZIP exports keep the four anchors.
 
