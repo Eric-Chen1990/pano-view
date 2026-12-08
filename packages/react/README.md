@@ -1219,7 +1219,7 @@ function FullscreenExample() {
 }
 ```
 
-On iPhone browsers without element fullscreen, `enterFullscreen()` covers the visual viewport and allows a landscape swipe to collapse the browser bars. MobileVR also uses this fallback on mobile browsers if native fullscreen is unavailable or denied. In a top-level page, swipe up when prompted. If the browser keeps its bars visible, select **Continue viewing** to use the panorama gestures. The browser controls its own bars, and embedded viewers cannot scroll their host page. Host pages should set:
+On iPhone browsers without element fullscreen, `enterFullscreen()` covers the visual viewport and allows a landscape swipe to collapse the browser bars. MobileVR also uses this fallback on mobile browsers if native fullscreen is unavailable or denied. On a top-level iPhone page, the VR fallback temporarily sets `viewport-fit=cover` so the panorama can extend to both screen edges. In a top-level page, swipe up when prompted. If the browser keeps its bars visible, select **Continue viewing** to use the panorama gestures. The browser controls its own bars, and embedded viewers cannot scroll their host page. Host pages can set the following viewport for edge-to-edge layout outside VR:
 
 ```html
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

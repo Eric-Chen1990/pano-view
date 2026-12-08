@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.36.0
+
+### Minor Changes
+
+- On a top-level iPhone page, the MobileVR landscape fallback temporarily sets `viewport-fit=cover` so the panorama reaches both screen edges, and hides the rest of the page while that cover is active. The previous viewport is restored when the VR cover ends.
+
 ## 5.35.0
 
 ### Minor Changes
