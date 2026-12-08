@@ -207,7 +207,7 @@ import "@ericchen1990/pano-view/styles.css";
 export function CalloutExample() {
   return (
     <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }} initialView={{ yaw: ${selected.yaw}, pitch: ${selected.pitch}, fov: 70 }}>
-      ${cubeTileJsx(panorama)}
+${cubeTileJsx(panorama)}
       <CalloutHotspot
         id=${formatProp(selectedHotspot.id)}
         position={${JSON.stringify(selectedHotspot.position)}}

@@ -59,7 +59,7 @@ import "@ericchen1990/pano-view/styles.css";
 export function ChromaKeyPanorama() {
   return (
     <PanoViewer renderer="${renderer}" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }} initialView={{ yaw: 0, pitch: 0, fov: 62 }}>
-      ${cubeTileJsx(panorama)}
+${cubeTileJsx(panorama)}
       <${component}
 ${Object.entries(props)
   .filter(([, value]) => value !== undefined)

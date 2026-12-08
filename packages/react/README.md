@@ -948,6 +948,8 @@ Choose Text, then click or tap the panorama to open a transparent multiline inpu
 - `appearance.theme` defaults to `dark`. Use `light` for a white panel. `background`, `color`, and `accent` override the panel background, foreground, and interactive accent.
 - `defaultCollapsed` and `defaultStroke` are read on mount. By default the toolbar is expanded and new marks use `#ff453a` at 4 px with opacity `1`. Set a `#RRGGBB` color, a width from 1 to 16 px, or an opacity from `0.05` to `1` in steps of `0.05`.
 
+Pass `annotations` and `onAnnotationsChange` to share committed scene snapshots with other viewers. Store one snapshot per scene in the host and use a React key for each scene’s editor history. Render the same snapshot with `toolbarVisible={false}` for participants. Hosts can use their own toggle with `toolbarVisible`, and give that button `data-pano-annotation-toggle` so closing the toolbar cancels a text draft.
+
 ## DOM overlays and dialogs
 
 Prefer `PanoOverlay` for ordinary DOM UI outside the Three.js tree. It mounts on the viewer plane inside the fullscreen root, so chrome stays visible when the viewer goes fullscreen. Place it as a direct child of `PanoViewer` (or inside a Fragment under it) beside scene content. `renderOverlay` remains supported for callback-style mounts.

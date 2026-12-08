@@ -112,7 +112,7 @@ ${state}
       <button type="button" onClick={() => void viewer.toggleVR().catch(console.error)}>Toggle VR</button>
       <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
         <WebVR />
-        ${scene}
+${scene}
         <PanoOverlay>
           ${controls}
         </PanoOverlay>

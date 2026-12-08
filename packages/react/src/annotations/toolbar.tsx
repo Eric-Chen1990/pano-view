@@ -253,12 +253,14 @@ function TextControls({ style, stacked, onStyle, onPreviewStyle }: {
 }
 
 export function AnnotationToolbar({
-  anchor, defaultCollapsed, tool, style, textStyle, textEditing, onTextStyle, onPreviewTextStyle,
+  anchor, defaultCollapsed, hostControlled, tool, style, textStyle, textEditing, onTextStyle, onPreviewTextStyle,
   locked, canUndo, canRedo, hasMarks, selectedId,
   onTool, onExit, onStyle, onPreviewStyle, onUndo, onRedo, onDelete, onClear, browseButtonRef,
 }: {
   anchor: PanoAnnotationsProps["anchor"];
   defaultCollapsed: boolean;
+  hostControlled: boolean;
+
   tool: AnnotationTool;
   style: StrokeStyle;
   textStyle: AnnotationTextStyle | null;
@@ -282,7 +284,8 @@ export function AnnotationToolbar({
 }) {
   const t = usePanoUiTranslation();
   const { size } = usePanoOverlay();
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [locallyCollapsed, setCollapsed] = useState(defaultCollapsed);
+  const collapsed = !hostControlled && locallyCollapsed;
   const [position, setPosition] = useState<Point | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -410,7 +413,7 @@ export function AnnotationToolbar({
             });
           }}
         ><Icon path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" /></button>}
-        <button
+        {!hostControlled && <button
           ref={toggle}
           className="pano-annotation-toggle"
           type="button"
@@ -422,7 +425,7 @@ export function AnnotationToolbar({
             setCollapsed(!collapsed);
             toggle.current?.focus({ preventScroll: true });
           }}
-        ><Icon path={collapsed ? "M5 19l5-1L21 7l-4-4L6 14zM14 6l4 4" : "M6 4v16M18 7l-6 5 6 5"} /></button>
+        ><Icon path={collapsed ? "M5 19l5-1L21 7l-4-4L6 14zM14 6l4 4" : "M6 4v16M18 7l-6 5 6 5"} /></button>}
         {!collapsed && <>
           <div className="pano-annotation-controls" role="group" aria-label={t("Drawing tools")}>
             {tools.map(([value, label, icon]) => <button

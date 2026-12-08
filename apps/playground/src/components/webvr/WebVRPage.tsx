@@ -20,7 +20,7 @@ export function VRPanorama() {
     <button onClick={() => void viewer.enterVR()}>Enter VR</button>
     <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
       <WebVR />
-      ${cubeTileJsx()}
+${cubeTileJsx()}
       <WebVRMenu aria-label={${JSON.stringify(menu.title)}}>
         <WebVRMenuLabel>{${JSON.stringify(menu.title)}}</WebVRMenuLabel>
         <WebVRMenuLabel>{\`Marker activations: \${count}\`}</WebVRMenuLabel>

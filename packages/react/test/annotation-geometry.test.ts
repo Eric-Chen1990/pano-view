@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { decodeAnnotations, encodeAnnotations, equalAnnotationData, type PanoAnnotationData } from "../src/annotations/data";
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { anchorPaths, anchorPoint, annotationPaths, createAnnotation, drawingPaths, hitsPaths, projectAnchor, projectPaths } from "../src/annotations/geometry";
 
@@ -88,4 +89,32 @@ test("editing arrow width resizes its head like drawing a new arrow and preserve
   const editedMark = { ...thin, paths: edited, width: 16 };
   assert.deepEqual(annotationPaths(editedMark, 2), thin.paths);
   assert.equal(annotationPaths(thin, 2), thin.paths);
+});
+
+test("classroom snapshots restore text anchoring and allow a reloaded arrow to be restyled", () => {
+  const camera = cameraAt(179, 80, 0.27);
+  const points = [{ x: 180, y: 120 }, { x: 610, y: 350 }];
+  const style = { color: "#cc3322", width: 2, opacity: 0.8 };
+  const arrow = { ...createAnnotation("arrow", points, size, camera, style), id: 1 };
+  const anchor = anchorPoint(points[1]!, size, camera);
+  const snapshot = encodeAnnotations([
+    arrow,
+    { kind: "text", id: 2, text: "Look here", anchor, style: { color: style.color, opacity: 1, fontSize: 24 }, width: 120 },
+  ]);
+  const saved: PanoAnnotationData[] = JSON.parse(JSON.stringify(snapshot, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).reverse()) : value
+  ));
+  assert.ok(equalAnnotationData(snapshot, saved));
+  const [restoredArrow, restoredText] = decodeAnnotations(saved);
+  assert.equal(restoredArrow?.kind, "stroke");
+  assert.equal(restoredText?.kind, "text");
+  assert.equal(restoredText.text, "Look here");
+  assert.equal(restoredText.width, 120);
+  assert.ok(restoredText.anchor.distanceTo(anchor) < 0.00001);
+
+  const edited = annotationPaths(restoredArrow, 16);
+  const original = annotationPaths(arrow, 16);
+  assert.ok(edited[0]![0]!.distanceTo(original[0]![0]!) < 0.00001);
+  assert.ok(edited[1]![0]!.distanceTo(original[1]![0]!) < 0.00001);
 });

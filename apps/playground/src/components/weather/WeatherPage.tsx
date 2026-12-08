@@ -134,7 +134,7 @@ import "@ericchen1990/pano-view/styles.css";
 export function PanoramaWeather() {
   return (
     <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      ${cubeTileJsx()}
+${cubeTileJsx()}
       <PanoWeather
         type="${weather.type}"
         preset="${weather.preset}"

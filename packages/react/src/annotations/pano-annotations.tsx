@@ -4,6 +4,7 @@ import type { PanoOverlayAlign, PanoOverlayCollapseEdge } from "../overlay/align
 import { usePanoOverlay } from "../overlay/pano-overlay";
 import { IDLE_SCENE_LOAD_PROGRESS, SceneLoadProgressContext } from "../scene-load-progress";
 import { AnnotationActions } from "./actions";
+import { decodeAnnotations, encodeAnnotations, equalAnnotationData, type PanoAnnotationData } from "./data";
 import { annotationPaths, type Annotation, type AnnotationTextStyle, type Point, type StrokeStyle, type TextAnnotation } from "./geometry";
 import { AnnotationContext } from "./host";
 import { AnnotationSurface, type AnnotationTool } from "./surface";
@@ -24,6 +25,12 @@ export type PanoAnnotationsProps = {
   };
   /** Show only the expand button on mount. Defaults to false. */
   defaultCollapsed?: boolean;
+  /** Committed marks for the displayed scene. Omit for standalone, viewer-local history. */
+  annotations?: readonly PanoAnnotationData[];
+  /** Receives a replacement snapshot after an edit, undo, redo, or clear. */
+  onAnnotationsChange?: (annotations: readonly PanoAnnotationData[]) => void;
+  /** Host-controlled editing. False renders marks without interaction, true shows the toolbar without its own toggle. */
+  toolbarVisible?: boolean;
   /** Initial brush on mount. The #RRGGBB color is shared by all tools. Width is 1–16px and stroke opacity is 0.05–1. */
   defaultStroke?: Partial<StrokeStyle>;
 };
@@ -42,7 +49,9 @@ function sameTextStyle(a: AnnotationTextStyle, b: AnnotationTextStyle) {
 }
 
 /** Session-local classroom markup. Mount one inside a PanoViewer's PanoOverlay. */
-export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, defaultStroke }: PanoAnnotationsProps) {
+export function PanoAnnotations({
+  anchor, appearance, defaultCollapsed = false, defaultStroke, annotations, onAnnotationsChange, toolbarVisible,
+}: PanoAnnotationsProps) {
   const context = useContext(AnnotationContext);
   const progressStore = useContext(SceneLoadProgressContext);
   const { size, visibleRect, isFullscreen } = usePanoOverlay();
@@ -61,22 +70,25 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
   const [stylePreview, setStylePreview] = useState<Partial<StrokeStyle> | null>(null);
   const [textStylePreview, setTextStylePreview] = useState<Partial<AnnotationTextStyle> | null>(null);
   const [histories, setHistories] = useState(() => new Map<string | null, History>());
+  const historiesRef = useRef(histories);
+  const lastAnnotations = useRef<readonly PanoAnnotationData[] | undefined>(undefined);
   const nextId = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textLayer = useRef<HTMLDivElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
   const focusSurface = useRef(false);
-  const scene = progress.sceneId;
+  const scene = annotations === undefined ? progress.sceneId : null;
   const history = histories.get(scene) ?? emptyHistory;
   const current = history.present.find((mark) => mark.id === selected);
   const committedStyle = current?.kind === "stroke" ? current : brush;
   const style = useMemo(() => stylePreview ? { ...committedStyle, ...stylePreview } : committedStyle, [committedStyle, stylePreview]);
   const ready = !blocked && cameraReady && progress.status === "ready";
-  const activeTool = ready ? tool : "browse";
-  const activeDraft = ready ? textDraft : null;
+  const interactive = ready && toolbarVisible !== false;
+  const activeTool = interactive ? tool : "browse";
+  const activeDraft = interactive ? textDraft : null;
   const finishingText = useRef(false);
   if (!activeDraft) finishingText.current = false;
-  const mode = activeDraft ? "text-edit" : ready && current ? "select" : activeTool;
+  const mode = activeDraft ? "text-edit" : interactive && current ? "select" : activeTool;
   const editing = mode !== "browse";
   const { strokes, textMarks } = useMemo(() => {
     const marks = ready ? history.present : emptyHistory.present;
@@ -93,12 +105,28 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
   const displayedTextStyle = textStyle && textStylePreview ? { ...textStyle, ...textStylePreview } : textStyle;
 
   useLayoutEffect(() => {
+    if (annotations === undefined || lastAnnotations.current === annotations) return;
+    const previous = lastAnnotations.current;
+    lastAnnotations.current = annotations;
+    if (previous && equalAnnotationData(previous, annotations)) return;
+    const present = decodeAnnotations(annotations);
+    nextId.current = present.reduce((max, mark) => Math.max(max, mark.id), 0);
+    const next = new Map(historiesRef.current);
+    next.set(null, { ...emptyHistory, present });
+    historiesRef.current = next;
+    setHistories(next);
+    setSelected(null);
+    setTextDraft(null);
+    setActions(null);
+  }, [annotations]);
+
+  useLayoutEffect(() => {
     setSelected(null);
     setTextDraft(null);
     setActions(null);
     setTool("browse");
     focusSurface.current = false;
-  }, [scene, ready]);
+  }, [progress.sceneId, interactive]);
 
   useLayoutEffect(() => {
     setStylePreview(null);
@@ -180,11 +208,17 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
   }
 
   function changeHistory(change: (previous: History) => History) {
-    setHistories((previous) => {
-      const next = new Map(previous);
-      next.set(scene, change(previous.get(scene) ?? emptyHistory));
-      return next;
-    });
+    if (!interactive) return;
+    const next = new Map(historiesRef.current);
+    const history = change(next.get(scene) ?? emptyHistory);
+    next.set(scene, history);
+    historiesRef.current = next;
+    setHistories(next);
+    if (onAnnotationsChange) {
+      const data = encodeAnnotations(history.present);
+      lastAnnotations.current = data;
+      onAnnotationsChange(data);
+    }
   }
 
   function commit(update: (marks: readonly Annotation[]) => readonly Annotation[]) {
@@ -283,6 +317,7 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
     <div className="pano-annotations" data-pano-annotation-theme={appearance?.theme ?? "dark"} style={appearanceStyle} data-pano-screenshot-exclude="">
       <AnnotationSurface
         host={host}
+        interactive={interactive}
         tool={mode}
         marks={strokes}
         selected={selected}
@@ -306,7 +341,7 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
         {displayedText.map((mark) => (
           <AnnotationTextBox key={mark.id} mark={textStylePreview && displayedTextStyle && (selected === mark.id || activeDraft?.id === mark.id)
             ? { ...mark, style: displayedTextStyle } : mark} host={host} size={size} visibleRect={visibleRect}
-            viewportKey={isFullscreen} selected={selected === mark.id || activeDraft?.id === mark.id}
+            viewportKey={isFullscreen} selected={interactive && (selected === mark.id || activeDraft?.id === mark.id)}
             editing={activeDraft?.id === mark.id}
             onInput={(text) => setTextDraft((draft) => draft && { ...draft, text })}
             onEdit={(mark) => flushSync(() => setTextDraft(mark))} onFinish={(save) => finishText(save, true, false)}
@@ -314,9 +349,10 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
           />
         ))}
       </div>
-      <AnnotationToolbar
+      {toolbarVisible !== false && <AnnotationToolbar
         anchor={anchor}
         defaultCollapsed={defaultCollapsed}
+        hostControlled={toolbarVisible === true}
         tool={activeTool}
         style={style}
         textStyle={displayedTextStyle}
@@ -340,8 +376,8 @@ export function PanoAnnotations({ anchor, appearance, defaultCollapsed = false, 
           setSelected(null);
         }}
         browseButtonRef={browseButton}
-      />
-      {ready && actions && current?.id === actions.id && (
+      />}
+      {interactive && actions && current?.id === actions.id && (
         <AnnotationActions
           key={actions.id}
           anchor={actions.anchor}
