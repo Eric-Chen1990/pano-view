@@ -67,9 +67,10 @@ function isDrawing(tool: AnnotationMode): tool is DrawingTool {
 }
 
 export function AnnotationSurface({
-  host, tool, marks, selected, style, size, viewportKey, canvasRef, textLayer, hasText, onAdd, onText, onTextOutside, onSelect, onActions, onBrowse,
+  host, interactive, tool, marks, selected, style, size, viewportKey, canvasRef, textLayer, hasText, onAdd, onText, onTextOutside, onSelect, onActions, onBrowse,
 }: {
   host: ReturnType<typeof createAnnotationHost>;
+  interactive: boolean;
   tool: AnnotationMode;
   marks: readonly StrokeAnnotation[];
   selected: number | null;
@@ -233,7 +234,7 @@ export function AnnotationSurface({
   const hasMarks = hasText || marks.length > 0;
 
   useLayoutEffect(() => {
-    if (tool !== "browse" || !hasMarks) return;
+    if (!interactive || tool !== "browse" || !hasMarks) return;
     const canvas = canvasRef.current;
     const viewer = canvas?.closest<HTMLElement>("[data-pano-viewer]");
     const win = canvas?.ownerDocument.defaultView;
@@ -274,10 +275,10 @@ export function AnnotationSurface({
       viewer.removeEventListener("pointerdown", startTap, true);
       viewer.removeEventListener("click", selectOnClick, true);
     };
-  }, [canvasRef, hasMarks, hitMark, host, onSelect, pointAt, tool]);
+  }, [canvasRef, hasMarks, hitMark, host, interactive, onSelect, pointAt, tool]);
 
   useLayoutEffect(() => {
-    if (tool === "browse" && !hasMarks) return;
+    if (!interactive || (tool === "browse" && !hasMarks)) return;
     const canvas = canvasRef.current;
     const viewer = canvas?.closest<HTMLElement>("[data-pano-viewer]");
     if (!canvas || !viewer) return;
@@ -302,7 +303,7 @@ export function AnnotationSurface({
 
     viewer.addEventListener("contextmenu", openActions, true);
     return () => viewer.removeEventListener("contextmenu", openActions, true);
-  }, [cancelDraft, canvasRef, hasMarks, hitMark, host, onActions, onTextOutside, pointAt, textLayer, tool]);
+  }, [cancelDraft, canvasRef, hasMarks, hitMark, host, interactive, onActions, onTextOutside, pointAt, textLayer, tool]);
 
   function activatePoint(point: Point, camera: PerspectiveCamera, tolerance: number) {
     if (tool === "text-edit") {
@@ -441,9 +442,9 @@ export function AnnotationSurface({
       ref={canvasRef}
       className="pano-annotation-surface"
       data-editing={tool !== "browse" || undefined}
-      aria-hidden={tool === "browse" && !hasMarks || undefined}
+      aria-hidden={!interactive || (tool === "browse" && !hasMarks) || undefined}
       aria-label={t(tool === "text" ? "Annotation canvas. Move with arrow keys. Press Enter to place text." : "Annotation canvas. Move with arrow keys. Press Enter to draw or select.")}
-      tabIndex={tool === "browse" && !hasMarks ? -1 : 0}
+      tabIndex={interactive && (tool !== "browse" || hasMarks) ? 0 : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => {

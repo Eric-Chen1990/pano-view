@@ -897,6 +897,8 @@ import "@ericchen1990/pano-view/styles.css";
 - `appearance.theme` 默认是 `dark`，使用 `light` 可获得白色背景。`background`、`color` 和 `accent` 可分别覆盖面板背景色、前景色和交互强调色。
 - `defaultCollapsed` 和 `defaultStroke` 在首次挂载时读取。默认展开，笔刷为 `#ff453a`、4 px、完全不透明。颜色使用 `#RRGGBB`，线宽可设为 1–16 px，不透明度可设为 `0.05`–`1`，步长为 `0.05`。
 
+通过 `annotations` 和 `onAnnotationsChange` 可以在多个播放器之间共享已提交的场景标注。由宿主按场景保存快照，并为场景的编辑历史设置独立的 React key。观看端可传入同一份快照并设置 `toolbarVisible={false}`。如果宿主通过 `toolbarVisible` 控制工具栏，可给开关按钮加上 `data-pano-annotation-toggle`，以便关闭工具栏时取消文字草稿。
+
 ## DOM Overlay 与弹窗
 
 普通 DOM 界面优先使用 `PanoOverlay`，位于 Three.js 渲染树之外，挂在全屏根节点内的查看器平面上，因此全屏时仍可见。把它作为 `PanoViewer` 的直接子节点（或包在其下的 Fragment 里），与场景内容并列。`renderOverlay` 仍可用，适合回调式挂载：

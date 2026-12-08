@@ -125,7 +125,7 @@ ${entries}      }}
       style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
     >
       <WebVR />
-      ${cubeTileJsx()}
+${cubeTileJsx()}
     </PanoViewer>
   );
 }`;

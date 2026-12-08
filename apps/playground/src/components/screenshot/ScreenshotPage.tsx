@@ -63,7 +63,7 @@ export function PanoramaScreenshot() {
     <button type="button" onClick={capture} disabled={busy || progress.status !== "ready"}>Take screenshot</button>
     {error && <p role="alert">{error}</p>}
     <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      ${cubeTileJsx(source)}
+${cubeTileJsx(source)}
       <GraphicHotspot {...${JSON.stringify(hotspot)}} />
       <PanoOverlay>
         <button type="button" style={{ pointerEvents: "auto" }} onClick={viewer.reset}>Reset view</button>

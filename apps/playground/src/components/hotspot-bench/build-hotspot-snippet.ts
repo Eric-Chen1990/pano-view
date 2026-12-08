@@ -28,7 +28,7 @@ import "@ericchen1990/pano-view/styles.css";
 export function PanoramaHotspot() {
   return (
     <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      ${cubeTileJsx()}
+${cubeTileJsx()}
       <${component}
 ${propLines}
       />

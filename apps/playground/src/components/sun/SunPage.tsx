@@ -127,7 +127,7 @@ import "@ericchen1990/pano-view/styles.css";
 export function PanoramaSun() {
   return (
     <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }} initialView={${JSON.stringify(initialView)}}>
-      ${cubeTileJsx(panorama)}
+${cubeTileJsx(panorama)}
       <PanoSun
         position={{ yaw: ${Number(position.yaw.toFixed(4))}, pitch: ${Number(position.pitch.toFixed(4))} }}
 ${layerProps}${enabled ? "" : "\n        enabled={false}"}

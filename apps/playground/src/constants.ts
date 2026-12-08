@@ -39,7 +39,11 @@ export function cubeTileJsx(props = cubeTileProps(), indent = "      ") {
       ? `${name}=${JSON.stringify(value)}`
       : `${name}={${JSON.stringify(value)}}`,
   );
-  return ["<Tile", ...attributes.map((attribute) => `${indent}  ${attribute}`), `${indent}/>`].join("\n");
+  return [
+    `${indent}<Tile`,
+    ...attributes.map((attribute) => `${indent}  ${attribute}`),
+    `${indent}/>`,
+  ].join("\n");
 }
 
 export const CUBE_SCENES = ([1, 2, 3, 4] as const).map((fixture) => ({

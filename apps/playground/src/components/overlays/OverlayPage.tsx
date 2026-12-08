@@ -24,7 +24,7 @@ export function SharedDialog() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const story = stories.find((entry) => entry.id === selectedId);
   return <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-    ${cubeTileJsx(undefined, "    ")}
+${cubeTileJsx(undefined, "    ")}
     {stories.map((entry, index) => <GraphicHotspot key={entry.id} id={entry.id} ariaLabel={entry.title} position={{ yaw: index * 40 - 20, pitch: 0 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} onClick={() => setSelectedId(entry.id)} />)}
     <PanoOverlay>
       <PanoDialog open={Boolean(story)} onOpenChange={(open) => { if (!open) setSelectedId(null); }} title={story?.title ?? "Story"}>

@@ -38,7 +38,7 @@ export function ViewNavigation() {
       navigation={{ ${fields.join(", ")} }}
       style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
     >
-      ${cubeTileJsx()}
+${cubeTileJsx()}
       <GraphicHotspot id="target" ariaLabel="Navigation target" position={{ yaw: -62, pitch: 4 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} />
     </PanoViewer>
   </>;
@@ -104,7 +104,7 @@ export function AutomaticRotation() {
         ${inputProps}
         style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
       >
-        ${cubeTileJsx(undefined, "        ")}
+${cubeTileJsx(undefined, "        ")}
         <GraphicHotspot id="target" ariaLabel="Navigation target" position={{ yaw: -62, pitch: 4 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} />
         <AutoRotate enabled={enabled} speed={speed} acceleration={acceleration} startDelay={1000}${delayProp}${fovProp} />
       </PanoViewer>
@@ -133,7 +133,7 @@ export function DeviceOrientation() {
         ${inputProps}
         style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
       >
-        ${cubeTileJsx(undefined, "        ")}
+${cubeTileJsx(undefined, "        ")}
         <Gyro ref={gyro} enabled={enabled} onDenied={() => setEnabled(false)} />
       </PanoViewer>
     </>

@@ -1,3 +1,4 @@
+export type { PanoAnnotationData } from "./annotations/data";
 export { PanoAnnotations } from "./annotations/pano-annotations";
 export type { PanoAnnotationsProps } from "./annotations/pano-annotations";
 export { PanoCompare } from "./compare/pano-compare";

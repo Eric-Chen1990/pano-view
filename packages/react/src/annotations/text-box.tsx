@@ -112,7 +112,7 @@ export function AnnotationTextBox({
       if (!event.isPrimary || event.button !== 0) return;
       const target = event.target;
       const insideBox = target instanceof Node && !!box.current?.contains(target);
-      const insideChrome = target instanceof Element && !!target.closest(".pano-annotation-toolbar, .pano-annotation-actions");
+      const insideChrome = target instanceof Element && !!target.closest(".pano-annotation-toolbar, .pano-annotation-actions, [data-pano-annotation-toggle]");
       preserve.current = insideBox || insideChrome;
     };
     const dismissOutside = (event: globalThis.PointerEvent) => {
@@ -139,7 +139,7 @@ export function AnnotationTextBox({
     const next = event.relatedTarget;
     const insideBox = next === box.current || (next instanceof Node && !!box.current?.contains(next));
     if (preserve.current || insideBox) return;
-    if (next instanceof Element && next.closest(".pano-annotation-toolbar, .pano-annotation-actions")) return;
+    if (next instanceof Element && next.closest(".pano-annotation-toolbar, .pano-annotation-actions, [data-pano-annotation-toggle]")) return;
     dismissEditor();
   }
 

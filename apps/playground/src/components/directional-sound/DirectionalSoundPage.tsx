@@ -61,7 +61,7 @@ export function DirectionalSound() {
 
   return (
     <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      ${cubeTileJsx(panorama)}
+${cubeTileJsx(panorama)}
       {sources.map(({ name, ...source }) => (
         <AudioHotspot
           key={source.id}
