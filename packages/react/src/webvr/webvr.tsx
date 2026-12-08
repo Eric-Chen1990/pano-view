@@ -14,7 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Gyro } from "../gyro";
+import { WebVRGyro } from "../gyro";
 import type { GyroHandle } from "../gyro";
 import { PanoEventBusContext } from "../pano-event-bus";
 import { PanoramaViewContext } from "../panorama-view-runtime";
@@ -92,7 +92,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     absolute = false,
     north = 0,
     friction = 0,
-    touchSupport = false,
+    touchSupport,
     oversampling = 1,
     foveation,
     frameRate,
@@ -353,7 +353,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       const viewer = getViewerElement(gl.domElement);
       // Ask while the activation gesture is still available, before fullscreen can consume it.
       const permission = requestPermission();
-      await enterWebVRPresentation(viewer);
+      await enterWebVRPresentation(viewer, capabilities.mobile);
       const granted = await permission;
       if (!mounted.current || !granted) {
         releaseWebVRWakeLock();
@@ -640,6 +640,16 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   }, [gl.domElement, mode]);
 
   useEffect(() => {
+    if (mode !== "mobilevr" && mode !== "fake") return;
+    const controls = controlsRef.current;
+    const touchMode = mode === "mobilevr"
+      ? ((touchSupport ?? capabilitiesRef.current.mobile) ? "full" : "off")
+      : (touchSupport ? "horizontaloffset" : "off");
+    controls?.setWebVRTouchMode(touchMode);
+    return () => controls?.setWebVRTouchMode(null);
+  }, [controlsRef, mode, touchSupport]);
+
+  useEffect(() => {
     const session = webXRSessionRef.current;
     if (mode === "webxr" && session && gl.xr.getSession() === session) {
       void applyWebVRFrameRate(session, frameRate);
@@ -666,7 +676,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
 
   return (
     <>
-      <Gyro
+      <WebVRGyro
         ref={gyroRef}
         absolute={absolute}
         desktopSupport={desktopSupport}
@@ -678,7 +688,6 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
           deactivate("mobilevr");
         }}
         softstart={0}
-        touchMode={touchSupport ? "horizontaloffset" : "off"}
       />
       <WebVRStereoRenderer
         mode={mode}

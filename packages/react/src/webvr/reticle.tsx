@@ -23,7 +23,7 @@ const CENTER_NDC = new Vector2(0, 0);
 const HUD_DISTANCE = 2;
 const RETICLE_SCALE = 1;
 /** MobileVR's wide field of view shrinks a world-size crosshair to a few pixels. */
-export const MOBILE_VR_RETICLE_SCALE = 3;
+export const MOBILE_VR_RETICLE_SCALE = 2;
 const RETICLE_RENDER_ORDER = 100_000;
 const CROSSHAIR_LENGTH = 0.044;
 const CROSSHAIR_THICKNESS = 0.006;

@@ -94,8 +94,8 @@ export type WebVRProps = {
    */
   friction?: number;
   /**
-   * Allow horizontal touch dragging to correct MobileVR heading. Defaults to
-   * false because headset trays can trigger false touches.
+   * Allow touch dragging to adjust MobileVR yaw and pitch alongside the gyro.
+   * Defaults to true on mobile devices. Set false to avoid headset tray touches.
    */
   touchSupport?: boolean;
   /**

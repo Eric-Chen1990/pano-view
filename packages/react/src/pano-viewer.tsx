@@ -1168,7 +1168,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
           />
           </div>
           <WebVRChromeBridge host={webVRHost} />
-          <IphoneLandscapeFullscreenChrome webVRHost={webVRHost} />
+          <IphoneLandscapeFullscreenChrome viewerRef={rootRef} webVRHost={webVRHost} />
         </div>
         <div hidden={vrActive} inert={vrActive}>
           {contextMenuOverlay}

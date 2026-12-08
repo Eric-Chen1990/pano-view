@@ -100,7 +100,7 @@ function resolveSoftstart(value: number | undefined): number {
  * Adds device-orientation navigation to the nearest PanoViewer.
  * Sensor access is opt-in and disabled by default.
  */
-export const Gyro = forwardRef<GyroHandle, GyroProps>(function Gyro(
+const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(function GyroRuntime(
   {
     enabled = false,
     camroll = true,
@@ -108,6 +108,7 @@ export const Gyro = forwardRef<GyroHandle, GyroProps>(function Gyro(
     north = 0,
     friction = 0,
     touchMode = "full",
+    webVR = false,
     softstart = 0.5,
     desktopSupport = false,
     onAvailable,
@@ -347,8 +348,8 @@ export const Gyro = forwardRef<GyroHandle, GyroProps>(function Gyro(
   }, [desktopSupport, setAvailable]);
 
   useEffect(() => {
-    controlsRef.current?.setGyroTouchMode(touchMode);
-  }, [controlsRef, touchMode]);
+    if (!webVR) controlsRef.current?.setGyroTouchMode(touchMode);
+  }, [controlsRef, touchMode, webVR]);
 
   useEffect(() => {
     if (!enabled || internallyDisabled || touchMode !== "disablegyro") {
@@ -628,4 +629,13 @@ export const Gyro = forwardRef<GyroHandle, GyroProps>(function Gyro(
   }, -1);
 
   return null;
+});
+
+export const Gyro = forwardRef<GyroHandle, GyroProps>(function Gyro(props, ref) {
+  return <GyroRuntime {...props} ref={ref} />;
+});
+
+// WebVR owns its touch policy for the session; the ordinary Gyro keeps its own.
+export const WebVRGyro = forwardRef<GyroHandle, GyroProps>(function WebVRGyro(props, ref) {
+  return <GyroRuntime {...props} ref={ref} webVR />;
 });

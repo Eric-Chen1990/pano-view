@@ -1219,7 +1219,7 @@ function FullscreenExample() {
 }
 ```
 
-iPhone Safari does not implement the HTML5 Fullscreen API. When `enterFullscreen()` or MobileVR runs on an iPhone, the viewer covers the visual viewport and scrolls the page in landscape so Safari’s URL and toolbar can collapse. If the bars stay visible, an on-screen prompt asks the user to swipe. Host pages should set:
+On iPhone browsers without element fullscreen, `enterFullscreen()` covers the visual viewport and allows a landscape swipe to collapse the browser bars. MobileVR also uses this fallback on mobile browsers if native fullscreen is unavailable or denied. In a top-level page, swipe up when prompted. If the browser keeps its bars visible, select **Continue viewing** to use the panorama gestures. The browser controls its own bars, and embedded viewers cannot scroll their host page. Host pages should set:
 
 ```html
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -2812,7 +2812,7 @@ respond to the configured gaze or controller input.
 - `absolute` — default `false`. Compass-oriented MobileVR heading (no effect in WebXR).
 - `north` — default `0`. Panorama yaw that represents North when `absolute` is enabled.
 - `friction` — default `0` (range `0–0.99`). MobileVR gyro smoothing; keep `0` for normal viewing.
-- `touchSupport` — default `false`. When `true`, allows horizontal touch dragging to correct MobileVR heading (`horizontaloffset`). Disabled by default because headset trays can trigger false touches.
+- `touchSupport` — defaults to `true` on mobile devices and `false` for desktop sensor simulation. A one-finger drag adjusts MobileVR yaw and pitch while the gyro continues to track the device. Set `false` to avoid accidental camera movement from headset tray touches.
 - `oversampling` — default `1`, clamped to **0.5–2**. Scales the MobileVR distortion render target only (viewports unchanged). For WebGL WebXR, sets the framebuffer scale factor before the session starts (cannot change mid-session). Native WebGPU XR ignores this value because three.js r185 does not pass `scaleFactor` to its projection layer.
 - `foveation` — optional WebXR fixed foveation in **0–1**. Omit to keep the device default; `0` is full resolution, `1` is maximum edge downsampling.
 - `frameRate` — optional WebXR target rate: `"low" | "mid" | "high"` or a numeric Hz (closest supported rate). Defaults to `"high"`. If the device rejects the request, the session continues at its current rate.

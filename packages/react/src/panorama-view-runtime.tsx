@@ -151,6 +151,7 @@ export type PanoramaViewRuntimeHandle = {
   setGyroPose: (pose: GyroPose) => void;
   /** Configures how pointer deltas combine with the gyro pose. */
   setGyroTouchMode: (mode: GyroTouchMode) => void;
+  setWebVRTouchMode: (mode: GyroTouchMode | null) => void;
   applyAutoRotation: (delta: { yaw: number; fov?: number }) => boolean;
   /**
    * Constrained scene or viewer initial view used by AutoRotate FOV restore.
@@ -282,6 +283,7 @@ export const PanoramaViewRuntime = forwardRef<
   const gyroPoseRef = useRef<GyroPose>({ yaw: 0, pitch: 0, roll: 0 });
   const gyroOffsetRef = useRef({ yaw: 0, pitch: 0 });
   const gyroTouchModeRef = useRef<GyroTouchMode>("full");
+  const webVRTouchModeRef = useRef<GyroTouchMode | null>(null);
   const cameraRollRef = useRef(0);
   const lastVelocitySampleAtRef = useRef<number | null>(null);
   const wheelZoomRef = useRef(false);
@@ -609,6 +611,7 @@ export const PanoramaViewRuntime = forwardRef<
     delta: Partial<PanoViewerState>,
     applyOptions?: ApplyViewDeltaOptions,
   ): boolean => {
+    if (applyOptions?.source === "touch" && webVRTouchModeRef.current === "off" && delta.fov === undefined) return false;
     if (isIntroInputLocked()) return false;
     cancelNavigation();
     if (
@@ -622,10 +625,10 @@ export const PanoramaViewRuntime = forwardRef<
     const current = targetViewRef.current;
     const origin = !gyroActiveRef.current ? applyOptions?.pointerOrigin : undefined;
     const reference = origin ?? current;
-    const gyroMode = gyroTouchModeRef.current;
+    const gyroMode = webVRTouchModeRef.current ?? gyroTouchModeRef.current;
     const gyroControlsView = gyroActiveRef.current;
     const appliesTouchMode =
-      gyroControlsView && applyOptions?.source === "touch";
+      (gyroControlsView || webVRTouchModeRef.current !== null) && applyOptions?.source === "touch";
     const acceptsYaw =
       !appliesTouchMode ||
       gyroMode === "horizontaloffset" ||
@@ -859,7 +862,7 @@ export const PanoramaViewRuntime = forwardRef<
           return;
         }
 
-        if (gyroTouchModeRef.current === "full") {
+        if (webVRTouchModeRef.current === null && gyroTouchModeRef.current === "full") {
           gyroOffsetRef.current.pitch = reduceGyroPitchOffset(
             gyroOffsetRef.current.pitch,
             pitchDelta,
@@ -887,6 +890,10 @@ export const PanoramaViewRuntime = forwardRef<
       },
       setGyroTouchMode: (mode: GyroTouchMode) => {
         gyroTouchModeRef.current = mode;
+      },
+      setWebVRTouchMode: (mode: GyroTouchMode | null) => {
+        if (webVRTouchModeRef.current !== mode) pointerRevisionRef.current += 1;
+        webVRTouchModeRef.current = mode;
       },
       acquireInteractionLock,
       getInitialView: () =>

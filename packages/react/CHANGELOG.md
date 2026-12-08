@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.35.0
+
+### Minor Changes
+
+- On iPhones without element fullscreen, keep the landscape swipe prompt and add Continue viewing when the browser bars stay visible. MobileVR uses the same fallback when native fullscreen is unavailable. One-finger MobileVR dragging defaults to on for phones and adjusts yaw and pitch while the gyro keeps tracking.
+
 ## 5.34.0
 
 ### Minor Changes
