@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.34.0
+
+### Minor Changes
+
+- 6ad224c: Allow hosts to share panorama annotations as serializable scene snapshots, render them read-only, and control the annotation toolbar from their own UI.
+
 ## 5.33.0
 
 ### Minor Changes
