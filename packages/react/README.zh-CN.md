@@ -1153,7 +1153,7 @@ function FullscreenExample() {
 }
 ```
 
-iPhone Safari 不支持 HTML5 Fullscreen API。在 iPhone 上调用 `enterFullscreen()` 或进入 MobileVR 时，查看器会铺满 visual viewport，并在横屏滚动页面，以便收起 Safari 的地址栏和工具栏。若栏仍可见，界面会提示用户滑动。宿主页面应设置：
+在不支持元素全屏的 iPhone 浏览器中，`enterFullscreen()` 会让查看器铺满可视视口，并允许用户在横屏时上滑收起浏览器工具栏。移动浏览器无法进入原生全屏时，MobileVR 也使用这个回退。在顶层页面按提示上滑。如果工具栏仍然可见，可以选择「继续观看」使用全景手势。工具栏由浏览器控制，嵌入的查看器无法滚动宿主页面。宿主页面应设置以下标签。
 
 ```html
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -2496,7 +2496,7 @@ WebXR 需要 HTTPS 与用户手势。移动端传感器访问也需要 HTTPS，i
 - `absolute` — 默认 `false`。MobileVR 使用罗盘绝对朝向（对 WebXR 无效）。
 - `north` — 默认 `0`。启用 `absolute` 时，全景中代表北方的 yaw。
 - `friction` — 默认 `0`（范围 `0–0.99`）。MobileVR 陀螺仪平滑；正常观看保持 `0`。
-- `touchSupport` — 默认 `false`。为 `true` 时允许水平拖动修正 MobileVR 朝向（`horizontaloffset`）。默认关闭，因为镜筒托盘可能误触。
+- `touchSupport` — 手机端默认 `true`，桌面传感器模拟默认 `false`。单指拖动可调整 MobileVR 的水平朝向和俯仰，陀螺仪继续跟随设备转动。设为 `false` 可以避免镜筒托盘误触导致视角移动。
 - `oversampling` — 默认 `1`，夹到 **0.5–2**。仅放大 MobileVR 畸变离屏目标（视口不变）。WebGL WebXR 在会话开始前设置 framebuffer 缩放（会话中途不可改）。原生 WebGPU XR 忽略该值，因为 three.js r185 不会把 `scaleFactor` 传给投影层。
 - `foveation` — 可选 WebXR 固定注视点渲染，范围 **0–1**。省略则用设备默认；`0` 为全分辨率，`1` 为边缘最大降采样。
 - `frameRate` — 可选 WebXR 目标刷新率，可指定 `"low" | "mid" | "high"` 或具体 Hz（取最接近的支持值）。默认 `"high"`。设备拒绝请求时，会话以当前刷新率继续运行。

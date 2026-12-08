@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   computeChromeOverlapPx,
   computeIphoneFullscreenState,
-  computeScrollAwayDistance,
   isIphoneLandscapeFullscreenCandidate,
   type IphoneFullscreenViewport,
 } from "../src/ios-landscape-fullscreen";
@@ -180,21 +179,27 @@ test("scroll without a taller viewport still asks to swipe down then up", () => 
   );
 });
 
-test("scroll-away distance is the chrome overlap while bars are visible", () => {
+test("a narrow toolbar still needs a swipe when viewport units measure it", () => {
   const open = viewport({
     largeViewportHeight: 390,
-    visualViewportHeight: 320,
+    smallViewportHeight: 366,
+    visualViewportHeight: 366,
+    scrollMax: 390,
   });
-  assert.equal(computeChromeOverlapPx(open), 70);
-  assert.equal(computeScrollAwayDistance(open), 70);
+  assert.equal(computeChromeOverlapPx(open), 24);
+  assert.equal(computeIphoneFullscreenState(open), 1);
+  assert.equal(computeIphoneFullscreenState({ ...open, visualViewportHeight: 386 }), 0);
+});
+
+test("partial scroll keeps the swipe-up prompt while there is still scroll room", () => {
+  const open = viewport({ visualViewportHeight: 320, scrollMax: 390 });
+  assert.equal(computeIphoneFullscreenState({ ...open, scrollY: 70 }), 1);
+  assert.equal(computeIphoneFullscreenState({ ...open, scrollY: 389 }), 2);
+});
+
+test("embedded viewers do not ask for a document swipe even with visible bars", () => {
   assert.equal(
-    computeScrollAwayDistance(
-      viewport({ largeViewportHeight: 390, visualViewportHeight: 385 }),
-    ),
-    0,
-  );
-  assert.equal(
-    computeScrollAwayDistance(viewport({ landscape: false, visualViewportHeight: 200 })),
+    computeIphoneFullscreenState(viewport({ inIframe: true, visualViewportHeight: 320 })),
     0,
   );
 });

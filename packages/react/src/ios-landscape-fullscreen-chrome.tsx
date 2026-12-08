@@ -1,7 +1,8 @@
 import { usePanoUiTranslation } from "./ui-translation";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type RefObject } from "react";
 import {
   getIphoneLandscapeFullscreenSnapshot,
+  skipLandscapeFullscreenSwipe,
   subscribeIphoneLandscapeFullscreen,
   type IphoneFullscreenSessionSnapshot,
 } from "./ios-landscape-fullscreen";
@@ -49,12 +50,14 @@ function swipeMessage(state: IphoneFullscreenSessionSnapshot["state"]): string |
 }
 
 /**
- * Portrait / swipe instructions while an iPhone landscape fullscreen session
+ * Portrait / swipe instructions while a landscape scroll session
  * is active. Skips the portrait layer when MobileVR already shows its own.
  */
 export function IphoneLandscapeFullscreenChrome({
+  viewerRef,
   webVRHost,
 }: {
+  viewerRef: RefObject<HTMLDivElement | null>;
   webVRHost: WebVRHost;
 }) {
   const t = usePanoUiTranslation();
@@ -69,7 +72,7 @@ export function IphoneLandscapeFullscreenChrome({
     () => webVRHost.revision,
   );
 
-  if (!snapshot.active) {
+  if (!snapshot.active || snapshot.element !== viewerRef.current) {
     return null;
   }
 
@@ -94,11 +97,19 @@ export function IphoneLandscapeFullscreenChrome({
   }
 
   return (
-    <div
-      className="pano-iphone-fullscreen-swipe-prompt"
-      role="status"
-    >
-      <p className="pano-iphone-fullscreen-swipe-text">{t(message)}</p>
+    <div className="pano-iphone-fullscreen-swipe-prompt">
+      <p className="pano-iphone-fullscreen-swipe-text" role="status">{t(message)}</p>
+      {vrMode === "mobilevr" && (
+        <button
+          className="pano-webvr-button pano-iphone-fullscreen-continue"
+          type="button"
+          onClick={() => {
+            if (viewerRef.current) skipLandscapeFullscreenSwipe(viewerRef.current);
+          }}
+        >
+          {t("Continue viewing")}
+        </button>
+      )}
     </div>
   );
 }

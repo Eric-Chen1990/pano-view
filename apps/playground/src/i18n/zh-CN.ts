@@ -1089,6 +1089,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Rotate your phone to landscape": "请横向旋转手机",
   "Simulated VR Mode · Move the mouse to look around. Right-click to release the mouse; left-click the view to lock it again.": "模拟 VR 模式 · 移动鼠标环视。点击右键释放鼠标，左键点击画面可重新锁定。",
   "Swipe up to hide the browser bars": "向上滑动隐藏浏览器工具栏",
+  "Continue viewing": "继续观看",
   "Swipe down, then swipe up to hide the browser bars": "先向下滑动，再向上滑动隐藏浏览器工具栏",
   "Input paused": "输入已暂停",
   "Use pointer": "使用指针",

@@ -62,8 +62,11 @@ export function TouchControls({
 
     const pending = new Set<number>();
     let disposed = false;
-    let allowsDocumentScroll =
-      getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll;
+    const canScrollDocument = () => {
+      const { allowsDocumentScroll, element: fullscreenViewer } = getIphoneLandscapeFullscreenSnapshot();
+      return allowsDocumentScroll && fullscreenViewer === element.closest("[data-pano-viewer]");
+    };
+    let allowsDocumentScroll = canScrollDocument();
     let dragMoved = false;
     const clearPointers = () => {
       pending.clear();
@@ -91,7 +94,7 @@ export function TouchControls({
     const previousTouchAction = element.style.touchAction;
     element.style.touchAction = allowsDocumentScroll ? "pan-y" : "none";
     const unsubscribeIphone = subscribeIphoneLandscapeFullscreen(() => {
-      const next = getIphoneLandscapeFullscreenSnapshot().allowsDocumentScroll;
+      const next = canScrollDocument();
       if (next === allowsDocumentScroll) {
         return;
       }

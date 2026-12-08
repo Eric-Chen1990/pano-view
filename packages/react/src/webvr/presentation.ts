@@ -1,6 +1,7 @@
 import {
   exitElementFullscreen,
   getFullscreenElement,
+  isFullscreenEnabled,
   requestElementFullscreen,
   subscribeFullscreenChange,
 } from "../fullscreen";
@@ -41,12 +42,13 @@ type ScrollLockSnapshot = {
 
 type PresentationSnapshot = {
   element: HTMLElement;
+  native: boolean;
   style: Record<(typeof PRESENTATION_PROPERTIES)[number], string>;
   scroll: ScrollLockSnapshot;
 };
 
 let activePresentation: PresentationSnapshot | null = null;
-let iphonePresentationElement: HTMLElement | null = null;
+let scrollPresentationElement: HTMLElement | null = null;
 
 function capturePresentationStyle(
   element: HTMLElement,
@@ -127,62 +129,71 @@ function tryUnlockOrientation(): void {
  * Pins the viewer to the viewport so MobileVR / simulated VR fills the screen
  * even when the Fullscreen API is unavailable (iOS Safari, WeChat, etc.).
  * Still requests the Fullscreen API in the same gesture when possible.
- * On iPhone, uses landscape document scrolling to hide Safari chrome.
+ * On mobile, fall back to a scrollable landscape document if fullscreen fails.
  */
 export async function enterWebVRPresentation(
   element: Element,
+  mobile = false,
 ): Promise<void> {
   if (!(element instanceof HTMLElement)) {
     return;
   }
 
-  if (supportsIphoneLandscapeFullscreen()) {
-    if (iphonePresentationElement && iphonePresentationElement !== element) {
-      releaseIphoneLandscapeFullscreen(iphonePresentationElement, "vr");
-    }
-    iphonePresentationElement = element;
-    acquireIphoneLandscapeFullscreen(element, "vr");
+  if (activePresentation?.element === element) {
     void tryLockLandscape();
     return;
+  }
+  if (activePresentation || (scrollPresentationElement && scrollPresentationElement !== element)) {
+    leaveWebVRPresentation();
   }
 
-  if (activePresentation?.element === element) {
-    void requestElementFullscreen(element).catch(() => {});
-    void tryLockLandscape();
-    return;
-  }
-  if (activePresentation) {
-    leaveWebVRPresentation();
+  const prefersScroll = mobile || supportsIphoneLandscapeFullscreen();
+  if (prefersScroll) {
+    if (mobile && isFullscreenEnabled()) {
+      try {
+        if (getFullscreenElement() !== element) await requestElementFullscreen(element);
+      } catch {
+        // A denied native request can still use the landscape scroll fallback.
+      }
+    }
+    if (getFullscreenElement() !== element && acquireIphoneLandscapeFullscreen(element, "vr", mobile)) {
+      scrollPresentationElement = element;
+      void tryLockLandscape();
+      return;
+    }
   }
 
   activePresentation = {
     element,
+    native: getFullscreenElement() === element,
     style: capturePresentationStyle(element),
     scroll: lockScroll(),
   };
   applyPresentationStyle(element);
 
-  try {
-    await requestElementFullscreen(element);
-  } catch {
-    // Keep the fixed-position fallback when the API is denied.
+  if (!prefersScroll) {
+    try {
+      await requestElementFullscreen(element);
+      if (activePresentation?.element === element) {
+        activePresentation.native = getFullscreenElement() === element;
+      }
+    } catch {
+      // Keep the fixed-position fallback when the API is denied.
+    }
   }
   void tryLockLandscape();
 }
 
 export function leaveWebVRPresentation(): void {
-  if (iphonePresentationElement) {
-    const element = iphonePresentationElement;
-    iphonePresentationElement = null;
+  if (scrollPresentationElement) {
+    const element = scrollPresentationElement;
+    scrollPresentationElement = null;
     releaseIphoneLandscapeFullscreen(element, "vr");
     tryUnlockOrientation();
   }
 
   const presentation = activePresentation;
   if (!presentation) {
-    if (getFullscreenElement()) {
-      void exitElementFullscreen();
-    }
     return;
   }
   activePresentation = null;
@@ -216,7 +227,7 @@ export function subscribeWebVRPresentationExit(
     if (fullscreen) {
       return;
     }
-    if (activePresentation?.element !== element) {
+    if (activePresentation?.element !== element || !activePresentation.native) {
       return;
     }
     onExit();
@@ -224,5 +235,5 @@ export function subscribeWebVRPresentationExit(
 }
 
 export function getWebVRPresentationElement(): HTMLElement | null {
-  return iphonePresentationElement ?? activePresentation?.element ?? null;
+  return scrollPresentationElement ?? activePresentation?.element ?? null;
 }

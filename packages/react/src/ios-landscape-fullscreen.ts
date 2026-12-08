@@ -8,8 +8,10 @@ export type IphoneFullscreenState = 0 | 1 | 2;
 export type IphoneFullscreenViewport = {
   inIframe: boolean;
   landscape: boolean;
-  /** Large viewport height (`100lvh`): the size Safari uses once its bars are retracted. */
+  /** Large viewport height (`100lvh`) once the browser bars are retracted. */
   largeViewportHeight: number;
+  smallViewportHeight?: number;
+  scrollMax?: number;
   scrollY: number;
   visualViewportHeight: number;
   visualViewportOffsetTop: number;
@@ -39,6 +41,7 @@ const ELEMENT_STYLE_PROPERTIES = [
   "background",
   "height",
   "left",
+  "overflow",
   "position",
   "top",
   "width",
@@ -51,8 +54,10 @@ type DocumentStyleSnapshot = {
   bodyHeight: string;
   bodyMinHeight: string;
   bodyOverflow: string;
+  bodyOverscroll: string;
   documentHeight: string;
   documentOverflow: string;
+  documentOverscroll: string;
   scrollX: number;
   scrollY: number;
 };
@@ -60,6 +65,7 @@ type DocumentStyleSnapshot = {
 type ActiveSession = {
   /** Latched after the bars collapse so a leftover scroll offset cannot bring the hint back. */
   barsHidden: boolean;
+  skipBars: boolean;
   documentStyle: DocumentStyleSnapshot;
   element: HTMLElement;
   elementStyle: ElementStyleSnapshot;
@@ -102,7 +108,7 @@ function readStandaloneDisplay(): boolean {
 
 /**
  * True for iPhone / iPod browsers where the Fullscreen API is unavailable and
- * landscape document scrolling can hide the Safari chrome.
+ * landscape document scrolling can hide the browser chrome.
  */
 export function isIphoneLandscapeFullscreenCandidate(
   userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
@@ -146,21 +152,23 @@ export function canEnterViewerFullscreen(): boolean {
   return isFullscreenEnabled() || supportsIphoneLandscapeFullscreen();
 }
 
-function readLargeViewportHeight(win: Window): number {
+function readViewportHeight(win: Window, unit: "lvh" | "svh"): number {
   const root = win.document.documentElement;
-  let probe = root.querySelector<HTMLElement>("[data-pano-lvh-probe]");
+  const attribute = `data-pano-${unit}-probe`;
+  let probe = root.querySelector<HTMLElement>(`[${attribute}]`);
   if (!probe) {
     probe = win.document.createElement("div");
-    probe.setAttribute("data-pano-lvh-probe", "");
+    probe.setAttribute(attribute, "");
     probe.setAttribute("aria-hidden", "true");
     probe.style.cssText =
-      "position:fixed;left:0;top:0;width:0;height:100lvh;visibility:hidden;pointer-events:none;";
+      `position:fixed;left:0;top:0;width:0;height:100${unit};visibility:hidden;pointer-events:none;`;
     root.appendChild(probe);
   }
   const measured = probe.getBoundingClientRect().height;
   if (measured > 0) {
     return measured;
   }
+  if (unit === "svh") return 0;
   const screen = win.screen;
   if (screen?.width > 0 && screen.height > 0) {
     // Landscape height is the short side even when screen.height stays portrait.
@@ -169,10 +177,10 @@ function readLargeViewportHeight(win: Window): number {
   return win.innerHeight;
 }
 
-function removeLargeViewportProbe(win: Window = window): void {
+function removeViewportProbes(win: Window = window): void {
   win.document.documentElement
-    .querySelector("[data-pano-lvh-probe]")
-    ?.remove();
+    .querySelectorAll("[data-pano-lvh-probe], [data-pano-svh-probe]")
+    .forEach((probe) => probe.remove());
 }
 
 export function readIphoneFullscreenViewport(
@@ -189,10 +197,13 @@ export function readIphoneFullscreenViewport(
   } catch {
     inIframe = true;
   }
+  const scroller = win.document.scrollingElement;
   return {
     inIframe,
     landscape,
-    largeViewportHeight: readLargeViewportHeight(win),
+    largeViewportHeight: readViewportHeight(win, "lvh"),
+    smallViewportHeight: readViewportHeight(win, "svh"),
+    scrollMax: scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : undefined,
     scrollY: win.scrollY || win.pageYOffset || 0,
     visualViewportHeight: visual?.height ?? win.innerHeight,
     visualViewportOffsetTop: visual?.offsetTop ?? 0,
@@ -234,6 +245,11 @@ export function isIphoneChromeCollapsed(
   extents?: IphoneFullscreenExtents,
 ): boolean {
   const overlap = computeChromeOverlapPx(viewport);
+  const smallHeight = viewport.smallViewportHeight ?? 0;
+  if (smallHeight > 0 && viewport.largeViewportHeight - smallHeight > 4) {
+    // Small toolbars still need a swipe when the browser measures two viewport sizes.
+    return overlap <= Math.min(8, (viewport.largeViewportHeight - smallHeight) / 3);
+  }
   if (overlap <= BAR_COLLAPSED_TOLERANCE_PX) {
     return true;
   }
@@ -247,19 +263,6 @@ export function isIphoneChromeCollapsed(
   const atHighWater =
     viewport.visualViewportHeight >= extents.maxVisualHeight - 2;
   return growth >= CHROME_GROWTH_PX && atHighWater;
-}
-
-export function computeScrollAwayDistance(
-  viewport: IphoneFullscreenViewport,
-  extents?: IphoneFullscreenExtents,
-): number {
-  if (!viewport.landscape || viewport.inIframe) {
-    return 0;
-  }
-  if (isIphoneChromeCollapsed(viewport, extents)) {
-    return 0;
-  }
-  return Math.max(1, Math.ceil(computeChromeOverlapPx(viewport)));
 }
 
 /**
@@ -278,10 +281,10 @@ export function computeIphoneFullscreenState(
   if (isIphoneChromeCollapsed(viewport, extents)) {
     return 0;
   }
-  if (
-    viewport.scrollY > SCROLL_OFFSET_TOLERANCE_PX ||
-    viewport.visualViewportOffsetTop > SCROLL_OFFSET_TOLERANCE_PX
-  ) {
+  const atEnd = viewport.scrollMax === undefined
+    ? viewport.scrollY > SCROLL_OFFSET_TOLERANCE_PX || viewport.visualViewportOffsetTop > SCROLL_OFFSET_TOLERANCE_PX
+    : viewport.scrollMax > 0 && viewport.scrollY >= viewport.scrollMax - SCROLL_OFFSET_TOLERANCE_PX;
+  if (atEnd) {
     return 2;
   }
   return 1;
@@ -316,8 +319,10 @@ function captureDocumentStyle(): DocumentStyleSnapshot {
     bodyHeight: body.style.height,
     bodyMinHeight: body.style.minHeight,
     bodyOverflow: body.style.overflow,
+    bodyOverscroll: body.style.overscrollBehaviorY,
     documentHeight: documentElement.style.height,
     documentOverflow: documentElement.style.overflow,
+    documentOverscroll: documentElement.style.overscrollBehaviorY,
     scrollX: window.scrollX || window.pageXOffset || 0,
     scrollY: window.scrollY || window.pageYOffset || 0,
   };
@@ -328,10 +333,12 @@ function restoreDocumentStyle(snapshot: DocumentStyleSnapshot): void {
   const body = document.body;
   documentElement.style.overflow = snapshot.documentOverflow;
   documentElement.style.height = snapshot.documentHeight;
+  documentElement.style.overscrollBehaviorY = snapshot.documentOverscroll;
   body.style.overflow = snapshot.bodyOverflow;
   body.style.height = snapshot.bodyHeight;
   body.style.minHeight = snapshot.bodyMinHeight;
-  window.scrollTo(snapshot.scrollX, snapshot.scrollY);
+  body.style.overscrollBehaviorY = snapshot.bodyOverscroll;
+  window.scrollTo({ left: snapshot.scrollX, top: snapshot.scrollY, behavior: "instant" });
 }
 
 function applyCoverStyle(element: HTMLElement): void {
@@ -349,16 +356,16 @@ function applyCoverStyle(element: HTMLElement): void {
   element.style.setProperty("z-index", "2147483000");
 }
 
-function setDocumentScrollable(scrollDistance: number): void {
+function setDocumentScrollable(largeViewportHeight: number): void {
   const documentElement = document.documentElement;
   const body = document.body;
   documentElement.style.overflow = "visible";
+  documentElement.style.overscrollBehaviorY = "auto";
   body.style.overflow = "visible";
-  if (scrollDistance > 0) {
-    body.style.minHeight = `${window.innerHeight + scrollDistance + 64}px`;
-  } else {
-    body.style.minHeight = "";
-  }
+  body.style.overscrollBehaviorY = "auto";
+  // Keep this space after collapse. Shrinking the document can clamp the
+  // scroll offset and cause browsers to expand their toolbars again.
+  body.style.minHeight = `${Math.ceil(largeViewportHeight + Math.max(largeViewportHeight, 256))}px`;
 }
 
 function lockDocumentScroll(): void {
@@ -378,10 +385,14 @@ function publishSnapshot(
   viewport: IphoneFullscreenViewport,
   state: IphoneFullscreenState,
 ): void {
+  const allowsDocumentScroll = viewport.landscape && !viewport.inIframe && state !== 0;
+  if (
+    lastSnapshot.element === session.element && lastSnapshot.state === state &&
+    lastSnapshot.portrait === !viewport.landscape && lastSnapshot.allowsDocumentScroll === allowsDocumentScroll
+  ) return;
   lastSnapshot = {
     active: true,
-    allowsDocumentScroll:
-      viewport.landscape && !viewport.inIframe && state !== 0,
+    allowsDocumentScroll,
     element: session.element,
     portrait: !viewport.landscape,
     state,
@@ -405,6 +416,7 @@ function resolveState(
   session: ActiveSession,
   viewport: IphoneFullscreenViewport,
 ): IphoneFullscreenState {
+  if (session.skipBars) return 0;
   const state = computeIphoneFullscreenState(viewport, session.extents);
   if (!viewport.landscape || viewport.inIframe) {
     return state;
@@ -418,7 +430,8 @@ function resolveState(
   }
   // Bars already collapsed. A later sample can still report scroll offset;
   // only a real shrink means the chrome came back.
-  if (viewport.visualViewportHeight < session.extents.maxVisualHeight - 48) {
+  const shrink = viewport.visualViewportHeight < session.extents.maxVisualHeight - 12;
+  if (shrink) {
     session.barsHidden = false;
     return state;
   }
@@ -429,27 +442,29 @@ function syncSessionLayout(
   session: ActiveSession,
   options?: { followUp?: boolean },
 ): void {
-  const viewport = readIphoneFullscreenViewport();
+  let viewport = readIphoneFullscreenViewport();
+  const startedLandscape = viewport.landscape && session.extentsLandscape !== true;
   rememberViewport(session, viewport);
-  const state = resolveState(session, viewport);
   applyCoverStyle(session.element);
 
-  if (!viewport.landscape || viewport.inIframe || state === 0) {
-    // Keep the scrolled position so Safari does not restore the bars.
+  if (!viewport.landscape || viewport.inIframe) {
     lockDocumentScroll();
-    publishSnapshot(session, viewport, state);
+    restoreElementOverflow(session);
+    publishSnapshot(session, viewport, 0);
     return;
   }
 
-  const distance = computeScrollAwayDistance(viewport, session.extents);
-  setDocumentScrollable(distance);
-  if (distance > 0 && viewport.scrollY < distance - 1) {
-    window.scrollTo(0, distance);
+  setDocumentScrollable(viewport.largeViewportHeight);
+  if (startedLandscape && viewport.scrollY > 0 && resolveState(session, viewport) !== 0) {
+    window.scrollTo({ left: 0, top: 0, behavior: "instant" });
   }
+  viewport = readIphoneFullscreenViewport();
+  rememberViewport(session, viewport);
+  const state = resolveState(session, viewport);
   applyCoverStyle(session.element);
-  const settled = readIphoneFullscreenViewport();
-  rememberViewport(session, settled);
-  publishSnapshot(session, settled, resolveState(session, settled));
+  if (state !== 0) session.element.style.setProperty("overflow", "clip");
+  else restoreElementOverflow(session);
+  publishSnapshot(session, viewport, state);
 
   if (options?.followUp) {
     return;
@@ -467,6 +482,19 @@ function syncSessionLayout(
     }
     syncSessionLayout(session, { followUp: true });
   });
+}
+
+function restoreElementOverflow(session: ActiveSession): void {
+  const overflow = session.elementStyle.overflow;
+  if (overflow) session.element.style.setProperty("overflow", overflow);
+  else session.element.style.removeProperty("overflow");
+}
+
+export function skipLandscapeFullscreenSwipe(element: HTMLElement): void {
+  const session = activeSession;
+  if (!session || session.element !== element || !session.holders.has("vr")) return;
+  session.skipBars = true;
+  syncSessionLayout(session);
 }
 
 function attachSessionListeners(session: ActiveSession): void {
@@ -499,7 +527,7 @@ function endSession(session: ActiveSession): void {
   session.orientationCleanup?.();
   session.orientationCleanup = null;
   restoreElementStyle(session.element, session.elementStyle);
-  removeLargeViewportProbe();
+  removeViewportProbes();
   restoreDocumentStyle(session.documentStyle);
   lastSnapshot = {
     active: false,
@@ -518,11 +546,12 @@ function endSession(session: ActiveSession): void {
 export function acquireIphoneLandscapeFullscreen(
   element: Element,
   holder: IphoneFullscreenHolder,
+  mobileFallback = false,
 ): boolean {
   if (!(element instanceof HTMLElement)) {
     return false;
   }
-  if (!supportsIphoneLandscapeFullscreen()) {
+  if (mobileFallback ? readStandaloneDisplay() : !supportsIphoneLandscapeFullscreen()) {
     return false;
   }
 
@@ -538,6 +567,7 @@ export function acquireIphoneLandscapeFullscreen(
 
   const session: ActiveSession = {
     barsHidden: false,
+    skipBars: false,
     documentStyle: captureDocumentStyle(),
     element,
     elementStyle: captureElementStyle(element),
@@ -563,6 +593,10 @@ export function releaseIphoneLandscapeFullscreen(
   }
   session.holders.delete(holder);
   if (session.holders.size > 0) {
+    if (holder === "vr" && session.skipBars) {
+      session.skipBars = false;
+      syncSessionLayout(session);
+    }
     return;
   }
   endSession(session);
