@@ -1153,7 +1153,7 @@ function FullscreenExample() {
 }
 ```
 
-在不支持元素全屏的 iPhone 浏览器中，`enterFullscreen()` 会让查看器铺满可视视口，并允许用户在横屏时上滑收起浏览器工具栏。移动浏览器无法进入原生全屏时，MobileVR 也使用这个回退。在顶层页面按提示上滑。如果工具栏仍然可见，可以选择「继续观看」使用全景手势。工具栏由浏览器控制，嵌入的查看器无法滚动宿主页面。宿主页面应设置以下标签。
+在不支持元素全屏的 iPhone 浏览器中，`enterFullscreen()` 会让查看器铺满可视视口，并允许用户在横屏时上滑收起浏览器工具栏。移动浏览器无法进入原生全屏时，MobileVR 也使用这个回退。在 iPhone 顶层页面，VR 回退期间会临时启用 `viewport-fit=cover`，让全景画面延伸到屏幕两侧。在顶层页面按提示上滑。如果工具栏仍然可见，可以选择「继续观看」使用全景手势。工具栏由浏览器控制，嵌入的查看器无法滚动宿主页面。宿主页面可用以下标签让 VR 之外的页面也覆盖屏幕边缘。
 
 ```html
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

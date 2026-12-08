@@ -37,6 +37,7 @@ const BAR_COLLAPSED_TOLERANCE_PX = 32;
 const CHROME_GROWTH_PX = 24;
 const SCROLL_OFFSET_TOLERANCE_PX = 2;
 const REMEASURE_DELAY_MS = 280;
+const IPHONE_USER_AGENT = /iPhone|iPod/i;
 const ELEMENT_STYLE_PROPERTIES = [
   "background",
   "height",
@@ -74,6 +75,7 @@ type ActiveSession = {
   holders: Set<IphoneFullscreenHolder>;
   orientationCleanup: (() => void) | null;
   remeasureTimer: number;
+  restoreViewportFit: (() => void) | null;
 };
 
 const globalListeners = new Set<() => void>();
@@ -124,7 +126,7 @@ export function isIphoneLandscapeFullscreenCandidate(
   if (/iPad/i.test(userAgent)) {
     return false;
   }
-  if (!/iPhone|iPod/i.test(userAgent)) {
+  if (!IPHONE_USER_AGENT.test(userAgent)) {
     return false;
   }
   const fullscreenEnabled =
@@ -150,6 +152,34 @@ export function supportsIphoneLandscapeFullscreen(): boolean {
 /** True when the Fullscreen API or the iPhone landscape scroll-away fallback is available. */
 export function canEnterViewerFullscreen(): boolean {
   return isFullscreenEnabled() || supportsIphoneLandscapeFullscreen();
+}
+
+function coverIphoneViewport(): (() => void) | null {
+  if (window.self !== window.top || !IPHONE_USER_AGENT.test(navigator.userAgent)) {
+    return null;
+  }
+  const existing = document.head.querySelector<HTMLMetaElement>('meta[name="viewport" i]');
+  const meta = existing ?? document.createElement("meta");
+  const previous = meta.getAttribute("content");
+  const content = previous?.trim() || "width=device-width, initial-scale=1";
+  const viewportFit = /(^|[,;\s])viewport-fit\s*=\s*[^,;\s]+/gi;
+  const covered = viewportFit.test(content)
+    ? content.replace(viewportFit, "$1viewport-fit=cover")
+    : `${content}, viewport-fit=cover`;
+  if (covered === previous) return null;
+
+  // WebKit insets the entire page in landscape until the top-level viewport opts in.
+  meta.setAttribute("content", covered);
+  if (!existing) {
+    meta.name = "viewport";
+    document.head.appendChild(meta);
+  }
+  return () => {
+    if (meta.getAttribute("content") !== covered) return;
+    if (!existing) meta.remove();
+    else if (previous === null) meta.removeAttribute("content");
+    else meta.setAttribute("content", previous);
+  };
 }
 
 function readViewportHeight(win: Window, unit: "lvh" | "svh"): number {
@@ -374,6 +404,11 @@ function lockDocumentScroll(): void {
   document.body.style.minHeight = "";
 }
 
+function setVrPageCover(element: HTMLElement, active: boolean): void {
+  element.toggleAttribute("data-pano-vr-cover-viewer", active);
+  document.documentElement.toggleAttribute("data-pano-vr-cover-page", active);
+}
+
 function notifyListeners(): void {
   for (const listener of globalListeners) {
     listener();
@@ -526,6 +561,8 @@ function endSession(session: ActiveSession): void {
   window.clearTimeout(session.remeasureTimer);
   session.orientationCleanup?.();
   session.orientationCleanup = null;
+  if (session.holders.has("vr")) setVrPageCover(session.element, false);
+  session.restoreViewportFit?.();
   restoreElementStyle(session.element, session.elementStyle);
   removeViewportProbes();
   restoreDocumentStyle(session.documentStyle);
@@ -559,6 +596,10 @@ export function acquireIphoneLandscapeFullscreen(
     if (activeSession.element !== element) {
       endSession(activeSession);
     } else {
+      if (holder === "vr" && !activeSession.holders.has("vr")) {
+        setVrPageCover(element, true);
+        activeSession.restoreViewportFit = coverIphoneViewport();
+      }
       activeSession.holders.add(holder);
       syncSessionLayout(activeSession);
       return true;
@@ -576,8 +617,10 @@ export function acquireIphoneLandscapeFullscreen(
     holders: new Set([holder]),
     orientationCleanup: null,
     remeasureTimer: 0,
+    restoreViewportFit: holder === "vr" ? coverIphoneViewport() : null,
   };
   activeSession = session;
+  if (holder === "vr") setVrPageCover(element, true);
   attachSessionListeners(session);
   syncSessionLayout(session);
   return true;
@@ -588,18 +631,21 @@ export function releaseIphoneLandscapeFullscreen(
   holder: IphoneFullscreenHolder,
 ): void {
   const session = activeSession;
-  if (!session || session.element !== element) {
+  if (!session || session.element !== element || !session.holders.has(holder)) {
+    return;
+  }
+  if (session.holders.size === 1) {
+    endSession(session);
     return;
   }
   session.holders.delete(holder);
-  if (session.holders.size > 0) {
-    if (holder === "vr" && session.skipBars) {
-      session.skipBars = false;
-      syncSessionLayout(session);
-    }
-    return;
+  if (holder === "vr") {
+    setVrPageCover(session.element, false);
+    session.restoreViewportFit?.();
+    session.restoreViewportFit = null;
+    session.skipBars = false;
+    syncSessionLayout(session);
   }
-  endSession(session);
 }
 
 export function isIphoneLandscapeFullscreenActive(

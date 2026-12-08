@@ -286,6 +286,21 @@
   pointer-events: none;
 }
 
+/* A rotation can repaint the page before visualViewport reports the new size. */
+:root[data-pano-vr-cover-page] {
+  background: #000 !important;
+}
+
+/* Keep the host layout in place so a landscape swipe can still retract browser bars. */
+:root[data-pano-vr-cover-page] body,
+:root[data-pano-vr-cover-page] body :not([data-pano-vr-cover-viewer], [data-pano-vr-cover-viewer] *) {
+  visibility: hidden !important;
+}
+
+:root[data-pano-vr-cover-page] [data-pano-vr-cover-viewer] {
+  visibility: visible !important;
+}
+
 .pano-webvr-portrait-prompt {
   align-items: center;
   background: #000;
