@@ -1,5 +1,15 @@
 # @ericchen1990/pano-view
 
+## 5.40.0
+
+### Minor Changes
+
+- Refine pointer drag coasting and wheel or pinch zoom.
+
+  Mouse, pen, and single-touch drags follow the grabbed panorama point, with about 10ms of smoothing during steady motion and alignment on release. A fast flick coasts in the last direction of movement. A slow drag or a pause before release leaves little or no coast. Angular speed follows the current projection, so a given flick travels a similar screen distance at different zoom levels. Pressing the mouse button again during rotation coasting briefly slows the view to a stop, and moving the mouse takes over from the displayed view. A touch or pen press holds the view immediately.
+
+  Wheel and pinch zoom stay centered and use relative magnification. Discrete wheel steps keep a short tail, while continuous wheel input and pinches follow more closely. Starting a wheel zoom stops rotation coasting, and reversing zoom replaces the pending zoom. An explicit `zoomDamping` sets the following speed for every zoom input.
+
 ## 5.39.0
 
 ### Minor Changes
