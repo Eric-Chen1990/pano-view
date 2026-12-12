@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  fovToZoom, recentMotionVelocity, rememberMotion, stepCoast, wheelZoomDelta, wheelZoomPrecision,
+  fovToZoom, recentMotionVelocity, rememberMotion, rotationBrakeDuration, rotationBrakeTravel,
+  stepCoast, wheelZoomDelta, wheelZoomPrecision,
   zoomToFov, type MotionSample,
 } from "../src/panorama-motion";
 
@@ -13,6 +14,25 @@ test("release momentum tapers after a pause and a stopped gesture has no inertia
   assert.equal(recentMotionVelocity(samples, 94, 1).x, 0);
   assert.equal(recentMotionVelocity(samples, 150, 1).x, 0);
   assert.equal(recentMotionVelocity([], 30, 1).x, 0);
+});
+
+test("mouse regrab decelerates over at most 45ms and travels at most 1.5 degrees", () => {
+  for (const speed of [25, 87, 134, 540]) {
+    const duration = rotationBrakeDuration(speed);
+    assert.ok(duration > 0 && duration <= 0.045);
+    for (const fps of [30, 60, 120, 144]) {
+      let total = 0;
+      let previous = Infinity;
+      for (let frame = 0; frame / fps < duration; frame++) {
+        const travel = speed * rotationBrakeTravel(duration, frame / fps, (frame + 1) / fps);
+        assert.ok(travel > 0 && travel < previous);
+        total += travel;
+        previous = travel;
+      }
+      assert.ok(Math.abs(total - Math.min(1.5, speed * 0.045 / 3)) < 1e-10);
+    }
+    assert.equal(rotationBrakeTravel(duration, duration, duration + 1), 0);
+  }
 });
 
 test("samples with the same event time cannot spike pinch velocity", () => {

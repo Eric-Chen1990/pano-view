@@ -3,7 +3,7 @@ import {
   DRAG_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_GAIN,
   resolveFollowDamping, resolveInertiaDamping, resolveInertiaStrength,
 } from "./drag-motion";
-import { fovToZoom, stepCoast, zoomToFov } from "./panorama-motion";
+import { fovToZoom, rotationBrakeDuration, rotationBrakeTravel, stepCoast, zoomToFov } from "./panorama-motion";
 import {
   applyLimitedYawDelta,
   clampViewAxis,
@@ -103,7 +103,7 @@ export type AutoRotateHold = {
 
 export type PanoramaViewRuntimeHandle = {
   getView: () => PanoViewerState;
-  getPointerDragState: () => { revision: number; anchored: boolean };
+  getPointerDragState: () => { revision: number; anchored: boolean; regrabbing?: boolean };
   /** Internal scene override, applied before the incoming initial view. */
   setSceneViewLimits: (limits: PanoViewLimits | undefined) => void;
   /**
@@ -149,7 +149,7 @@ export type PanoramaViewRuntimeHandle = {
   setPointerActive: (
     source: "mouse" | "touch",
     active: boolean,
-    options?: { cancelled?: boolean; zoomVelocity?: number },
+    options?: { cancelled?: boolean; zoomVelocity?: number; brakeOnRegrab?: boolean },
   ) => void;
   /** Whether an interaction lock or the opening animation blocks view input. */
   isInteractionLocked: () => boolean;
@@ -229,6 +229,14 @@ function viewsEqual(a: PanoViewerState, b: PanoViewerState): boolean {
   return a.yaw === b.yaw && a.pitch === b.pitch && a.fov === b.fov;
 }
 
+type RotationBrake = {
+  yaw: number;
+  pitch: number;
+  startedAt: number;
+  elapsed: number;
+  duration: number;
+};
+
 /**
  * Internal canvas host for view following, inertia, and interaction locks.
  * Not part of the public API — input is provided by Mouse/Touch/Keyboard.
@@ -269,6 +277,7 @@ export const PanoramaViewRuntime = forwardRef<
   const pitchVelocityRef = useRef(0);
   const rotationStopSpeedRef = useRef(0);
   const rotationCoastAtRef = useRef<number | null>(null);
+  const rotationBrakeRef = useRef<RotationBrake | null>(null);
   const zoomVelocityRef = useRef(0);
   const zoomCoastAtRef = useRef<number | null>(null);
   const gestureZoomRef = useRef<{ wheel: boolean; direction: number; precision: number } | null>(null);
@@ -392,6 +401,20 @@ export const PanoramaViewRuntime = forwardRef<
     pitchVelocityRef.current = 0;
     zoomVelocityRef.current = 0;
     rotationCoastAtRef.current = zoomCoastAtRef.current = null;
+    rotationBrakeRef.current = null;
+  };
+
+  const applyRotationTravel = (yawTravel: number, pitchTravel: number) => {
+    const from = viewRef.current;
+    const limits = limitsRef.current;
+    const yaw = applyLimitedYawDelta(from.yaw, yawTravel, limits.yaw);
+    const pitch = clampViewAxis(from.pitch + pitchTravel, limits.pitch);
+    viewRef.current = { ...from, yaw, pitch };
+    targetViewRef.current = { ...targetViewRef.current, yaw, pitch };
+    return {
+      yawClipped: Math.abs(limitedYawDelta(from.yaw, yaw, limits.yaw) - yawTravel) > 1e-8,
+      pitchClipped: Math.abs(pitch - from.pitch - pitchTravel) > 1e-8,
+    };
   };
 
   const interruptMotion = () => {
@@ -509,6 +532,7 @@ export const PanoramaViewRuntime = forwardRef<
     }
     targetViewRef.current = nextView;
     viewRef.current = nextView;
+    rotationBrakeRef.current = null;
     if (setOptions?.immediate !== false) {
       stopVelocity();
       gestureZoomRef.current = null;
@@ -658,6 +682,9 @@ export const PanoramaViewRuntime = forwardRef<
     }
 
     markUserInteraction();
+    if (gestureZoom || delta.yaw !== undefined || delta.pitch !== undefined || applyOptions?.velocity) {
+      rotationBrakeRef.current = null;
+    }
     if (gestureZoom) {
       const previous = gestureZoomRef.current;
       const direction = Math.sign(gestureZoom.delta);
@@ -774,7 +801,11 @@ export const PanoramaViewRuntime = forwardRef<
     ref,
     () => ({
       getView: () => ({ ...viewRef.current }),
-      getPointerDragState: () => ({ revision: pointerRevisionRef.current, anchored: !gyroActiveRef.current && xrSessionRef.current == null }),
+      getPointerDragState: () => ({
+        revision: pointerRevisionRef.current,
+        anchored: !gyroActiveRef.current && xrSessionRef.current == null,
+        regrabbing: rotationBrakeRef.current !== null,
+      }),
       setSceneViewLimits: (limits) => {
         sceneLimitsRef.current = parseViewLimits(limits);
         refreshLimits();
@@ -828,6 +859,7 @@ export const PanoramaViewRuntime = forwardRef<
         keyboardActiveRef.current = active;
         if (active) {
           cancelNavigation();
+          rotationBrakeRef.current = null;
           if (!wasActive && !interactingRef.current && (hasInertia() || gestureZoomRef.current)) {
             interruptMotion();
           }
@@ -845,7 +877,7 @@ export const PanoramaViewRuntime = forwardRef<
           });
         }
       },
-      setPointerActive: (source, active, releaseOptions) => {
+      setPointerActive: (source, active, pointerOptions) => {
         if (active && isIntroInputLocked()) return;
         const wasActive =
           source === "mouse"
@@ -857,8 +889,25 @@ export const PanoramaViewRuntime = forwardRef<
           touchActiveRef.current = active;
         }
         if (active) {
+          const yaw = yawVelocityRef.current;
+          const pitch = pitchVelocityRef.current;
+          const speed = Math.hypot(yaw, pitch);
+          const canBrake = source === "mouse" && pointerOptions?.brakeOnRegrab &&
+            !interactingRef.current && !keyboardActiveRef.current && !gyroActiveRef.current &&
+            xrSessionRef.current == null && webVRTouchModeRef.current == null &&
+            !isInteractionLocked() && !introRef.current?.isPlaying() &&
+            optionsRef.current.inertia !== false &&
+            resolveInertiaStrength(optionsRef.current.inertiaStrength) > 0 &&
+            speed > Math.max(resolveFrictionStop(optionsRef.current.frictionStop), rotationStopSpeedRef.current) &&
+            !prefersReducedMotion();
           cancelNavigation();
           interruptMotion();
+          if (canBrake) {
+            rotationBrakeRef.current = {
+              yaw, pitch, startedAt: performance.now(), elapsed: 0,
+              duration: rotationBrakeDuration(speed),
+            };
+          }
         }
         syncInteracting();
         if (active !== wasActive) {
@@ -870,7 +919,8 @@ export const PanoramaViewRuntime = forwardRef<
           eventBusRef.current.emit("viewinteractionend", { source });
         }
         if (!active && wasActive) {
-          if (releaseOptions?.cancelled || interactingRef.current) {
+          rotationBrakeRef.current = null;
+          if (pointerOptions?.cancelled || interactingRef.current) {
             interruptMotion();
           } else {
             const strength = resolveInertiaStrength(optionsRef.current.inertiaStrength);
@@ -879,7 +929,7 @@ export const PanoramaViewRuntime = forwardRef<
             const gain = speed > 0 ? Math.min(strength, 540 / speed) : 0;
             yawVelocityRef.current *= gain;
             pitchVelocityRef.current *= gain;
-            const zoomVelocity = releaseOptions?.zoomVelocity ?? 0;
+            const zoomVelocity = pointerOptions?.zoomVelocity ?? 0;
             const pinch = gestureZoomRef.current;
             if (pinch && !pinch.wheel && pinch.direction === Math.sign(zoomVelocity) && !gyroActiveRef.current) {
               zoomVelocityRef.current = clamp(zoomVelocity * 0.3, -1.5, 1.5) *
@@ -963,7 +1013,10 @@ export const PanoramaViewRuntime = forwardRef<
         gyroTouchModeRef.current = mode;
       },
       setWebVRTouchMode: (mode: GyroTouchMode | null) => {
-        if (webVRTouchModeRef.current !== mode) pointerRevisionRef.current += 1;
+        if (webVRTouchModeRef.current !== mode) {
+          pointerRevisionRef.current += 1;
+          rotationBrakeRef.current = null;
+        }
         webVRTouchModeRef.current = mode;
       },
       acquireInteractionLock,
@@ -1048,6 +1101,7 @@ export const PanoramaViewRuntime = forwardRef<
     const delta = Math.min(deltaSeconds, MAX_FRAME_DELTA_SECONDS);
     if (xrSessionRef.current && gl.xr.isPresenting) {
       cancelNavigation();
+      rotationBrakeRef.current = null;
       const xrCamera = gl.xr.getCamera();
       xrEulerRef.current.setFromQuaternion(xrCamera.quaternion, "YXZ");
       const nextView = {
@@ -1127,7 +1181,29 @@ export const PanoramaViewRuntime = forwardRef<
 
     const frictionStop = resolveFrictionStop(optionsRef.current.frictionStop);
     const inertiaEnabled = optionsRef.current.inertia !== false;
-    if (hasInertia() && (!inertiaEnabled || prefersReducedMotion())) stopVelocity();
+    if ((hasInertia() || rotationBrakeRef.current) && (!inertiaEnabled || prefersReducedMotion())) {
+      stopVelocity();
+    }
+    const brake = rotationBrakeRef.current;
+    if (brake) {
+      if (isInteractionLocked() || xrSessionRef.current != null ||
+          resolveInertiaStrength(optionsRef.current.inertiaStrength) === 0) {
+        rotationBrakeRef.current = null;
+      } else {
+        const elapsed = (performance.now() - brake.startedAt) / 1000;
+        const travel = rotationBrakeTravel(brake.duration, brake.elapsed, elapsed);
+        brake.elapsed = elapsed;
+        if (travel > 0) {
+          const { yawClipped, pitchClipped } = applyRotationTravel(brake.yaw * travel, brake.pitch * travel);
+          if (yawClipped) brake.yaw = 0;
+          if (pitchClipped) brake.pitch = 0;
+          dirtyRef.current = true;
+        }
+        if (elapsed >= brake.duration || (brake.yaw === 0 && brake.pitch === 0)) {
+          rotationBrakeRef.current = null;
+        }
+      }
+    }
     if (!interactingRef.current && !gyroActiveRef.current && hasInertia()) {
       // A suspended or idle frame must not spend time from before the gesture.
       const now = performance.now();
@@ -1149,14 +1225,9 @@ export const PanoramaViewRuntime = forwardRef<
         } else if (step.travel > 0) {
           const yawTravel = step.travel * yawSpeed / rotationSpeed;
           const pitchTravel = step.travel * pitchSpeed / rotationSpeed;
-          const from = viewRef.current;
-          const yaw = applyLimitedYawDelta(from.yaw, yawTravel, limits.yaw);
-          const pitch = clampViewAxis(from.pitch + pitchTravel, limits.pitch);
-          const appliedYaw = limitedYawDelta(from.yaw, yaw, limits.yaw);
-          yawVelocityRef.current = Math.abs(appliedYaw - yawTravel) > 1e-8 ? 0 : yawSpeed * step.velocity / rotationSpeed;
-          pitchVelocityRef.current = Math.abs(pitch - from.pitch - pitchTravel) > 1e-8 ? 0 : pitchSpeed * step.velocity / rotationSpeed;
-          viewRef.current = { ...from, yaw, pitch };
-          targetViewRef.current = { ...targetViewRef.current, yaw, pitch };
+          const { yawClipped, pitchClipped } = applyRotationTravel(yawTravel, pitchTravel);
+          yawVelocityRef.current = yawClipped ? 0 : yawSpeed * step.velocity / rotationSpeed;
+          pitchVelocityRef.current = pitchClipped ? 0 : pitchSpeed * step.velocity / rotationSpeed;
         }
       }
 
@@ -1255,6 +1326,7 @@ export const PanoramaViewRuntime = forwardRef<
     dirtyRef.current = !hasReachedTarget || motionPending;
     if (
       dirtyRef.current ||
+      rotationBrakeRef.current ||
       interactingRef.current ||
       keyboardActiveRef.current ||
       gyroActiveRef.current

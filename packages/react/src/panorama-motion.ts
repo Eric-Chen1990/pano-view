@@ -3,6 +3,8 @@ import { MathUtils } from "three";
 export const GESTURE_SAMPLE_WINDOW_MS = 50;
 export const GESTURE_RELEASE_MAX_AGE_MS = 64;
 const RELEASE_GRACE_MS = 16;
+const ROTATION_BRAKE_SECONDS = 0.045;
+const ROTATION_BRAKE_MAX_DEGREES = 1.5;
 
 export type MotionPoint = { x: number; y: number };
 export type MotionSample = MotionPoint & { at: number };
@@ -66,6 +68,18 @@ export function stepCoast(velocity: number, damping: number, stopSpeed: number, 
     travel: velocity * -Math.expm1(-damping * elapsed) / damping,
     velocity: dt >= stopTime ? 0 : velocity * decay,
   };
+}
+
+export function rotationBrakeDuration(speed: number) {
+  // The integral of the squared remaining time is one third of the duration.
+  return Math.min(ROTATION_BRAKE_SECONDS, 3 * ROTATION_BRAKE_MAX_DEGREES / speed);
+}
+
+/** Integrate the squared speed decay over the part of the frame spent braking. */
+export function rotationBrakeTravel(duration: number, from: number, to: number) {
+  const start = Math.max(0, 1 - from / duration);
+  const end = Math.max(0, 1 - to / duration);
+  return (start ** 3 - end ** 3) * duration / 3;
 }
 
 /** Logarithm of the perspective camera's magnification at the screen center. */

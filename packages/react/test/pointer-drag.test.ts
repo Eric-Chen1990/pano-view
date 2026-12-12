@@ -457,3 +457,51 @@ test("consecutive drags each finish on the pointer", () => {
   }
   assert.ok(Number.isFinite(velocity.yaw) && velocity.yaw !== 0);
 });
+
+test("the first mouse drag after a regrab starts at the displayed pose, including on immediate release", () => {
+  for (const releaseWithoutFrame of [false, true]) {
+    for (const direction of [-1, 1]) {
+      const rect = { left: 0, top: 0, width: 1600, height: 900 };
+      let view = { yaw: -direction * 179, pitch: 4, fov: 75 };
+      const camera = cameraFor(view, rect.width, rect.height);
+      let regrabbing = true;
+      let releaseYaw = 0;
+      const handle = {
+        getView: () => view,
+        getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing }),
+        isInteractionLocked: () => false,
+        applyViewDelta: (delta, options) => {
+          if (options?.pointerOrigin) {
+            view = {
+              ...view,
+              yaw: MathUtils.euclideanModulo(options.pointerOrigin.yaw + delta.yaw! + 180, 360) - 180,
+              pitch: options.pointerOrigin.pitch + delta.pitch!,
+            };
+          }
+          regrabbing = false;
+          if (options?.velocity) releaseYaw = options.velocity.yaw;
+        },
+      } satisfies Partial<PanoramaViewRuntimeHandle>;
+      const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+        () => handle as PanoramaViewRuntimeHandle, "mouse");
+      const start = { x: 800, y: 450 };
+      drag.start(start, 100);
+      drag.move(start, start, 0.35, false, 104);
+      drag.flush(1 / 120);
+      assert.equal(regrabbing, true, "unchanged coordinates must allow braking to continue");
+
+      const displayed = { ...view, yaw: -direction * 179.9, pitch: 4.4 };
+      view = displayed;
+      if (releaseWithoutFrame) regrabbing = false; // Braking may finish before the first movement.
+      const end = { x: start.x + direction * 12, y: start.y + 9 };
+      const delta = new PointerDragAnchor(start, displayed, rect, camera).solve(end);
+      drag.move(end, start, 0.35, false, 112);
+      if (!releaseWithoutFrame) drag.flush(1 / 120);
+      drag.release(115);
+      const expectedYaw = MathUtils.euclideanModulo(displayed.yaw + delta.yaw + 180, 360) - 180;
+      assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8);
+      assert.ok(Math.abs(view.pitch - displayed.pitch - delta.pitch) < 1e-8);
+      assert.equal(Math.sign(releaseYaw), -direction);
+    }
+  }
+});

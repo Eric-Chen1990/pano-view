@@ -137,6 +137,7 @@ export function createPointerDrag(
   let lastFrameDelta = 1 / 60;
   let samples: MotionSample[] = [];
   let reversed = false;
+  let rebaseOnMove = false;
   let gestureSpeed = DEFAULT_POINTER_DRAG_SPEED;
   let gestureInvert = false;
   const key = (rect: Rect) => `${rect.left},${rect.top},${rect.width},${rect.height},${camera.projectionMatrix.elements.join(",")}`;
@@ -184,12 +185,22 @@ export function createPointerDrag(
     }
   };
   const valid = () => revision === (runtime()?.getPointerDragState().revision ?? -1) && !runtime()?.isInteractionLocked();
+  // Keep the press coordinates, but grab the pose currently on screen once motion starts.
+  const rebaseRegrab = () => {
+    if (!rebaseOnMove || !pending) return false;
+    const queued = pending;
+    rebaseOnMove = false;
+    place(queued.previous);
+    pending = queued;
+    return true;
+  };
   const clear = () => {
     anchor = undefined;
     revision = -1;
     pending = undefined;
     displayed = undefined;
     samples = [];
+    rebaseOnMove = false;
   };
   return {
     start(point: Point, at = performance.now()) {
@@ -199,11 +210,13 @@ export function createPointerDrag(
       reversed = false;
       rememberMotion(samples, point, at);
       place(point);
+      rebaseOnMove = source === "mouse" && runtime()?.getPointerDragState().regrabbing === true;
     },
     valid,
     clear,
     suspend: () => { anchor = undefined; pending = undefined; displayed = undefined; samples = []; },
     move(point: Point, previous: Point, speed: number, invert: boolean, at = performance.now()) {
+      if (rebaseOnMove && !pending && point.x === previous.x && point.y === previous.y) return;
       gestureSpeed = speed;
       gestureInvert = invert;
       const before = samples[samples.length - 2];
@@ -222,9 +235,10 @@ export function createPointerDrag(
     },
     flush(deltaSeconds = lastFrameDelta, immediate = false, releaseVelocity?: ReleaseVelocity) {
       if (deltaSeconds > 0) lastFrameDelta = deltaSeconds;
+      const rebased = rebaseRegrab();
       if (!pending) return;
       const sample = pending;
-      if (!anchor || immediate) {
+      if (!anchor || immediate || rebased) {
         pending = undefined;
         apply(sample.point, sample.previous, sample.speed, sample.invert, releaseVelocity);
         lastPoint = sample.point;
@@ -265,6 +279,7 @@ export function createPointerDrag(
         clear();
         return;
       }
+      rebaseRegrab();
       const rect = element.getBoundingClientRect();
       if (anchor && key(rect) !== projectionKey) {
         const queued = pending;

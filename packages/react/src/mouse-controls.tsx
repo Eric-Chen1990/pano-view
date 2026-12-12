@@ -116,11 +116,11 @@ export function MouseControls({
     const isMouseLike = (event: PointerEvent) =>
       event.pointerType === "mouse" || event.pointerType === "pen";
 
-    const syncActive = (cancelled = false) => {
+    const syncActive = (cancelled = false, brakeOnRegrab = false) => {
       controlsRef.current?.setPointerActive(
         "mouse",
         pointersRef.current.size > 0,
-        { cancelled },
+        { cancelled, brakeOnRegrab },
       );
     };
 
@@ -141,7 +141,8 @@ export function MouseControls({
       } catch {
         // The pointer can already be inactive if it was released immediately.
       }
-      syncActive();
+      const speed = resolveSpeed(optionsRef.current.rotateSpeed, DEFAULT_ROTATE_SPEED);
+      syncActive(false, event.pointerType === "mouse" && speed > 0);
       drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event));
     };
 
