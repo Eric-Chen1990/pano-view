@@ -1,5 +1,15 @@
 # @ericchen1990/pano-view
 
+## 5.41.0
+
+### Minor Changes
+
+- Smooth mouse regrabs during rotation coasting, and keep partial tiles behind a preview until a layer is complete.
+
+  Pressing the mouse button again during rotation coasting slows the view to a stop over up to 96 ms. Movement within 1.5 CSS pixels of the press is treated as jitter. Dragging in the same direction blends into the remaining motion until the pointer catches up, and changing direction takes control immediately. A short, quick mouse stroke still keeps a brief coast. Touch and pen presses still hold the view immediately.
+
+  Tiled panoramas give the preview image first use of the connection. After that wait, tiles may download, but partial tiles stay hidden until a preview is showing or a complete tile layer can cover the view.
+
 ## 5.40.0
 
 ### Minor Changes

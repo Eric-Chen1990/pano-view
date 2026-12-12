@@ -20,7 +20,7 @@ import { tileManagerLimits, useSharedTileTextureManager } from "../tile/texture-
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
 import { createStereoTileView, stereoTileSignature, type TileFrustum } from "../tile/stereo-view";
 import { rankVisibleTiles, tileReservation } from "../tile/selection";
-import { configureTilePreviewTexture, useManagedTexture } from "../tile/texture-hooks";
+import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "../tile/texture-hooks";
 import { usePreviewTexture } from "../preview-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
 import {
@@ -234,12 +234,13 @@ function SphereTileSource({
   const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
-  const { texture: preview, failure: previewFailure, showDetail } = usePreviewTexture(
+  const previewState = usePreviewTexture(
     effectivePreviewUrl,
     configureTilePreviewTexture,
     onPreviewError,
     { showPreviewFirst: visible && !compareSide },
   );
+  const { texture: preview, failure: previewFailure } = previewState;
   const callbacks = useRef({
     onReady,
     onLoadProgress,
@@ -318,6 +319,8 @@ function SphereTileSource({
   );
   const boundsByAddress = useMemo(() => new Map(candidates.flatMap((level) =>
     level.map(({ address, bounds }) => [address, bounds] as const))), [candidates]);
+  const [layers, setLayers] = useState<Layer[]>([]);
+  const { loadTiles, showDetail, checkCoverage } = useTileDisplay(previewState, layers, manager, resolveUrl);
   const paintedBase = useRef(new Set<string>());
   const handedOffWithBase = useRef(false);
   const baseTileCount = candidates[0]!.length;
@@ -347,7 +350,7 @@ function SphereTileSource({
     }
   }, [baseFits, baseTileCount, load, loadMode, previewFailure, previewUnavailable, sceneLoad, useFullBase]);
   const onPaintable = useCallback((address: SphereTileAddress) => {
-    if (!showDetail) return;
+    if (!showDetail) return checkCoverage?.();
     const prepareIntro = baseFits && introDetail?.isPending() === true;
     if (!requireFullCoverage && !prepareIntro) {
       load.current?.ready();
@@ -365,12 +368,11 @@ function SphereTileSource({
       introDetail?.settle();
     }
     return () => { painted.delete(key); };
-  }, [baseFits, baseTileCount, introDetail, load, ready, requireFullCoverage, sceneLoad, showDetail, useFullBase]);
+  }, [baseFits, baseTileCount, checkCoverage, introDetail, load, ready, requireFullCoverage, sceneLoad, showDetail, useFullBase]);
   const previewAddress = useMemo(
     () => sphereTileAddresses({ width: 2, height: 1 }, 0, 2)[0]!,
     [],
   );
-  const [layers, setLayers] = useState<Layer[]>([]);
   const detailReporterRef = useRef(detailReporter);
   detailReporterRef.current = detailReporter;
   const targetKeysRef = useRef<string[]>([]);
@@ -585,7 +587,7 @@ function SphereTileSource({
         />
       ) : null}
       <group visible={showDetail}>
-        {loadMode !== "preview" && layers.flatMap((layer) =>
+        {loadTiles && loadMode !== "preview" && layers.flatMap((layer) =>
           layer.addresses.map((address) => (
             <ManagedPatch
               key={sphereTileKey(address)}

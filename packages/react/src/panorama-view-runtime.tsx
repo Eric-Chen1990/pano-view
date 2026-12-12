@@ -3,7 +3,7 @@ import {
   DRAG_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_GAIN,
   resolveFollowDamping, resolveInertiaDamping, resolveInertiaStrength,
 } from "./drag-motion";
-import { fovToZoom, rotationBrakeDuration, rotationBrakeTravel, stepCoast, zoomToFov } from "./panorama-motion";
+import { advanceRotationBrake, fovToZoom, pendingRotationTravel, ROTATION_BRAKE_SECONDS, stepCoast, zoomToFov } from "./panorama-motion";
 import {
   applyLimitedYawDelta,
   clampViewAxis,
@@ -103,7 +103,7 @@ export type AutoRotateHold = {
 
 export type PanoramaViewRuntimeHandle = {
   getView: () => PanoViewerState;
-  getPointerDragState: () => { revision: number; anchored: boolean; regrabbing?: boolean };
+  getPointerDragState: () => { revision: number; anchored: boolean; brakeStep?: { yaw: number; pitch: number } };
   /** Internal scene override, applied before the incoming initial view. */
   setSceneViewLimits: (limits: PanoViewLimits | undefined) => void;
   /**
@@ -230,11 +230,12 @@ function viewsEqual(a: PanoViewerState, b: PanoViewerState): boolean {
 }
 
 type RotationBrake = {
-  yaw: number;
-  pitch: number;
+  yawDirection: number;
+  pitchDirection: number;
+  travel: number;
+  velocity: number;
   startedAt: number;
   elapsed: number;
-  duration: number;
 };
 
 /**
@@ -277,6 +278,7 @@ export const PanoramaViewRuntime = forwardRef<
   const pitchVelocityRef = useRef(0);
   const rotationStopSpeedRef = useRef(0);
   const rotationCoastAtRef = useRef<number | null>(null);
+  const lastRotationStepAtRef = useRef(0);
   const rotationBrakeRef = useRef<RotationBrake | null>(null);
   const zoomVelocityRef = useRef(0);
   const zoomCoastAtRef = useRef<number | null>(null);
@@ -801,11 +803,15 @@ export const PanoramaViewRuntime = forwardRef<
     ref,
     () => ({
       getView: () => ({ ...viewRef.current }),
-      getPointerDragState: () => ({
-        revision: pointerRevisionRef.current,
-        anchored: !gyroActiveRef.current && xrSessionRef.current == null,
-        regrabbing: rotationBrakeRef.current !== null,
-      }),
+      getPointerDragState: () => {
+        const brake = rotationBrakeRef.current;
+        const travel = brake ? pendingRotationTravel(brake, (performance.now() - brake.startedAt) / 1000) : 0;
+        return {
+          revision: pointerRevisionRef.current,
+          anchored: !gyroActiveRef.current && xrSessionRef.current == null,
+          brakeStep: brake ? { yaw: brake.yawDirection * travel, pitch: brake.pitchDirection * travel } : undefined,
+        };
+      },
       setSceneViewLimits: (limits) => {
         sceneLimitsRef.current = parseViewLimits(limits);
         refreshLimits();
@@ -892,20 +898,30 @@ export const PanoramaViewRuntime = forwardRef<
           const yaw = yawVelocityRef.current;
           const pitch = pitchVelocityRef.current;
           const speed = Math.hypot(yaw, pitch);
+          const threshold = Math.max(resolveFrictionStop(optionsRef.current.frictionStop), rotationStopSpeedRef.current);
+          const coastAt = rotationCoastAtRef.current ?? lastRotationStepAtRef.current;
           const canBrake = source === "mouse" && pointerOptions?.brakeOnRegrab &&
             !interactingRef.current && !keyboardActiveRef.current && !gyroActiveRef.current &&
             xrSessionRef.current == null && webVRTouchModeRef.current == null &&
             !isInteractionLocked() && !introRef.current?.isPlaying() &&
             optionsRef.current.inertia !== false &&
             resolveInertiaStrength(optionsRef.current.inertiaStrength) > 0 &&
-            speed > Math.max(resolveFrictionStop(optionsRef.current.frictionStop), rotationStopSpeedRef.current) &&
+            speed > threshold &&
             !prefersReducedMotion();
           cancelNavigation();
           interruptMotion();
           if (canBrake) {
+            // A press can land just before the next frame. Keep the coast since the
+            // last frame pending so an immediate drag still grabs the displayed pose.
+            const startedAt = performance.now();
+            const dt = clamp((startedAt - coastAt) / 1000, 0, MAX_FRAME_DELTA_SECONDS);
+            const damping = resolveInertiaDamping(optionsRef.current.inertiaDamping, DRAG_INERTIA_DAMPING);
             rotationBrakeRef.current = {
-              yaw, pitch, startedAt: performance.now(), elapsed: 0,
-              duration: rotationBrakeDuration(speed),
+              ...stepCoast(speed, damping, threshold, dt),
+              yawDirection: yaw / speed,
+              pitchDirection: pitch / speed,
+              startedAt,
+              elapsed: 0,
             };
           }
         }
@@ -1191,15 +1207,14 @@ export const PanoramaViewRuntime = forwardRef<
         rotationBrakeRef.current = null;
       } else {
         const elapsed = (performance.now() - brake.startedAt) / 1000;
-        const travel = rotationBrakeTravel(brake.duration, brake.elapsed, elapsed);
-        brake.elapsed = elapsed;
+        const travel = advanceRotationBrake(brake, elapsed);
         if (travel > 0) {
-          const { yawClipped, pitchClipped } = applyRotationTravel(brake.yaw * travel, brake.pitch * travel);
-          if (yawClipped) brake.yaw = 0;
-          if (pitchClipped) brake.pitch = 0;
+          const { yawClipped, pitchClipped } = applyRotationTravel(brake.yawDirection * travel, brake.pitchDirection * travel);
+          if (yawClipped) brake.yawDirection = 0;
+          if (pitchClipped) brake.pitchDirection = 0;
           dirtyRef.current = true;
         }
-        if (elapsed >= brake.duration || (brake.yaw === 0 && brake.pitch === 0)) {
+        if (elapsed >= ROTATION_BRAKE_SECONDS || !brake.velocity || (brake.yawDirection === 0 && brake.pitchDirection === 0)) {
           rotationBrakeRef.current = null;
         }
       }
@@ -1219,6 +1234,7 @@ export const PanoramaViewRuntime = forwardRef<
         const damping = resolveInertiaDamping(optionsRef.current.inertiaDamping, DRAG_INERTIA_DAMPING);
         const threshold = Math.max(frictionStop, rotationStopSpeedRef.current);
         const step = stepCoast(rotationSpeed, damping, threshold, coastDelta(rotationCoastAtRef.current));
+        lastRotationStepAtRef.current = now;
         rotationCoastAtRef.current = null;
         if (resolveInertiaStrength(optionsRef.current.inertiaStrength) === 0 || step.travel === 0 && step.velocity === 0) {
           yawVelocityRef.current = pitchVelocityRef.current = 0;

@@ -466,11 +466,13 @@ test("the first mouse drag after a regrab starts at the displayed pose, includin
       const camera = cameraFor(view, rect.width, rect.height);
       let regrabbing = true;
       let releaseYaw = 0;
+      let applied = 0;
       const handle = {
         getView: () => view,
-        getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing }),
+        getPointerDragState: () => ({ revision: 1, anchored: true, brakeStep: regrabbing ? { yaw: 0, pitch: 0 } : undefined }),
         isInteractionLocked: () => false,
         applyViewDelta: (delta, options) => {
+          applied++;
           if (options?.pointerOrigin) {
             view = {
               ...view,
@@ -486,22 +488,180 @@ test("the first mouse drag after a regrab starts at the displayed pose, includin
         () => handle as PanoramaViewRuntimeHandle, "mouse");
       const start = { x: 800, y: 450 };
       drag.start(start, 100);
-      drag.move(start, start, 0.35, false, 104);
+      const jitter = { ...start, x: start.x - direction };
+      const nextJitter = { ...start, x: start.x + direction };
+      drag.move(jitter, start, 0.35, false, 104);
       drag.flush(1 / 120);
-      assert.equal(regrabbing, true, "unchanged coordinates must allow braking to continue");
+      drag.move(nextJitter, jitter, 0.35, false, 110);
+      drag.flush(1 / 120);
+      assert.equal(applied, 0, "jitter within 1.5px of the press must allow braking to continue");
 
       const displayed = { ...view, yaw: -direction * 179.9, pitch: 4.4 };
       view = displayed;
       if (releaseWithoutFrame) regrabbing = false; // Braking may finish before the first movement.
       const end = { x: start.x + direction * 12, y: start.y + 9 };
       const delta = new PointerDragAnchor(start, displayed, rect, camera).solve(end);
-      drag.move(end, start, 0.35, false, 112);
-      if (!releaseWithoutFrame) drag.flush(1 / 120);
-      drag.release(115);
+      drag.move(end, nextJitter, 0.35, false, 132);
       const expectedYaw = MathUtils.euclideanModulo(displayed.yaw + delta.yaw + 180, 360) - 180;
+      if (!releaseWithoutFrame) {
+        drag.flush(1 / 120);
+        assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8, "the first frame must apply the full displacement");
+        assert.equal(regrabbing, false);
+      }
+      drag.release(135);
       assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8);
       assert.ok(Math.abs(view.pitch - displayed.pitch - delta.pitch) < 1e-8);
       assert.equal(Math.sign(releaseYaw), -direction);
     }
   }
+});
+
+test("small mouse flicks coast through a regrab while slow adjustments still stop", () => {
+  const view = { yaw: 0, pitch: 0, fov: 75 };
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  const camera = cameraFor(view, rect.width, rect.height);
+  let regrabbing = false;
+  let velocity = 0;
+  let stopSpeed = 0;
+  const handle = {
+    getView: () => ({ ...view }),
+    getPointerDragState: () => ({ revision: 1, anchored: true, brakeStep: regrabbing ? { yaw: 0, pitch: 0 } : undefined }),
+    isInteractionLocked: () => false,
+    applyViewDelta: (delta, options) => {
+      if (options?.pointerOrigin) view.yaw = options.pointerOrigin.yaw + delta.yaw!;
+      if (options?.velocity) {
+        velocity = options.velocity.yaw;
+        stopSpeed = options.velocity.stopSpeed;
+      }
+      return true;
+    },
+  } satisfies Partial<PanoramaViewRuntimeHandle>;
+  const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+    () => handle as PanoramaViewRuntimeHandle, "mouse");
+  const start = { x: 800, y: 450 };
+  for (const [fps, speed] of [[60, 60], [60, 120], [60, 180], [30, 180]] as const) {
+    let previous = start;
+    drag.start(start, 0);
+    for (let i = 1; i <= fps / 10; i++) {
+      const point = { ...start, x: start.x - speed * i / fps };
+      drag.move(point, previous, 0.35, false, i * 1000 / fps);
+      drag.flush(1 / fps);
+      previous = point;
+    }
+    drag.release(100 + 1000 / fps);
+    if (speed === 60) assert.ok(velocity <= stopSpeed);
+    else assert.ok(velocity > stopSpeed, `${speed}px/s at ${fps}Hz should coast`);
+  }
+  regrabbing = true;
+  const before = view.yaw;
+  drag.start(start, 150);
+  drag.move({ ...start, x: 802 }, start, 0.35, false, 162);
+  drag.flush(1 / 60);
+  const first = view.yaw;
+  assert.ok(first < before);
+  drag.flush(1 / 60);
+  assert.ok(view.yaw < first, "a small first move should continue across sparse input frames");
+  drag.release(185);
+
+  drag.start(start, 200);
+  const jitter = { x: 801, y: 450 };
+  drag.move(jitter, start, 0.35, false, 260);
+  drag.move({ x: 808, y: 450 }, jitter, 0.35, false, 272);
+  drag.release(280);
+  assert.ok(velocity < -stopSpeed, "a brief flick after a hesitant regrab must use recent movement");
+
+  for (const pause of [0, 80]) {
+    drag.start(start, 300);
+    drag.move({ x: 812, y: 450 }, start, 0.35, false, 372);
+    drag.flush(1 / 60);
+    drag.release(375 + pause);
+    if (pause) assert.equal(velocity, 0, "holding after the movement cancels the flick");
+    else assert.ok(velocity < -stopSpeed, "a single move within the regrab interval can still coast");
+  }
+});
+
+test("releasing a mouse regrab with only jitter does not launch new inertia", () => {
+  const view = { yaw: 0, pitch: 0, fov: 75 };
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  const camera = cameraFor(view, rect.width, rect.height);
+  const handle = {
+    getView: () => view,
+    getPointerDragState: () => ({ revision: 1, anchored: true, brakeStep: { yaw: 1, pitch: 0 } }),
+    isInteractionLocked: () => false,
+    applyViewDelta: (delta, options) => {
+      assert.deepEqual(delta, {});
+      assert.deepEqual(options?.velocity, { yaw: 0, pitch: 0, stopSpeed: 0 });
+      return true;
+    },
+  } satisfies Partial<PanoramaViewRuntimeHandle>;
+  const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+    () => handle as PanoramaViewRuntimeHandle, "mouse");
+  const start = { x: 800, y: 450 };
+  const jitter = { ...start, x: 801 };
+  drag.start(start, 100);
+  drag.move(jitter, start, 0.35, false, 104);
+  drag.move({ ...start, x: 799 }, jitter, 0.35, false, 109);
+  drag.release(110);
+});
+
+test("a small same-direction mouse move keeps the brake moving until the drag catches up", () => {
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  const start = { x: 800, y: 450 };
+  for (const sign of [-1, 1]) {
+    let view = { yaw: 0, pitch: 0, fov: 75 };
+    let braking = true;
+    let releaseYaw = 0;
+    const camera = cameraFor(view, rect.width, rect.height);
+    const handle = {
+      getView: () => view,
+      getPointerDragState: () => ({
+        revision: 1, anchored: true,
+        brakeStep: braking ? { yaw: -sign * 0.8, pitch: 0 } : undefined,
+      }),
+      isInteractionLocked: () => false,
+      applyViewDelta: (delta, options) => {
+        braking = false;
+        if (options?.pointerOrigin) view = { ...view, yaw: options.pointerOrigin.yaw + delta.yaw! };
+        if (options?.velocity) releaseYaw = options.velocity.yaw;
+        return true;
+      },
+    } satisfies Partial<PanoramaViewRuntimeHandle>;
+    const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+      () => handle as PanoramaViewRuntimeHandle, "mouse");
+    for (const direction of [sign, -sign]) {
+      braking = true;
+      const initial = view.yaw;
+      const first = { ...start, x: start.x + direction * 2 };
+      const end = { ...start, x: start.x + direction * 19 };
+      drag.start(start, 0);
+      drag.move(first, start, 0.35, false, 16);
+      drag.flush(1 / 60);
+      if (direction === sign) {
+        assert.ok(braking, "a 2px start must not replace a faster aligned frame");
+        view = { ...view, yaw: initial - sign * 0.8 };
+      } else {
+        assert.ok(!braking && (view.yaw - initial) * direction < 0, "reverse immediately");
+      }
+      const before = view;
+      drag.move(end, first, 0.35, false, 32);
+      drag.flush(1 / 60);
+      assert.ok(!braking && (view.yaw - before.yaw) * direction < 0);
+      drag.release(36);
+      if (direction === sign) {
+        const expected = new PointerDragAnchor(first, before, rect, camera).solve(end);
+        assert.ok(Math.abs(view.yaw - before.yaw - expected.yaw) < 1e-8, "do not replay the first 2px");
+      }
+      assert.ok(releaseYaw * direction < 0);
+    }
+  }
+});
+
+test("short mouse flicks keep moving between strokes without boosting precision drags", () => {
+  const solve = (point: { x: number }) => ({ yaw: -point.x, pitch: 0 });
+  const flick = (distance: number) => pointerReleaseVelocity(
+    [{ x: 0, y: 0, at: 0 }, { x: distance, y: 0, at: 50 }], 52, solve, "mouse",
+  );
+  const fast = flick(15);
+  assert.ok(-fast.yaw >= 0.5 * 300 && -fast.yaw < 300);
+  assert.ok(Math.abs(flick(3).yaw) <= flick(3).stopSpeed);
 });

@@ -115,5 +115,5 @@ export function usePreviewTexture(
   });
 
   const failure = failed?.url === url && failed.renderer === renderer ? failed : undefined;
-  return { texture, failure, showDetail: showDetail || !sourceUrl };
+  return { texture, failure, pending: !!sourceUrl && !texture && !failure, showDetail: showDetail || !sourceUrl };
 }

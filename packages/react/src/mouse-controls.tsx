@@ -143,7 +143,7 @@ export function MouseControls({
       }
       const speed = resolveSpeed(optionsRef.current.rotateSpeed, DEFAULT_ROTATE_SPEED);
       syncActive(false, event.pointerType === "mouse" && speed > 0);
-      drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event));
+      drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event), event.pointerType);
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -200,11 +200,19 @@ export function MouseControls({
 
     const releasePointer = (event: PointerEvent) => {
       pending.delete(event.pointerId);
-      if (!pointersRef.current.has(event.pointerId)) {
-        return;
+      const previous = pointersRef.current.get(event.pointerId);
+      if (!previous) return;
+      if (event.type === "pointerup") {
+        const at = pointerAt(event);
+        // The last mouse position can arrive on pointerup without a matching move.
+        if (event.pointerType === "mouse" && (event.clientX !== previous.x || event.clientY !== previous.y)) {
+          const speed = resolveSpeed(optionsRef.current.rotateSpeed, DEFAULT_ROTATE_SPEED);
+          drag.move({ x: event.clientX, y: event.clientY }, previous, speed, optionsRef.current.invert, at);
+        }
+        drag.release(at);
+      } else {
+        drag.clear();
       }
-      if (event.type === "pointerup") drag.release(pointerAt(event));
-      else drag.clear();
       pointersRef.current.delete(event.pointerId);
       if (element.hasPointerCapture?.(event.pointerId)) {
         element.releasePointerCapture?.(event.pointerId);
