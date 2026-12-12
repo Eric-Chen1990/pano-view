@@ -1,3 +1,4 @@
+import { useThree } from "@react-three/fiber";
 import type { ResolvedChromaKey } from "../../../../shared/chroma-key";
 import { injectChromaKey } from "./chroma-key-shader";
 import { WebGPUPanoBasicMaterial } from "./webgpu-material";
@@ -6,6 +7,7 @@ import { useContext, useLayoutEffect, useMemo } from "react";
 import {
   Matrix4,
   Vector2,
+  Vector3,
   Vector4,
   type MeshBasicMaterial,
   type Side,
@@ -13,11 +15,12 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from "three";
 import { markPanoClaritySource } from "./clarity-pass";
-import { PanoFilterHostContext, usePanoFilterSnapshot } from "./host";
+import { PanoFilterHostContext, usePanoFilterCompare, usePanoFilterSnapshot } from "./host";
 import {
   injectPanoColorAdjustmentsShader,
   injectPanoColorMatrixShader,
   injectPanoFilterShader,
+  injectPanoFilterCompareShader,
 } from "./shaders";
 import type { PanoColorMatrix } from "./presets";
 
@@ -79,7 +82,9 @@ function WebGLPanoBasicMaterial({
   ...props
 }: PanoBasicMaterialProps) {
   const host = useContext(PanoFilterHostContext);
+  const invalidate = useThree((state) => state.invalidate);
   const snapshot = usePanoFilterSnapshot();
+  const compare = usePanoFilterCompare(snapshot) && target === "panorama";
   const preset =
     snapshot.enabled && target === "panorama" ? snapshot.preset : "none";
   const matrix =
@@ -94,6 +99,8 @@ function WebGLPanoBasicMaterial({
   const hasAdjustments = adjustments !== null;
   const hasChromaKey = Boolean(chromaKey);
   const keyUniform = useMemo(() => ({ value: new Vector4() }), []);
+  const styleUniform = useMemo(() => ({ value: new Vector3() }), []);
+  const compareUniform = useMemo(() => ({ value: 0 }), []);
   const intensityUniform = useMemo(() => ({ value: 1 }), []);
   const matrixUniform = useMemo(() => ({ value: new Matrix4() }), []);
   const offsetUniform = useMemo(() => ({ value: new Vector4() }), []);
@@ -109,10 +116,15 @@ function WebGLPanoBasicMaterial({
       if (preset !== "none") {
         injectPanoFilterShader(shader, preset);
         shader.uniforms.uPanoFilterIntensity = intensityUniform;
+        shader.uniforms.uPanoFilterStyle = styleUniform;
       }
       if (adjustmentUniforms) {
         injectPanoColorAdjustmentsShader(shader);
         Object.assign(shader.uniforms, adjustmentUniforms);
+      }
+      if (compare) {
+        injectPanoFilterCompareShader(shader);
+        shader.uniforms.uPanoFilterCompareEdge = compareUniform;
       }
       if (hasMatrix) {
         injectPanoColorMatrixShader(shader);
@@ -121,12 +133,13 @@ function WebGLPanoBasicMaterial({
         shader.uniforms.uPanoColorMatrixIntensity = intensityUniform;
       }
     };
-    compile.toString = () => `pano-filter:${preset}:matrix:${hasMatrix}:adjustments:${hasAdjustments}:chromaKey:${hasChromaKey}`;
+    compile.toString = () => `pano-filter:${preset}:matrix:${hasMatrix}:adjustments:${hasAdjustments}:chromaKey:${hasChromaKey}:compare:${compare}`;
     return compile;
-  }, [hasChromaKey, keyUniform, preset, hasMatrix, hasAdjustments, intensityUniform, matrixUniform, offsetUniform, adjustmentUniforms]);
+  }, [compare, compareUniform, styleUniform, hasChromaKey, keyUniform, preset, hasMatrix, hasAdjustments, intensityUniform, matrixUniform, offsetUniform, adjustmentUniforms]);
   useLayoutEffect(() => {
     if (chromaKey) keyUniform.value.set(chromaKey.cb, chromaKey.cr, chromaKey.threshold, chromaKey.smoothing);
     intensityUniform.value = snapshot.intensity;
+    styleUniform.value.set(...snapshot.styleValues);
     if (matrix) {
       const values = matrixUniforms(matrix);
       matrixUniform.value = values.matrix;
@@ -137,27 +150,31 @@ function WebGLPanoBasicMaterial({
         adjustments.exposure, adjustments.saturation, adjustments.contrast, adjustments.clarity,
       );
     }
-  }, [chromaKey, keyUniform, matrix, snapshot.intensity, adjustments, intensityUniform, matrixUniform, offsetUniform, adjustmentUniforms]);
-  const bindClarity = useMemo<MeshBasicMaterial["onBeforeRender"] | undefined>(() => {
-    if (!adjustmentUniforms || !host) return undefined;
+    invalidate();
+  }, [chromaKey, keyUniform, matrix, invalidate, snapshot.intensity, snapshot.styleValues, styleUniform, adjustments, intensityUniform, matrixUniform, offsetUniform, adjustmentUniforms]);
+  const bindView = useMemo<MeshBasicMaterial["onBeforeRender"] | undefined>(() => {
+    if ((!adjustmentUniforms && !compare) || !host) return undefined;
     const viewport = new Vector4();
     return (renderer, _scene, camera) => {
+      renderer.getCurrentViewport(viewport);
+      if (compare) compareUniform.value = viewport.x + viewport.z * host.split.get();
+      if (!adjustmentUniforms) return;
       const view = host.clarityViews.get(camera);
       const active = view && view.output === renderer.getRenderTarget() &&
-        view.viewport.equals(renderer.getCurrentViewport(viewport));
+        view.viewport.equals(viewport);
       adjustmentUniforms.uPanoClarityMap.value = active ? view.target.texture : null;
       adjustmentUniforms.uPanoClarityViewport.value = active ? view.viewport : EMPTY_VIEWPORT;
       adjustmentUniforms.uPanoClarityTexel.value = active ? view.texel : EMPTY_TEXEL;
     };
-  }, [host, adjustmentUniforms]);
+  }, [host, adjustmentUniforms, compare, compareUniform]);
   return (
     <meshBasicMaterial
-      key={`${preset}:${hasMatrix}:${hasAdjustments}:${hasChromaKey}`}
+      key={`${preset}:${hasMatrix}:${hasAdjustments}:${hasChromaKey}:compare:${compare}`}
       toneMapped={false}
       {...props}
       ref={target === "panorama" ? markPanoClaritySource : undefined}
       onBeforeCompile={onBeforeCompile}
-      onBeforeRender={bindClarity}
+      onBeforeRender={bindView}
     />
   );
 }

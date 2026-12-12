@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
+import { FILTER_CATEGORIES, getFilterStyleParameters } from "../src/pano-filter/catalog";
+import { createPanoFilterHost, setPanoFilterSnapshot } from "../src/pano-filter/host";
 import { clarityBufferSize } from "../src/pano-filter/clarity-pass";
 import {
   isPanoFilterActive,
+  PANO_FILTER_PRESETS,
   resolvePanoFilterSnapshot,
 } from "../src/pano-filter/presets";
 import {
   injectPanoColorAdjustmentsShader,
   injectPanoColorMatrixShader,
   injectPanoFilterShader,
+  injectPanoFilterCompareShader,
 } from "../src/pano-filter/shaders";
 
 test("adjustments default to neutral and normalize each finite value independently", () => {
@@ -53,4 +57,48 @@ test("clarity buffers are half-size and bounded per view", () => {
   const [width, height] = clarityBufferSize(4096, 2160);
   assert.ok(width * height <= 524_288);
   assert.ok(Math.abs(width / height - 4096 / 2160) < 0.01);
+});
+
+test("every named look belongs to one category and has a WebGL implementation", () => {
+  const categories = FILTER_CATEGORIES.flatMap(({ presets }) => [...presets]);
+  const presets = PANO_FILTER_PRESETS.filter((name) => name !== "none");
+  assert.deepEqual(categories.sort(), [...presets].sort());
+  for (const preset of presets) {
+    const shader = { ...ShaderLib.basic, uniforms: {} } as WebGLProgramParametersWithUniforms;
+    injectPanoFilterShader(shader, preset);
+    assert.match(shader.fragmentShader, /vec3 applyPanoFilter/);
+    const parameters = getFilterStyleParameters(preset);
+    assert.ok(parameters.length <= 3);
+    assert.deepEqual(resolvePanoFilterSnapshot({ preset }).styleValues.slice(0, parameters.length),
+      parameters.map(({ initial }) => initial));
+  }
+});
+
+test("creative parameters use per-style defaults and clamp or round supplied values", () => {
+  assert.deepEqual(resolvePanoFilterSnapshot({
+    preset: "oilPainting",
+    styleParams: { brushSize: -3, thickness: NaN, canvasTexture: 1.2, colorLevels: 10 },
+  }).styleValues, [0, 0.5, 1]);
+  assert.deepEqual(resolvePanoFilterSnapshot({
+    preset: "paperCut", styleParams: { colorLevels: 7.6 },
+  }).styleValues, [8, 0.5, 0]);
+});
+
+test("comparison captures the original before filter stages and restores it after the matrix", () => {
+  const shader = { ...ShaderLib.basic, uniforms: {} } as WebGLProgramParametersWithUniforms;
+  injectPanoFilterShader(shader, "oilPainting");
+  injectPanoColorAdjustmentsShader(shader);
+  injectPanoFilterCompareShader(shader);
+  injectPanoColorMatrixShader(shader);
+  const source = shader.fragmentShader;
+  assert.ok(source.indexOf("vec4 panoOriginal = diffuseColor") < source.indexOf("diffuseColor.rgb = applyPanoAdjustments"));
+  assert.ok(source.indexOf("gl_FragColor = mix") < source.indexOf("linearToOutputTexel(panoOriginal)"));
+
+  const host = createPanoFilterHost();
+  setPanoFilterSnapshot(host, resolvePanoFilterSnapshot({ compare: true }));
+  host.split.change(0.72);
+  setPanoFilterSnapshot(host, resolvePanoFilterSnapshot({ compare: true, enabled: false }));
+  assert.equal(host.split.get(), 0.72);
+  setPanoFilterSnapshot(host, resolvePanoFilterSnapshot({ compare: false }));
+  assert.equal(host.split.get(), 0.5);
 });

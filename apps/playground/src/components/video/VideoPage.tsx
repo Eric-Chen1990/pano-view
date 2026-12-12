@@ -9,12 +9,12 @@ import {
   type PanoVideoCaptionAppearance,
   type PanoVideoControlButton,
   type PanoVideoControlsOptions,
-  type PanoVideoTrack,
   type PanoVideoVariant,
   type PanoVideoVROptions,
 } from "@ericchen1990/pano-view";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { cn } from "../../cn";
+import { SPACE_WALK_TRACKS, SPACE_WALK_VARIANTS } from "../../constants";
 import {
   controlInputClassName,
   controlLabelClassName,
@@ -35,9 +35,7 @@ const HLS_SAMPLE = "https://storage.web-3d.tech/videos/ZyCNIoP5er5jEpgDwHvHKo6zJ
 const HLS_EXAMPLE_URL = "/your-360-video/master.m3u8";
 const exampleSource = fullSource.split(HLS_SAMPLE).join(HLS_EXAMPLE_URL);
 const QUALITY_PATH = "/fixtures/360video/quality";
-const SPACE_WALK_PATH = "/fixtures/360video/space-walk-v1";
 const AUTO_VARIANT = "auto";
-const DEFAULT_FILE_VARIANT = "960";
 const MOBILE_VARIANTS: readonly PanoVideoVariant[] = [
   {
     id: AUTO_VARIANT,
@@ -47,46 +45,7 @@ const MOBILE_VARIANTS: readonly PanoVideoVariant[] = [
   { id: "4k", label: "4K (3840 × 2048)", sources: [{ src: `${QUALITY_PATH}/4k.m3u8` }] },
 ];
 
-const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
-  {
-    id: DEFAULT_FILE_VARIANT,
-    label: "960 × 512",
-    width: 960,
-    height: 512,
-    poster: `${SPACE_WALK_PATH}/poster.jpg`,
-    sources: [
-      { src: `${SPACE_WALK_PATH}/video-960x512.mp4`, type: "video/mp4" },
-      { src: `${SPACE_WALK_PATH}/video-960x512.webm`, type: "video/webm" },
-    ],
-  },
-  {
-    id: "1920",
-    label: "1920 × 1024",
-    width: 1920,
-    height: 1024,
-    poster: `${SPACE_WALK_PATH}/poster.jpg`,
-    sources: [
-      { src: `${SPACE_WALK_PATH}/video-1920x1024.mp4`, type: "video/mp4" },
-      { src: `${SPACE_WALK_PATH}/video-1920x1024.webm`, type: "video/webm" },
-    ],
-  },
-];
-
-const FILE_TRACKS: readonly PanoVideoTrack[] = [
-  {
-    src: `${SPACE_WALK_PATH}/captions-en.vtt`,
-    srcLang: "en",
-    label: "English",
-    default: true,
-  },
-  {
-    src: `${SPACE_WALK_PATH}/captions-zh.vtt`,
-    srcLang: "zh",
-    label: "中文",
-  },
-];
-
-const HLS_TRACKS = FILE_TRACKS.map((track) => ({
+const HLS_TRACKS = SPACE_WALK_TRACKS.map((track) => ({
   ...track,
   src: `/fixtures/360video/hls-${track.srcLang}.vtt`,
 }));
@@ -118,8 +77,8 @@ function buildVideoSnippet(
   vr: PanoVideoVROptions,
 ): string {
   const defaultTrack = captionLang === "zh" ? "zh" : "en";
-  const tracks = profile === "files" ? FILE_TRACKS : HLS_TRACKS;
-  const variants = profile === "files" ? VIDEO_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined;
+  const tracks = profile === "files" ? SPACE_WALK_TRACKS : HLS_TRACKS;
+  const variants = profile === "files" ? SPACE_WALK_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined;
   const sourceProps = variants ? [
     profile === "files" ? "        autoQuality" : `        defaultVariantId="${AUTO_VARIANT}"`,
     ...(profile === "mobile" ? [`        fallbackVariantId="${AUTO_VARIANT}"`, '        crossOrigin="anonymous"'] : []),
@@ -187,7 +146,7 @@ export function VideoPage() {
   const [playbackMessage, setPlaybackMessage] = useState<LocalizedMessage | null>(null);
 
   const tracks = useMemo(() => {
-    const sourceTracks = profile === "files" ? FILE_TRACKS : HLS_TRACKS;
+    const sourceTracks = profile === "files" ? SPACE_WALK_TRACKS : HLS_TRACKS;
     if (captionLang === "off") return sourceTracks;
     return sourceTracks.map((track) => ({
       ...track,
@@ -381,7 +340,7 @@ export function VideoPage() {
               vr={vr}
               src={profile === "desktop" ? HLS_SAMPLE : undefined}
               crossOrigin={profile === "files" ? undefined : "anonymous"}
-              variants={profile === "files" ? VIDEO_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined}
+              variants={profile === "files" ? SPACE_WALK_VARIANTS : profile === "mobile" ? MOBILE_VARIANTS : undefined}
               onError={({ source, error }) => {
                 if (error instanceof DOMException && error.name === "NotAllowedError") return;
                 setPlaybackMessage(message("Could not load {name}.", { name: source }));

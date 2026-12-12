@@ -2403,6 +2403,75 @@ disable all filtering. `preset="none"` disables the built-in preset.
 | `watercolor` | Soft pigment on paper |
 | `cartoon` | Cel shading with outlines |
 | `crosshatch` | Luminance hatching |
+| `oilPainting` | Painted color blocks and canvas strokes |
+| `inkWash` | Ink, paper fibers, and white space |
+| `pointillism` | Irregular pigment dots |
+| `woodcut` | High contrast and carved lines |
+| `halftone` | Comic-book dots and ink outlines |
+| `cyanotype` | Prussian-blue print |
+| `paperCut` | Layered paper colors and shadows |
+| `neon` | Colored luminous contours |
+
+### Creative parameters and original comparison
+
+Use `styleParams` (`PanoFilterStyleParams`) to tune the selected look. Continuous
+values range from 0 to 1. `colorLevels` takes integers from 2 to 12. Omitted values
+use the preset defaults. Parameters for other looks are ignored.
+
+| Preset | Style parameters |
+|---|---|
+| `vintage` | `grain` |
+| `pencil` / `coloredPencil` | `lineStrength`, `paperGrain` |
+| `crayon` | `strokeTexture`, `colorLevels` |
+| `crosshatch` | `hatchDensity`, `lineStrength` |
+| `watercolor` | `colorBlocks`, `paperGrain` |
+| `cartoon` | `colorLevels`, `outlineStrength` |
+| `oilPainting` | `brushSize`, `thickness`, `canvasTexture` |
+| `inkWash` | `inkDensity`, `bleed`, `whiteSpace` |
+| `pointillism` | `dotSize`, `dotDensity` |
+| `woodcut` | `threshold`, `hatchDensity` |
+| `halftone` | `dotSize`, `outlineStrength` |
+| `cyanotype` | `blueDepth`, `paperGrain` |
+| `paperCut` | `colorLevels`, `shadowStrength` |
+| `neon` | `glowStrength`, `outlineWidth`, `hue` |
+
+```tsx
+import { useState } from "react";
+import { PanoFilter, PanoViewer, Sphere, type PanoFilterProps } from "@ericchen1990/pano-view";
+import { PanoFilterControls } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/styles.css";
+import "@ericchen1990/pano-view/ui/styles.css";
+
+export function FilterExample() {
+  const [filter, setFilter] = useState<PanoFilterProps>({
+    preset: "oilPainting",
+    styleParams: { brushSize: 0.65, thickness: 0.8, canvasTexture: 0.35 },
+    compare: true,
+  });
+
+  return (
+    <>
+      <PanoViewer style={{ height: 560 }}>
+        <PanoFilter {...filter} />
+        <Sphere src="/panorama.webp" />
+      </PanoViewer>
+      <PanoFilterControls value={filter} onChange={setFilter} />
+    </>
+  );
+}
+```
+
+Set `compare` to show a draggable divider with the untreated panorama on
+the left and the finished look on the right. Both sides share one camera and
+video frame. Comparison pauses in VR and resumes on exit. When `PanoCompare` is
+showing two panorama sources, its divider takes precedence.
+
+The optional `PanoFilterControls` accepts preview URLs keyed by preset in
+`thumbnails`, a `translate` callback for localizing labels, and a `className` for
+styling the panel with `--pano-filter-*` CSS variables. Pass
+`showPreviewModes={false}` and place `PanoFilterPreviewModes` near the viewer
+if you want the preview actions beside the panorama. Try the
+[Playground filter demo](https://pano-view-playground.vercel.app/filters).
 
 ### Real-time color adjustments
 

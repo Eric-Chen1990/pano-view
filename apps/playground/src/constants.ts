@@ -1,7 +1,8 @@
 import type {
   SceneTransitionPreset,
-  PanoFilterPreset,
   PanoViewerState,
+  PanoVideoTrack,
+  PanoVideoVariant,
   TileLoadProgress,
 } from "@ericchen1990/pano-view";
 import type { CubemapViewerConfig } from "@ericchen1990/pano-view/data";
@@ -18,6 +19,48 @@ export const INITIAL_PROGRESS: TileLoadProgress = {
 };
 
 export const SEQUENCE_SPRITE = "/fixtures/hotspots/sequence-sprite.svg";
+
+const SPACE_WALK_PATH = "/fixtures/360video/space-walk-v1";
+export const SPACE_WALK_MP4 = `${SPACE_WALK_PATH}/video-960x512.mp4`;
+
+export const SPACE_WALK_VARIANTS: readonly PanoVideoVariant[] = [
+  {
+    id: "960",
+    label: "960 × 512",
+    width: 960,
+    height: 512,
+    poster: `${SPACE_WALK_PATH}/poster.jpg`,
+    sources: [
+      { src: SPACE_WALK_MP4, type: "video/mp4" },
+      { src: `${SPACE_WALK_PATH}/video-960x512.webm`, type: "video/webm" },
+    ],
+  },
+  {
+    id: "1920",
+    label: "1920 × 1024",
+    width: 1920,
+    height: 1024,
+    poster: `${SPACE_WALK_PATH}/poster.jpg`,
+    sources: [
+      { src: `${SPACE_WALK_PATH}/video-1920x1024.mp4`, type: "video/mp4" },
+      { src: `${SPACE_WALK_PATH}/video-1920x1024.webm`, type: "video/webm" },
+    ],
+  },
+];
+
+export const SPACE_WALK_TRACKS: readonly PanoVideoTrack[] = [
+  {
+    src: `${SPACE_WALK_PATH}/captions-en.vtt`,
+    srcLang: "en",
+    label: "English",
+    default: true,
+  },
+  {
+    src: `${SPACE_WALK_PATH}/captions-zh.vtt`,
+    srcLang: "zh",
+    label: "中文",
+  },
+];
 
 export const CUBE_VIEWER_CONFIG = {
   type: "tile",
@@ -102,34 +145,6 @@ export const TRANSITION_PRESET_GROUPS: Array<{
       { value: "verticalOpen", label: "Vertical open" },
       { value: "horizontalOpen", label: "Horizontal open" },
       { value: "ellipticZoomOpen", label: "Elliptic + zoom" },
-    ],
-  },
-];
-
-export const FILTER_PRESET_GROUPS: Array<{
-  label: string;
-  presets: Array<{ value: PanoFilterPreset; label: string }>;
-}> = [
-  {
-    label: "Tone",
-    presets: [
-      { value: "none", label: "None" },
-      { value: "grayscale", label: "Grayscale" },
-      { value: "sepia", label: "Sepia" },
-      { value: "vintage", label: "Vintage" },
-      { value: "cool", label: "Cool" },
-      { value: "warm", label: "Warm" },
-    ],
-  },
-  {
-    label: "Artistic",
-    presets: [
-      { value: "pencil", label: "Pencil" },
-      { value: "coloredPencil", label: "Colored pencil" },
-      { value: "crayon", label: "Crayon" },
-      { value: "watercolor", label: "Watercolor" },
-      { value: "cartoon", label: "Cartoon" },
-      { value: "crosshatch", label: "Crosshatch" },
     ],
   },
 ];

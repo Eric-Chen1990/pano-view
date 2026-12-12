@@ -166,9 +166,9 @@ export const PAGE_META = {
       "Explore immersive panorama viewing with Pano View. Try WebXR and mobile viewing options on supported browsers and devices.",
   },
   "/filters": {
-    title: "Panorama Color Adjustments Demo | Pano View",
+    title: "Creative Panorama Filters Demo | Pano View",
     description:
-      "Adjust exposure, saturation, contrast, and clarity on 360° images, tiles, and video with Pano View.",
+      "Try artistic filters and color adjustments on 360° panoramas and video with a draggable original comparison.",
   },
 } as const;
 

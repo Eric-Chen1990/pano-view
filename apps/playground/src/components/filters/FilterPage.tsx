@@ -8,19 +8,20 @@ import {
   Tile,
   WebVR,
   usePanoViewer,
-  type PanoColorAdjustments,
+  PANO_FILTER_PRESETS,
+  type PanoFilterProps,
   type PanoFilterPreset,
-  type PanoVideoVariant,
 } from "@ericchen1990/pano-view";
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { cubeTileProps, FILTER_PRESET_GROUPS } from "../../constants";
+import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { cubeTileProps, SPACE_WALK_TRACKS, SPACE_WALK_VARIANTS } from "../../constants";
+import { PanoFilterControls, PanoFilterPreviewModes } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/ui/styles.css";
 import { cn } from "../../cn";
 import {
-  controlInputClassName,
-  controlLabelClassName,
   pageControlsClassName,
   pageSectionClassName,
   playgroundViewerHeight,
+  playgroundSplitDemoClassName,
   segmentedButtonActiveClassName,
   segmentedButtonClassName,
   shellClassName,
@@ -42,37 +43,19 @@ const SOURCES = [
 ] as const;
 type SourceKind = (typeof SOURCES)[number]["id"];
 
-const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
-  { width: 1024, height: 512 },
-  { width: 1920, height: 960 },
-].map(({ width, height }) => {
-  const base = `/fixtures/360video/1/video-${width}x${height}`;
-  return {
-    id: String(width),
-    label: `${width} × ${height}`,
-    poster: `${base}-poster.jpg`,
-    sources: [
-      { src: `${base}.mp4`, type: "video/mp4" },
-      { src: `${base}.webm`, type: "video/webm" },
-    ],
-  };
-});
+const VIDEO_TRACKS = SPACE_WALK_TRACKS.filter((track) => track.srcLang === "en");
 
-const VIDEO_TRACKS = [
-  { src: "/fixtures/360video/1/en.vtt", srcLang: "en", label: "English", default: true },
-];
+const THUMBNAILS = Object.fromEntries(PANO_FILTER_PRESETS.map((preset) => [
+  preset, `/fixtures/creative-filters-v1/${preset}.webp`,
+])) as Record<PanoFilterPreset, string>;
 
-const ADJUSTMENTS = [
-  { key: "exposure", label: "Exposure", limit: 2, unit: " EV" },
-  { key: "saturation", label: "Saturation", limit: 1, unit: "" },
-  { key: "contrast", label: "Contrast", limit: 1, unit: "" },
-  { key: "clarity", label: "Clarity", limit: 1, unit: "" },
-] as const;
+const DEMO_HEIGHT = "clamp(270px, 40svh, 380px)";
+type Renderer = "auto" | "webgl";
 
 function FilterSource({ source }: { source: SourceKind }) {
   return source === "tile"
     ? <Tile {...TILE_PROPS} />
-    : <PanoVideo loop muted variants={VIDEO_VARIANTS} tracks={VIDEO_TRACKS} />;
+    : <PanoVideo loop muted variants={SPACE_WALK_VARIANTS} tracks={VIDEO_TRACKS} />;
 }
 
 function FilterHotspots() {
@@ -105,23 +88,19 @@ function FilterHotspots() {
 
 function buildFilterSnippet(
   source: SourceKind,
-  preset: PanoFilterPreset,
-  intensity: number,
-  adjustments: PanoColorAdjustments,
-  enabled: boolean,
+  filter: PanoFilterProps,
+  renderer: Renderer,
 ): string {
   const component = SOURCES.find((option) => option.id === source)!.component;
   const sourceProps = source === "tile"
     ? TILE_PROPS
-    : { variants: VIDEO_VARIANTS, tracks: VIDEO_TRACKS, loop: true, muted: true };
-  const sourceAttributes = Object.entries(sourceProps)
+    : { variants: SPACE_WALK_VARIANTS, tracks: VIDEO_TRACKS, loop: true, muted: true };
+  const attributes = (values: object) => Object.entries(values)
+    .filter(([, value]) => value !== undefined)
     .map(([key, value]) => typeof value === "string"
       ? `        ${key}=${JSON.stringify(value)}`
       : `        ${key}={${JSON.stringify(value)}}`)
     .join("\n");
-  const adjustmentLiteral = ADJUSTMENTS.map(({ key }) =>
-    `${key}: ${adjustments[key] ?? 0}`,
-  ).join(", ");
 
   return `import {
   GraphicHotspot,
@@ -134,15 +113,12 @@ import "@ericchen1990/pano-view/styles.css";
 
 export function PanoramaFilter() {
   return (
-    <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+    <PanoViewer renderer="${renderer}" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
       <PanoFilter
-        adjustments={{ ${adjustmentLiteral} }}
-        enabled={${enabled}}
-        preset="${preset}"
-        intensity={${intensity}}
+${attributes(filter)}
       />
       <${component}
-${sourceAttributes}
+${attributes(sourceProps)}
       />
       <ImageHotspot
         id="filter-image-marker"
@@ -170,153 +146,72 @@ ${sourceAttributes}
 export function FilterPage() {
   const { t } = usePlaygroundLanguage();
   const [source, setSource] = useState<SourceKind>("tile");
-  const [preset, setPreset] = useState<PanoFilterPreset>("none");
-  const [intensity, setIntensity] = useState(1);
-  const [adjustments, setAdjustments] = useState<PanoColorAdjustments>({});
-  const [showOriginal, setShowOriginal] = useState(false);
+  const [filter, setFilter] = useState<PanoFilterProps>({ preset: "none", intensity: 1 });
+  const [renderer, setRenderer] = useState<Renderer>("auto");
   const viewer = usePanoViewer();
   const vr = useSyncExternalStore(viewer.subscribeVR, viewer.getVRState, viewer.getVRState);
-  const snippet = useMemo(
-    () => buildFilterSnippet(source, preset, intensity, adjustments, !showOriginal),
-    [intensity, preset, source, adjustments, showOriginal],
-  );
+  const snippet = useMemo(() => buildFilterSnippet(source, filter, renderer), [source, filter, renderer]);
 
   return (
     <main className={shellClassName}>
       <SiteHeader />
-      <section
-        aria-labelledby="filter-bench-title"
-        className={cn(pageSectionClassName, "mt-8")}
-      >
+      <section aria-labelledby="filter-bench-title" className={cn(pageSectionClassName, "mt-8")}>
         <ExamplePageHeading
           id="filter-bench-title"
-          title={t("Real-time color adjustments")}
-          description={t("Adjust exposure, color and local detail on panoramic images and video.")}
+          title={t("Creative panorama filters")}
+          description={t("Explore illustrated, printed, and photographic looks on a panorama or 360° video.")}
         />
-        <div className={pageControlsClassName}>
-          <div className={controlLabelClassName}>{t("Panorama source")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Panorama source")}>
-              {SOURCES.map(({ id, label }) => (
-                <button
-                  aria-pressed={source === id}
-                  className={cn(segmentedButtonClassName, source === id && segmentedButtonActiveClassName)}
-                  key={id}
-                  onClick={() => setSource(id)}
-                  type="button"
-                >
-                  {t(label)}
-                </button>
-              ))}
-            </div>
+        <div className={cn(pageControlsClassName, "items-center")}>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Panorama source")}>
+            {SOURCES.map(({ id, label }) => (
+              <button
+                aria-pressed={source === id}
+                className={cn(segmentedButtonClassName, source === id && segmentedButtonActiveClassName)}
+                key={id}
+                onClick={() => setSource(id)}
+                type="button"
+              >
+                {t(label)}
+              </button>
+            ))}
           </div>
-          <button
-            aria-pressed={showOriginal}
-            className={cn(segmentedButtonClassName, showOriginal && segmentedButtonActiveClassName)}
-            onClick={() => setShowOriginal((current) => !current)}
-            type="button"
-          >{t("Show original")}</button>
-          <button
-            className={segmentedButtonClassName}
-            onClick={() => {
-              setAdjustments({});
-              setPreset("none");
-              setIntensity(1);
-              setShowOriginal(false);
-            }}
-            type="button"
-          >{t("Reset filters")}</button>
+          <label className="flex items-center gap-2 text-xs text-[#a9c0c5]">
+            {t("Renderer")}
+            <select className="rounded border border-line bg-[#0a1c20] px-2 py-1.5 text-ink" value={renderer}
+              onChange={(event) => setRenderer(event.currentTarget.value === "webgl" ? "webgl" : "auto")}>
+              <option value="auto">{t("Auto")}</option>
+              <option value="webgl">WebGL</option>
+            </select>
+          </label>
+          <PanoFilterPreviewModes value={filter} onChange={setFilter} translate={t} className="sm:ml-auto" />
           {vr.available ? (
-            <button
-              className={segmentedButtonClassName}
-              onClick={() => void (vr.enabled ? viewer.exitVR() : viewer.enterVR())}
-              type="button"
-            >
+            <button className={segmentedButtonClassName} type="button"
+              onClick={() => void (vr.enabled ? viewer.exitVR() : viewer.enterVR())}>
               {vr.enabled ? t("Exit VR") : t("Enter VR")}
             </button>
           ) : null}
         </div>
-        <div className={pageControlsClassName} role="group" aria-label={t("Color adjustments")}>
-          {ADJUSTMENTS.map(({ key, label, limit, unit }) => (
-            <label key={key} className={controlLabelClassName}>
-              {t(label)} {(adjustments[key] ?? 0).toFixed(2)}{unit}
-              <input
-                aria-label={t(label)}
-                className={cn(controlInputClassName, "w-28")}
-                max={limit}
-                min={-limit}
-                onChange={(event) => {
-                  const next = Number(event.currentTarget.value);
-                  setAdjustments((current) => ({ ...current, [key]: next }));
-                }}
-                step={0.01}
-                type="range"
-                value={adjustments[key] ?? 0}
-              />
-            </label>
-          ))}
-        </div>
-        <div className="bg-[#020607]">
-          <PlaygroundVRViewer
-            viewer={viewer}
-            aria-label={t("Panorama filter demo")}
-            style={{ height: playgroundViewerHeight }}
+        <div className={cn(playgroundSplitDemoClassName, "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
+          <div
+            className="sticky top-0 z-10 h-(--filter-mobile-height) min-w-0 bg-[#020607] lg:static lg:h-(--filter-desktop-height)"
+            style={{ "--filter-mobile-height": DEMO_HEIGHT, "--filter-desktop-height": playgroundViewerHeight } as CSSProperties}
           >
-            <WebVR />
-            <PanoFilter
-              adjustments={adjustments}
-              enabled={!showOriginal}
-              intensity={intensity}
-              preset={preset}
-            />
-            <FilterSource source={source} />
-            <FilterHotspots />
-          </PlaygroundVRViewer>
+            <PlaygroundVRViewer key={renderer} viewer={viewer} renderer={renderer}
+              aria-label={t("Panorama filter demo")} style={{ height: "100%" }}>
+              <WebVR />
+              <PanoFilter {...filter} />
+              <FilterSource source={source} />
+              <FilterHotspots />
+            </PlaygroundVRViewer>
+          </div>
+          <PanoFilterControls value={filter} onChange={setFilter} thumbnails={THUMBNAILS} translate={t} showPreviewModes={false}
+            className="border-t border-line lg:h-[clamp(420px,68dvh,640px)] lg:overflow-y-auto lg:border-t-0 lg:border-l" />
         </div>
-        <div className={pageControlsClassName}>
-          <label className={controlLabelClassName}>{t("Preset intensity") + " "}{Math.round(intensity * 100)}%
-            <input
-              aria-label={t("Filter intensity")}
-              className={cn(controlInputClassName, "w-40")}
-              max={1}
-              min={0}
-              onChange={(event) => setIntensity(Number(event.target.value))}
-              step={0.01}
-              type="range"
-              value={intensity}
-            />
-          </label>
-        </div>
-        <div className="grid gap-4 border-b border-[#244047] px-6 py-4">
-          {FILTER_PRESET_GROUPS.map((group) => (
-            <div className="grid gap-2" key={group.label}>
-              <p className="m-0 font-mono text-[0.68rem] font-semibold tracking-[0.1em] text-[#75cbd3] uppercase">
-                {t(group.label)}
-              </p>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("{category} filters", { category: t(group.label) })}>
-                {group.presets.map((entry) => (
-                  <button
-                    aria-pressed={preset === entry.value}
-                    className={cn(
-                      segmentedButtonClassName,
-                      preset === entry.value && segmentedButtonActiveClassName,
-                    )}
-                    key={entry.value}
-                    onClick={() => setPreset(entry.value)}
-                    type="button"
-                  >
-                    {t(entry.label)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <ExampleCode
-          react={{
-            blurb: t("Pass an adjustments object to PanoFilter. Its values apply to the panorama source."),
-            code: snippet,
-            label: "PanoFilter",
-          }}
-        />
+        <ExampleCode react={{
+          blurb: t("Copy the current style, adjustments, and comparison settings."),
+          code: snippet,
+          label: "PanoFilter",
+        }} />
       </section>
       <SiteFooter label="@ericchen1990/pano-view · panorama filters" />
     </main>

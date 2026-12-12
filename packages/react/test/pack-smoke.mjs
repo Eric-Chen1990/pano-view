@@ -42,6 +42,7 @@ try {
     const ui = await readFile(join(destination, `dist/ui.${extension}`), "utf8");
     assert.ok(ui.includes(`./index.${extension}`), "UI must share the core runtime");
     assert.ok(!ui.includes("createContext("), "UI must not duplicate overlay Context");
+    assert.ok(ui.includes("PanoFilterControls") && ui.includes("PanoFilterPreviewModes"), "Filter UI must be exported");
     assert.ok(ui.includes("ProjectPopupDialog"), "Shared popup UI must be exported");
     const blurEditor = await readFile(join(destination, `dist/blur-editor.${extension}`), "utf8");
     assert.ok(blurEditor.includes(`./index.${extension}`), "Blur editor must share the core runtime");

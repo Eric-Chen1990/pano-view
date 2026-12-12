@@ -1,3 +1,4 @@
+import { creativePanoFilterBody, creativePanoFilterFunction } from "./creative-glsl";
 import type { WebGLProgramParametersWithUniforms } from "three";
 import type { AppliedPanoFilterPreset } from "./presets";
 
@@ -38,6 +39,15 @@ vec2 panoWorldUv(vec3 p) {
   return vec2(atan(p.x, p.z), asin(clamp(p.y / len, -1.0, 1.0)));
 }
 
+// Above the default, add fibers around the existing paper tone.
+float panoPaperFactor(float amount, float grain, float toneRange, float fiberRange) {
+  vec3 direction = normalize(vPanoWorldPos);
+  vec2 uv = vec2(direction.x + direction.z * 0.63, direction.y - direction.z * 0.35);
+  float fibers = panoNoise(uv * vec2(104.0, 218.0)) - 0.5;
+  return 1.0 + (grain - 1.0) * min(amount, 0.5) * toneRange +
+    fibers * max(0.0, 2.0 * amount - 1.0) * fiberRange;
+}
+
 float panoEdge(vec3 c) {
   float l = panoLuma(c);
   return length(vec2(dFdx(l), dFdy(l)));
@@ -54,7 +64,8 @@ ${body}
 }`;
 }
 
-function panoFilterBody(preset: AppliedPanoFilterPreset): string {
+function panoFilterBody(preset: AppliedPanoFilterPreset): string | undefined {
+  const style = "uPanoFilterStyle";
   switch (preset) {
     case "grayscale":
       return `  return vec3(panoLuma(color));`;
@@ -67,7 +78,7 @@ function panoFilterBody(preset: AppliedPanoFilterPreset): string {
     case "vintage":
       return `  vec3 lifted = color * vec3(1.06, 0.96, 0.84) + vec3(0.045, 0.02, 0.0);
   lifted = panoSaturate(clamp(lifted, 0.0, 1.0), 0.68);
-  float grain = (panoFbm(panoWorldUv(vPanoWorldPos) * 36.0) - 0.5) * 0.09;
+  float grain = (panoFbm(panoWorldUv(vPanoWorldPos) * 36.0) - 0.5) * (0.18 * ${style}.x);
   return clamp(lifted + grain, 0.0, 1.0);`;
     case "cool":
       return `  vec3 cooled = color * vec3(0.88, 1.02, 1.18);
@@ -77,50 +88,48 @@ function panoFilterBody(preset: AppliedPanoFilterPreset): string {
   return panoSaturate(warmed, 1.06);`;
     case "pencil":
       return `  float l = panoLuma(color);
-  float line = 1.0 - smoothstep(0.008, 0.07, panoEdge(color));
-  float paper = 0.8 + 0.2 * panoFbm(panoWorldUv(vPanoWorldPos) * 28.0);
+  float line = 1.0 - smoothstep(0.008, 0.07, panoEdge(color) * (0.5 + ${style}.x));
+  float paper = panoPaperFactor(${style}.y, panoFbm(panoWorldUv(vPanoWorldPos) * 28.0), 0.4, 0.65);
   float tone = mix(0.55, 1.0, l);
   return vec3(line * tone * paper);`;
     case "coloredPencil":
-      return `  float line = 1.0 - smoothstep(0.006, 0.065, panoEdge(color));
-  float paper = 0.86 + 0.14 * panoFbm(panoWorldUv(vPanoWorldPos) * 24.0);
+      return `  float line = 1.0 - smoothstep(0.006, 0.065, panoEdge(color) * (0.5 + ${style}.x));
+  float paper = panoPaperFactor(${style}.y, panoFbm(panoWorldUv(vPanoWorldPos) * 24.0), 0.28, 0.78);
   vec3 tinted = panoSaturate(color, 1.2) * line;
   return mix(vec3(paper), tinted * paper, 0.9);`;
     case "crayon":
-      return `  vec3 wax = panoQuantize(panoSaturate(color, 1.38), 5.0);
+      return `  vec3 wax = panoQuantize(panoSaturate(color, 1.38), ${style}.y);
   vec2 uv = panoWorldUv(vPanoWorldPos);
   float stroke = panoFbm(uv * 16.0 + vec2(panoLuma(color) * 5.0, 0.0));
-  wax *= mix(0.78, 1.16, stroke);
+  wax *= mix(1.0, mix(0.78, 1.16, stroke), 2.0 * ${style}.x);
   wax *= 1.0 - smoothstep(0.03, 0.11, panoEdge(color)) * 0.28;
   return clamp(wax, 0.0, 1.0);`;
     case "watercolor":
-      return `  vec3 wash = mix(color, panoQuantize(color, 6.0), 0.62);
+      return `  vec3 wash = mix(color, panoQuantize(color, 6.0), mix(0.24, 1.0, ${style}.x));
   wash = panoSaturate(wash, 0.86);
-  float paper = 0.88 + 0.12 * panoFbm(panoWorldUv(vPanoWorldPos) * 11.0);
+  float paper = panoPaperFactor(${style}.y, panoFbm(panoWorldUv(vPanoWorldPos) * 11.0), 0.24, 0.95);
   wash *= paper;
   wash *= 1.0 - smoothstep(0.015, 0.09, panoEdge(color)) * 0.38;
   return clamp(wash, 0.0, 1.0);`;
     case "cartoon":
       return `  float l = max(panoLuma(color), 0.001);
-  float bands = floor(l * 3.0 + 0.5) / 3.0;
+  float bands = floor(l * ${style}.x + 0.5) / ${style}.x;
   vec3 cel = color * (bands / l);
-  float outline = 1.0 - smoothstep(0.018, 0.055, panoEdge(color));
-  return cel * outline;`;
+  float outline = 1.0 - smoothstep(0.018, 0.055, panoEdge(color)) * (2.0 * ${style}.y);
+  return cel * max(0.0, outline);`;
     case "crosshatch":
       return `  float l = panoLuma(color);
-  vec2 uv = panoWorldUv(vPanoWorldPos) * 42.0;
+  vec2 uv = panoWorldUv(vPanoWorldPos) * mix(18.0, 66.0, ${style}.x);
   float h1 = abs(sin((uv.x + uv.y) * 3.14159265));
   float h2 = abs(sin((uv.x - uv.y) * 3.14159265));
   float hatch = 1.0;
   hatch *= mix(1.0, smoothstep(0.12, 0.58, h1), 1.0 - smoothstep(0.55, 0.85, l));
   hatch *= mix(1.0, smoothstep(0.12, 0.58, h2), 1.0 - smoothstep(0.32, 0.62, l));
   hatch *= mix(1.0, smoothstep(0.08, 0.42, h1 * h2), 1.0 - smoothstep(0.12, 0.34, l));
-  float outline = 1.0 - smoothstep(0.025, 0.08, panoEdge(color));
+  float outline = 1.0 - smoothstep(0.025, 0.08, panoEdge(color) * (0.5 + ${style}.y));
   return vec3(hatch * outline);`;
-    default: {
-      const exhaustive: never = preset;
-      return exhaustive;
-    }
+    default:
+      return creativePanoFilterBody(preset);
   }
 }
 
@@ -128,6 +137,9 @@ export function injectPanoFilterShader(
   shader: WebGLProgramParametersWithUniforms,
   preset: AppliedPanoFilterPreset,
 ): void {
+  const body = panoFilterBody(preset);
+  if (!body) throw new Error(`Missing WebGL panorama filter: ${preset}`);
+
   shader.uniforms.uPanoFilterIntensity = shader.uniforms
     .uPanoFilterIntensity ?? {
     value: 1,
@@ -150,9 +162,11 @@ vPanoWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       "#include <common>",
       `#include <common>
 uniform float uPanoFilterIntensity;
+uniform vec3 uPanoFilterStyle;
 varying vec3 vPanoWorldPos;
 ${GLSL_FILTER_COMMON}
-${applyPanoFilterFunction(panoFilterBody(preset))}`,
+${creativePanoFilterFunction(preset)}
+${applyPanoFilterFunction(body)}`,
     )
     .replace(
       "#include <map_fragment>",
@@ -236,4 +250,15 @@ if (uPanoAdjustments.x != 0.0 || uPanoAdjustments.y != 0.0 ||
   diffuseColor.rgb = applyPanoAdjustments(diffuseColor.rgb);
 }`,
     );
+}
+
+/** Capture the decoded source before adjustments and restore it after the final matrix. */
+export function injectPanoFilterCompareShader(shader: WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform float uPanoFilterCompareEdge;")
+    .replace("#include <map_fragment>", "#include <map_fragment>\nvec4 panoOriginal = diffuseColor;")
+    .replace("#include <dithering_fragment>", `#include <dithering_fragment>
+if (gl_FragCoord.x < uPanoFilterCompareEdge) {
+  gl_FragColor = linearToOutputTexel(panoOriginal);
+}`);
 }

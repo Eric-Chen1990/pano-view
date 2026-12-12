@@ -1,3 +1,6 @@
+import { useThree } from "@react-three/fiber";
+import { WebVRRuntimeContext } from "../webvr/host";
+import type { PanoFilterStyleParams } from "./catalog";
 import { WebGPUClarityPass } from "./webgpu-clarity";
 import { WebGPURuntimeContext } from "../pano-renderer";
 import { useContext, useLayoutEffect, useMemo } from "react";
@@ -18,6 +21,10 @@ import {
 export type PanoFilterProps = {
   /** Built-in look. Defaults to `none` (identity). */
   preset?: PanoFilterPreset;
+  /** Optional controls specific to the selected look. */
+  styleParams?: PanoFilterStyleParams;
+  /** Show the original to the left of a draggable divider outside VR. */
+  compare?: boolean;
   /** Mix each preset and matrix with its input, 0–1. Defaults to 1. */
   intensity?: number;
   /** Display-space RGBA matrix applied after the artistic preset. */
@@ -38,6 +45,8 @@ export type PanoFilterProps = {
 export function PanoFilter({
   preset = "none",
   intensity,
+  styleParams,
+  compare,
   enabled = true,
   colorMatrix,
   colorMatrixScope,
@@ -48,17 +57,21 @@ export function PanoFilter({
     throw new Error("<PanoFilter> must be rendered inside <PanoViewer>.");
   }
 
+  const invalidate = useThree((state) => state.invalidate);
+  const inVR = useContext(WebVRRuntimeContext)?.mode != null;
   const snapshot = useMemo(
     () =>
       resolvePanoFilterSnapshot({
         preset,
+        styleParams,
+        compare,
         intensity,
         enabled,
         colorMatrix,
         colorMatrixScope,
         adjustments,
       }),
-    [enabled, intensity, preset, colorMatrix, colorMatrixScope, adjustments],
+    [enabled, intensity, preset, styleParams, compare, colorMatrix, colorMatrixScope, adjustments],
   );
 
   const gpu = useContext(WebGPURuntimeContext);
@@ -67,12 +80,16 @@ export function PanoFilter({
     claimPanoFilter(host);
     return () => {
       releasePanoFilter(host);
+      invalidate();
     };
-  }, [host]);
+  }, [host, invalidate]);
 
   useLayoutEffect(() => {
     setPanoFilterSnapshot(host, snapshot);
-  }, [host, snapshot]);
+    invalidate();
+  }, [host, invalidate, snapshot, inVR]);
+
+  useLayoutEffect(() => host.split.subscribe(() => invalidate()), [host, invalidate]);
 
   if (!snapshot.enabled || !snapshot.adjustments?.clarity) return null;
   return gpu ? <WebGPUClarityPass host={host} passes={gpu.passes} />
