@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Euler, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { PointerDragAnchor, createPointerDrag, pointerReleaseVelocity } from "../src/pointer-drag";
+import { stepCoast } from "../src/panorama-motion";
 import { applyLimitedYawDelta } from "../src/view-limits";
 import type { PanoramaViewRuntimeHandle } from "../src/panorama-view-runtime";
 import type { PanoViewerState } from "../src/types";
@@ -233,7 +234,7 @@ test("frame batching smooths the latest input without overwriting flick samples"
   const camera = cameraFor(view, 1600, 900);
   const rect = { left: 0, top: 0, width: 1600, height: 900 };
   let calls = 0;
-  let sampled = false;
+  let velocity: number | undefined;
   let lastError = Infinity;
   const handle = {
     getView: () => view,
@@ -241,7 +242,10 @@ test("frame batching smooths the latest input without overwriting flick samples"
     isInteractionLocked: () => false,
     applyViewDelta: (delta, options) => {
       calls++;
-      sampled = options?.recordVelocity === true;
+      if (options?.velocity) {
+        velocity = options.velocity.yaw;
+        return;
+      }
       const next = cameraFor({ ...view, yaw: delta.yaw!, pitch: delta.pitch! }, 1600, 900);
       const point = new Vector3(0, 0, -100).project(next);
       const error = Math.hypot((point.x + 1) * 800 - 950, (1 - point.y) * 450 - 500);
@@ -251,18 +255,19 @@ test("frame batching smooths the latest input without overwriting flick samples"
   } satisfies Partial<PanoramaViewRuntimeHandle>;
   const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement, () => handle as PanoramaViewRuntimeHandle, "mouse");
   const start = { x: 800, y: 450 };
-  drag.start(start);
-  drag.move({ x: 900, y: 450 }, start, 0.35, false);
-  drag.move({ x: 950, y: 500 }, { x: 900, y: 450 }, 0.35, false);
+  drag.start(start, 0);
+  drag.move({ x: 900, y: 450 }, start, 0.35, false, 20);
+  drag.move({ x: 950, y: 500 }, { x: 900, y: 450 }, 0.35, false, 40);
   assert.equal(calls, 0);
   drag.flush(1 / 120);
   assert.equal(calls, 1);
-  assert.equal(sampled, true);
+  assert.equal(velocity, undefined);
   drag.flush(1 / 120);
-  assert.equal(sampled, false, "settling must preserve flick velocity and its timestamp");
-  drag.clear();
+  assert.equal(velocity, undefined);
+  drag.release(55);
+  assert.ok(Number(velocity) < 0, "frame smoothing must preserve the raw release samples");
   drag.flush();
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 test("fast dragging has a short, consistent following delay across refresh rates", () => {
@@ -298,6 +303,34 @@ test("fast dragging has a short, consistent following delay across refresh rates
   }
 });
 
+test("a reversal inside the following gap does not pull the view farther in the old direction", () => {
+  const view = { yaw: 0, pitch: 0, fov: 75 };
+  const camera = cameraFor(view, 1600, 900);
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  let yaw = 0;
+  const handle = {
+    getView: () => view,
+    getPointerDragState: () => ({ revision: 1, anchored: true }),
+    isInteractionLocked: () => false,
+    applyViewDelta: (delta) => { yaw = delta.yaw!; },
+  } satisfies Partial<PanoramaViewRuntimeHandle>;
+  const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+    () => handle as PanoramaViewRuntimeHandle, "mouse");
+  const start = { x: 800, y: 450 };
+  const turn = { x: 900, y: 450 };
+  const reverse = { x: 890, y: 450 };
+  drag.start(start, 0);
+  drag.move(turn, start, 0.35, false, 10);
+  drag.flush(1 / 120);
+  const beforeReversal = yaw;
+  drag.move(reverse, turn, 0.35, false, 18);
+  drag.flush(1 / 120);
+  assert.equal(yaw, beforeReversal);
+  drag.move(start, reverse, 0.35, false, 26);
+  drag.flush(1 / 120);
+  assert.ok(yaw > beforeReversal);
+});
+
 test("projection rebasing preserves the pending drag until it settles", () => {
   let view = { yaw: 0, pitch: 0, fov: 75 };
   const camera = cameraFor(view, 1600, 900);
@@ -331,15 +364,15 @@ test("release velocity follows recent pointer motion and drops an earlier flick 
     200,
     solve,
   );
-  assert.deepEqual(paused, { yaw: 0, pitch: 0 });
+  assert.deepEqual(paused, { yaw: 0, pitch: 0, stopSpeed: 0 });
 
   const flick = pointerReleaseVelocity(
     [{ x: 0, y: 0, at: 1000 }, { x: 80, y: 40, at: 1050 }],
     1060,
     solve,
   );
-  assert.ok(Math.abs(flick.yaw - (-80 / 0.05)) < 1e-6);
-  assert.ok(Math.abs(flick.pitch - (20 / 0.05)) < 1e-6);
+  assert.ok(flick.yaw < -1000);
+  assert.ok(Math.abs(flick.pitch / flick.yaw + 0.25) < 1e-6);
 
   const later = pointerReleaseVelocity(
     [
@@ -351,7 +384,39 @@ test("release velocity follows recent pointer motion and drops an earlier flick 
     840,
     solve,
   );
-  assert.ok(Math.abs(later.yaw - (-30 / 0.03)) < 1e-6, `earlier flick leaked: ${later.yaw}`);
+  assert.ok(Math.abs(later.yaw - (-30 / 0.03 * 0.78)) < 1e-6, `earlier flick leaked: ${later.yaw}`);
+});
+
+test("release uses the final stroke after a reversal without treating jitter as a flick", () => {
+  const solve = (point: { x: number; y: number }) => ({ yaw: point.x / 10, pitch: point.y / 10 });
+  for (const end of [60, 0]) {
+    const samples = [{ x: 0, y: 0, at: 0 }, { x: 100, y: 0, at: 25 }, { x: end, y: 0, at: 40 }];
+    assert.ok(pointerReleaseVelocity(samples, 45, solve).yaw < 0);
+  }
+  const jitter = [{ x: 0, y: 0, at: 0 }, { x: 0.5, y: -0.5, at: 10 }, { x: -0.25, y: 0, at: 20 }];
+  assert.equal(pointerReleaseVelocity(jitter, 25, solve).yaw, 0);
+  assert.equal(pointerReleaseVelocity([{ x: 0, y: 0, at: 0 }, { x: 1.6, y: 0, at: 50 }], 50, solve).yaw, 0);
+});
+
+test("the same centered flick travels a similar screen distance across FOVs and viewport sizes", () => {
+  const distances: number[] = [];
+  for (const [width, height] of [[1600, 900], [600, 900], [420, 560]] as const) {
+    for (const fov of [30, 75, 100]) {
+      const view = { yaw: 179, pitch: 0, fov };
+      const start = { x: width / 2 - 36, y: height / 2, at: 0 };
+      const end = { x: width / 2, y: height / 2, at: 40 };
+      const camera = cameraFor(view, width, height);
+      const anchor = new PointerDragAnchor(start, view, { left: 0, top: 0, width, height }, camera);
+      const speed = pointerReleaseVelocity([start, end], end.at, point => anchor.solve(point));
+      const release = anchor.solve(end);
+      const coast = stepCoast(speed.yaw, 8, speed.stopSpeed, 1).travel;
+      const releaseCamera = cameraFor({ ...view, yaw: view.yaw + release.yaw }, width, height);
+      const coastCamera = cameraFor({ ...view, yaw: view.yaw + release.yaw + coast }, width, height);
+      const world = new Vector3(0, 0, 0.5).unproject(releaseCamera);
+      distances.push(Math.abs(world.project(coastCamera).x * width / 2));
+    }
+  }
+  assert.ok(Math.max(...distances) / Math.min(...distances) < 1.10, distances.join(", "));
 });
 
 test("consecutive drags each finish on the pointer", () => {
@@ -391,4 +456,52 @@ test("consecutive drags each finish on the pointer", () => {
     assert.ok(error < 0.01, `released drag must reach the pointer: ${error}px`);
   }
   assert.ok(Number.isFinite(velocity.yaw) && velocity.yaw !== 0);
+});
+
+test("the first mouse drag after a regrab starts at the displayed pose, including on immediate release", () => {
+  for (const releaseWithoutFrame of [false, true]) {
+    for (const direction of [-1, 1]) {
+      const rect = { left: 0, top: 0, width: 1600, height: 900 };
+      let view = { yaw: -direction * 179, pitch: 4, fov: 75 };
+      const camera = cameraFor(view, rect.width, rect.height);
+      let regrabbing = true;
+      let releaseYaw = 0;
+      const handle = {
+        getView: () => view,
+        getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing }),
+        isInteractionLocked: () => false,
+        applyViewDelta: (delta, options) => {
+          if (options?.pointerOrigin) {
+            view = {
+              ...view,
+              yaw: MathUtils.euclideanModulo(options.pointerOrigin.yaw + delta.yaw! + 180, 360) - 180,
+              pitch: options.pointerOrigin.pitch + delta.pitch!,
+            };
+          }
+          regrabbing = false;
+          if (options?.velocity) releaseYaw = options.velocity.yaw;
+        },
+      } satisfies Partial<PanoramaViewRuntimeHandle>;
+      const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+        () => handle as PanoramaViewRuntimeHandle, "mouse");
+      const start = { x: 800, y: 450 };
+      drag.start(start, 100);
+      drag.move(start, start, 0.35, false, 104);
+      drag.flush(1 / 120);
+      assert.equal(regrabbing, true, "unchanged coordinates must allow braking to continue");
+
+      const displayed = { ...view, yaw: -direction * 179.9, pitch: 4.4 };
+      view = displayed;
+      if (releaseWithoutFrame) regrabbing = false; // Braking may finish before the first movement.
+      const end = { x: start.x + direction * 12, y: start.y + 9 };
+      const delta = new PointerDragAnchor(start, displayed, rect, camera).solve(end);
+      drag.move(end, start, 0.35, false, 112);
+      if (!releaseWithoutFrame) drag.flush(1 / 120);
+      drag.release(115);
+      const expectedYaw = MathUtils.euclideanModulo(displayed.yaw + delta.yaw + 180, 360) - 180;
+      assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8);
+      assert.ok(Math.abs(view.pitch - displayed.pitch - delta.pitch) < 1e-8);
+      assert.equal(Math.sign(releaseYaw), -direction);
+    }
+  }
 });

@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useContext, useEffect, useRef } from "react";
 import { createPointerDrag } from "./pointer-drag";
+import { recentMotionVelocity, rememberMotion, type MotionSample } from "./panorama-motion";
 import { useClaimControlChannel } from "./control-claims";
 import {
   getIphoneLandscapeFullscreenSnapshot,
@@ -10,14 +11,11 @@ import { PanoramaViewContext } from "./panorama-view-runtime";
 import type { TouchControlsOptions } from "./types";
 
 const DEFAULT_ROTATE_SPEED = 0.35;
+const PINCH_SAMPLE_SCALE = 400;
 
 export type TouchControlsProps = TouchControlsOptions;
 
-type PointerSample = {
-  x: number;
-  y: number;
-  at: number;
-};
+type PointerSample = { x: number; y: number };
 
 function pointerAt(event: PointerEvent): number {
   return event.timeStamp > 0 ? event.timeStamp : performance.now();
@@ -60,6 +58,16 @@ export function TouchControls({
   useEffect(() => {
     const element = gl.domElement;
     const drag = createPointerDrag(camera, element, () => controlsRef.current, "touch");
+    const pinchSamples: MotionSample[] = [];
+    const startPinch = (at: number) => {
+      const [first, second] = pointersRef.current.values();
+      pinchDistanceRef.current = pointerDistance(first!, second!);
+      pinchId.current = {};
+      pinchSamples.length = 0;
+      if (pinchDistanceRef.current > 0) {
+        rememberMotion(pinchSamples, { x: Math.log(pinchDistanceRef.current) * PINCH_SAMPLE_SCALE, y: 0 }, at);
+      }
+    };
 
     const pending = new Set<number>();
     let disposed = false;
@@ -72,13 +80,15 @@ export function TouchControls({
     const clearPointers = () => {
       if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, true);
       pinchId.current = null;
+      pinchSamples.length = 0;
       pending.clear();
-      for (const pointerId of pointersRef.current.keys()) {
+      const pointerIds = [...pointersRef.current.keys()];
+      pointersRef.current.clear();
+      for (const pointerId of pointerIds) {
         if (element.hasPointerCapture?.(pointerId)) {
           element.releasePointerCapture?.(pointerId);
         }
       }
-      pointersRef.current.clear();
       drag.clear();
       pinchDistanceRef.current = null;
       controlsRef.current?.setPointerActive("touch", false, { cancelled: true });
@@ -108,14 +118,6 @@ export function TouchControls({
       }
     });
 
-    const syncActive = (cancelled = false) => {
-      controlsRef.current?.setPointerActive(
-        "touch",
-        pointersRef.current.size > 0,
-        { cancelled },
-      );
-    };
-
     const beginPointer = (event: PointerEvent) => {
       if (disposed || controlsRef.current?.isInteractionLocked()) {
         return;
@@ -129,22 +131,20 @@ export function TouchControls({
       pointersRef.current.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
-        at: performance.now(),
       });
       try {
         element.setPointerCapture?.(event.pointerId);
       } catch {
         // The pointer can already be inactive if it was released immediately.
       }
-      syncActive();
-      drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event));
-      dragMoved = false;
-
-      if (pointersRef.current.size >= 2) {
+      const count = pointersRef.current.size;
+      if (count <= 2) controlsRef.current?.setPointerActive("touch", true);
+      if (count === 1) {
+        drag.start({ x: event.clientX, y: event.clientY }, pointerAt(event));
+        dragMoved = false;
+      } else if (count === 2) {
         drag.suspend();
-        if (!pinchId.current) pinchId.current = {};
-        const [first, second] = Array.from(pointersRef.current.values());
-        pinchDistanceRef.current = pointerDistance(first!, second!);
+        startPinch(pointerAt(event));
       }
     };
 
@@ -191,37 +191,40 @@ export function TouchControls({
       const next: PointerSample = {
         x: event.clientX,
         y: event.clientY,
-        at: performance.now(),
       };
       pointersRef.current.set(event.pointerId, next);
 
       const pointers = Array.from(pointersRef.current.values());
       if (pointers.length >= 2) {
         drag.suspend();
-        if (!optionsRef.current.pinchZoom) {
+        const [first, second] = pointers as [PointerSample, PointerSample, ...PointerSample[]];
+        if (!optionsRef.current.pinchZoom || (next !== first && next !== second)) {
           return;
         }
-        const distance = pointerDistance(pointers[0]!, pointers[1]!);
+        const distance = pointerDistance(first, second);
         const previousDistance = pinchDistanceRef.current;
         pinchDistanceRef.current = distance;
+        if (distance > 0) {
+          rememberMotion(pinchSamples, { x: Math.log(distance) * PINCH_SAMPLE_SCALE, y: 0 }, pointerAt(event));
+        } else {
+          pinchSamples.length = 0;
+        }
         if (previousDistance && distance > 0 && pinchId.current) {
-          const view = controlsRef.current?.getTargetView();
-          if (view) {
-            const nextFov = view.fov * (previousDistance / distance);
-            const [first, second] = pointers as [PointerSample, PointerSample, ...PointerSample[]];
-            controlsRef.current?.applyViewDelta(
-              { fov: nextFov - view.fov },
-              {
-                recordVelocity: true, source: "touch", zoomEvent: event,
-                pinch: { id: pinchId.current, clientX: (first.x + second.x) / 2, clientY: (first.y + second.y) / 2 },
-              },
-            );
-          }
+          controlsRef.current?.applyViewDelta({}, {
+            source: "touch", zoomEvent: event,
+            gestureZoom: { delta: Math.log(distance / previousDistance) },
+            pinch: { id: pinchId.current, clientX: (first.x + second.x) / 2, clientY: (first.y + second.y) / 2 },
+          });
         }
         return;
       }
 
       const speed = resolveSpeed(optionsRef.current.rotateSpeed, DEFAULT_ROTATE_SPEED);
+      if (next.x === previous.x && next.y === previous.y) return;
+      if (!dragMoved && pinchSamples.length) {
+        pinchSamples.length = 0;
+        controlsRef.current?.setPointerActive("touch", true);
+      }
       dragMoved = true;
       drag.move(next, previous, speed, optionsRef.current.invert, pointerAt(event));
       // The move is applied by the next frame's flush; demand mode needs a wake.
@@ -234,28 +237,38 @@ export function TouchControls({
         return;
       }
       const pinch = pointersRef.current.size >= 2;
+      const releasedFromPair = [...pointersRef.current.keys()].slice(0, 2).includes(event.pointerId);
       const cancelled = event.type !== "pointerup";
-      if (!cancelled && !pinch && dragMoved) drag.release();
-      else drag.clear();
+      if (cancelled) {
+        clearPointers();
+        return;
+      }
+      if (!pinch && dragMoved) drag.release(pointerAt(event));
+      else if (releasedFromPair) drag.clear();
       pointersRef.current.delete(event.pointerId);
       if (element.hasPointerCapture?.(event.pointerId)) {
         element.releasePointerCapture?.(event.pointerId);
       }
       if (pointersRef.current.size < 2) {
-        if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, cancelled);
+        if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, false);
         pinchId.current = null;
         pinchDistanceRef.current = null;
-      } else if (pinch) {
+      } else if (releasedFromPair) {
         if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, true);
-        pinchId.current = {};
-        const [first, second] = Array.from(pointersRef.current.values());
-        pinchDistanceRef.current = pointerDistance(first!, second!);
+        controlsRef.current?.setPointerActive("touch", true);
+        drag.start(pointersRef.current.values().next().value!, pointerAt(event));
+        drag.suspend();
+        startPinch(pointerAt(event));
       }
       const remaining = pointersRef.current.values().next().value;
       // Normal pinch releases may arrive separately. Keep the zoom sample until
       // the last finger lifts, another gesture starts, or the sample expires.
-      if (!remaining || cancelled) syncActive(cancelled);
-      if (remaining) {
+      if (!remaining) {
+        const velocity = recentMotionVelocity(pinchSamples, pointerAt(event), 1).x / PINCH_SAMPLE_SCALE;
+        controlsRef.current?.setPointerActive("touch", false, { zoomVelocity: velocity });
+        pinchSamples.length = 0;
+      }
+      if (remaining && pointersRef.current.size === 1) {
         drag.start(remaining, pointerAt(event));
         dragMoved = false;
       }
