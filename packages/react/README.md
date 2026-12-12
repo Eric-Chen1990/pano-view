@@ -775,7 +775,9 @@ Drag with a mouse or one finger to pan. Use the wheel, pinch gesture, or zoom
 buttons to zoom. Move the pointer outside the viewer to scroll the page with
 the wheel. With the image focused, use the arrow keys to pan, `+` or `-`
 to zoom, and `Home` or `0` to center the image at the minimum scale. The viewer
-shows a thumbnail during progressive loading and requests detail tiles for the current viewport.
+shows a thumbnail during progressive loading and requests detail tiles for the viewport and the zoom destination.
+Panning frees download slots for newly visible tiles. The comparison viewer shares decoded tiles and download slots across both panes.
+Devices with sufficient hardware and pixel density can use a larger backing canvas while keeping the same automatic zoom range.
 Scales use the fitted image as `1×`.
 
 | Prop | Default | Behavior |
@@ -1708,7 +1710,7 @@ AAC MP4 fallback, poster, CORS, and Range support.
 - `src` — video file or HLS playlist; mutually exclusive with `variants`.
 - `poster` — cover image. Variants may also set `variants[].poster`.
 - `variants` / `defaultVariantId` — multi-quality list; missing `defaultVariantId` falls back to the first item. Switching keeps current time and play/pause.
-- `autoQuality` — starts in Auto for aligned MP4 or WebM variants with `width` and `height`. Automatic quality starts with the lowest eligible variant and caps phones and tablets at `2048 × 1080`. Select a resolution to lock it, or call `controller.setAutoQuality?.()` to return to Auto.
+- `autoQuality` — starts in Auto for aligned MP4 or WebM variants with `width` and `height`. Automatic quality starts with the lowest eligible variant and uses `2048 × 1080` as the standard phone and tablet limit. A higher variant can declare `decoding: { bitrate, framerate }` with a codec-qualified source type so capable mobile and WebXR devices can try it after decoder and playback checks. Select a resolution to lock it, or call `controller.setAutoQuality?.()` to return to Auto.
 - `fallbackVariantId` — optionally try this variant once when the active source fails with a decoding, format support, or texture size error. Restores playback position and state where possible.
 - `tracks` — WebVTT tracks. Each may include `src`, `srcLang`, `label`, `default`, `id` (defaults to `srcLang`), and `kind` (`"subtitles"` or `"captions"`, default `"subtitles"`).
 - `captions` — `true` / omit shows the default overlay; `false` hides the overlay and language menu; an object merges with defaults. Defaults: `color` `#ffffff`, `background` `rgba(0, 0, 0, 0.55)`, `fontSize` `16`, `fontFamily` Inter / system-ui, `fontWeight` `500`, `textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`, `padding` `"6px 10px"`, `borderRadius` `6`, `maxWidth` `"min(90%, max(80%, 28em), 48em)"`, `bottom` `72`, `lineHeight` `1.35`. The on-screen overlay keeps authored WebVTT line breaks and wraps longer lines to the available width using the selected track's language.
@@ -1861,8 +1863,8 @@ a single non-stereo cube panorama.
 - `baseUrl` / `multires` / `previewUrl` — required. `multires` may be a string or `{ tileSize, levels }`.
 - `previewFaceOrder` — default `["l", "f", "r", "b", "u", "d"]`; must list exactly six faces.
 - `urlTemplate` — package default when omitted; `resolveTileUrl` wins over the template.
-- `maxTextureMemoryMb` — standalone `Tile` default `128`.
-- `maxConcurrentLoads` — standalone `Tile` default `8` (do not confuse with `SphereTile` / `Scenes` concurrency of `4`).
+- `maxTextureMemoryMb` — standalone `Tile` texture budget in MiB. The automatic budget starts at 128 MiB on standard devices.
+- `maxConcurrentLoads` — standalone `Tile` concurrency. The automatic limit starts at 8 on standard devices and adapts to sustained frame pressure.
 - `retryCount` — retries after the first failure, default `1`.
 - `loadMode` — `"full"` (default), `"preview"`, or `"base"`.
 - `visible` — default `true`; `false` preloads only.
@@ -2084,8 +2086,8 @@ apply to the whole `Scenes` viewer rather than to each tile scene.
 - `onSceneReady` — first paintable scene, or incoming scene after snapshot takeover; not full detail.
 - `onTransitionEnd` — `{ previousSceneId, sceneId, preset }`.
 - `onTransitionError` — `{ sceneId, error }`.
-- `maxTextureMemoryMb` — shared budget, default `128`.
-- `maxConcurrentTileLoads` — shared concurrency, default `4`.
+- `maxTextureMemoryMb` — shared tile texture budget in MiB. The automatic budget is 128 MiB on standard devices.
+- `maxConcurrentTileLoads` — shared tile concurrency. The automatic limit starts at 4 on standard devices.
 - `snapshotMaxPixels` — max physical-pixel area of the outgoing GPU snapshot, default `3686400` (~2560×1440). In immersive WebGL, both eye snapshots share this budget.
 
 Scene `viewLimits` are covered in the FAQ; `yawOffset` matches the source component. Per-scene cube cache fields are ignored under the shared cache — see [Tile](#tile).
@@ -3976,8 +3978,8 @@ horizontal `%h`/`%x`/`%u`/`%c`, vertical `%v`/`%y`/`%w`/`%r`, and padding such a
 `%00h`. `yawOffset` rotates the source; the source image center faces yaw 0,
 right is positive yaw, and top is positive pitch.
 
-`maxTextureMemoryMb` (128), `maxConcurrentLoads` (4), and `retryCount` (1)
-configure the per-component tile cache. The preview uses separate memory. If the
+`maxTextureMemoryMb`, `maxConcurrentLoads`, and `retryCount` (1) configure
+the per-component tile cache. Standard devices start with 128 MiB and 4 concurrent loads. The preview uses separate memory. If the
 visible detail and its fallback levels exceed the tile budget, the viewer uses a
 coarser level; the preview stays underneath. `loadMode` is `full` (default),
 `base`, or `preview`. `visible={false}` preloads without drawing.

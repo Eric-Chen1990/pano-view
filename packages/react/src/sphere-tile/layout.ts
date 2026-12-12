@@ -209,6 +209,10 @@ export function preferredSphereLevel(
   const edgeScale = 1 + Math.max(tanHalfV, tanHalfH) ** 2;
   const needed =
     ((pixelHeight * 0.5) / tanHalfV) * Math.PI * edgeScale;
+  return preferredSphereLevelForHeight(levels, needed);
+}
+
+export function preferredSphereLevelForHeight(levels: SphereTileLevel[], needed: number) {
   const index = levels.findIndex((level) => level.height >= needed);
   return index < 0 ? levels.length - 1 : index;
 }

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Frustum, Matrix4, PerspectiveCamera, Texture } from "three";
+import { Box3, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3 } from "three";
 import {
   preferredSphereLevel,
   sphereTileAddresses,
   sphereTileBounds,
 } from "../src/sphere-tile/layout";
 import { selectSphereTileLayers } from "../src/sphere-tile/sphere-tile";
-import { getPreferredLevel } from "../src/tile/face-layout";
+import { CUBE_FACES, getPreferredLevel, getTileBoundingBox, makeTileAddress } from "../src/tile/face-layout";
+import { coveredCubeTiles, selectCubeTileLayers } from "../src/tile/tile";
+import { createStereoTileView, stereoTileSignature } from "../src/tile/stereo-view";
+import { createTileEye, createWebVRHotspotView } from "../src/webvr/stereo-view";
 import {
   configureMipmappedTexture,
   mipmappedTextureBytes,
@@ -117,4 +120,79 @@ test("mipmapped tiles keep the supplied anisotropy", () => {
   configureMipmappedTexture(texture, 16);
   assert.equal(texture.anisotropy, 16);
   texture.dispose();
+});
+
+test("cube selection trims invisible tiles and intermediate levels before sacrificing detail", () => {
+  const tileSize = 512;
+  const candidates = faces.map((size, i) => CUBE_FACES.flatMap((face) => {
+    const tilesPerSide = Math.ceil(size / tileSize);
+    return Array.from({ length: tilesPerSide ** 2 }, (_, j) => {
+      const address = makeTileAddress(face, i + 1, size, tileSize, j % tilesPerSide + 1, Math.floor(j / tilesPerSide) + 1);
+      return { address, bounds: getTileBoundingBox(address) };
+    });
+  }));
+  const frustum = (fov: number) => {
+    const camera = new PerspectiveCamera(fov, 1440 / 900, 0.1, 2000);
+    return new Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  };
+  const visible = frustum(75);
+  const padded = frustum(83);
+  const choose = (megabytes: number) => selectCubeTileLayers({
+    preferred: 4, levels: faces, tileSize, candidates, visible, padded,
+    alignment: (direction) => -direction.z, budget: megabytes * 1024 * 1024,
+  });
+  const wideBudget = choose(256);
+  const standardBudget = choose(128);
+  assert.deepEqual(wideBudget.layers.map(({ level }) => level), [1, 2, 3, 4]);
+  assert.deepEqual(standardBudget.layers.map(({ level }) => level), [1, 4]);
+  assert.equal(standardBudget.detail.length, wideBudget.detail.length);
+  assert.ok(wideBudget.layers.at(-1)!.addresses.length > wideBudget.detail.length);
+  assert.ok(standardBudget.layers.flatMap(({ addresses }) => addresses).reduce(
+    (sum, { width, height }) => sum + mipmappedTextureBytes(width, height), 0) <= 128 * 1024 * 1024);
+  assert.ok(choose(64).layers.at(-1)!.level < 4);
+});
+
+test("cube fallback remains drawable until every finer cell that covers it has loaded", () => {
+  const levels = [500, 950];
+  const tileSize = 512;
+  const base = makeTileAddress("f", 1, 500, tileSize, 1, 1);
+  const children = [1, 2].flatMap((row) => [1, 2].map((col) =>
+    makeTileAddress("f", 2, 950, tileSize, col, row)));
+  const layers = [
+    { level: 1, addresses: [base], renderOrder: 0 },
+    { level: 2, addresses: children, renderOrder: 1 },
+  ];
+  const interrupted = coveredCubeTiles(layers, levels, tileSize, (address) => address !== children[3]);
+  assert.equal(interrupted.has("1/f/1/1"), false);
+  assert.equal(interrupted.has("f"), true);
+  const complete = coveredCubeTiles(layers, levels, tileSize, () => true);
+  assert.deepEqual([...complete], ["f", "1/f/1/1"]);
+});
+
+test("stereo tile selection uses either eye and only counts actual eye render pixels", () => {
+  const head = createWebVRHotspotView();
+  const eyeCamera = new PerspectiveCamera(50, 1, 0.1, 2000);
+  head.projectionScaleY = eyeCamera.projectionMatrix.elements[5]!;
+  head.tileEyes = [-18, 18].map((yaw) => {
+    const eye = createTileEye();
+    eye.width = eye.height = 800;
+    eye.projection.copy(eyeCamera.projectionMatrix);
+    eye.world.makeRotationY(yaw * Math.PI / 180);
+    return eye;
+  });
+  const view = createStereoTileView();
+  assert.notEqual(stereoTileSignature(head), "");
+  view.update(head, null, 8);
+  const at = (yaw: number) => {
+    const theta = yaw * Math.PI / 180;
+    const position = new Vector3(-Math.sin(theta) * 10, 0, -Math.cos(theta) * 10);
+    return new Box3().setFromCenterAndSize(position, new Vector3(0.1, 0.1, 0.1));
+  };
+  assert.ok(view.visible.intersectsBox(at(-40)));
+  assert.ok(view.visible.intersectsBox(at(40)));
+  assert.equal(view.visible.intersectsBox(at(45)), false);
+  assert.ok(view.padded.intersectsBox(at(45)));
+  assert.ok(view.cubeRequired > 1700 && view.cubeRequired < 1800);
+  head.tileEyes[1]!.height = 0;
+  assert.equal(stereoTileSignature(head), "");
 });

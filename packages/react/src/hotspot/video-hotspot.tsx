@@ -3,7 +3,7 @@ import { getTextureAnisotropy, fitImageTexture } from "../renderer-capabilities"
 import { mediaControllers } from "../controls/media";
 import { usePanoMediaController } from "../controls/media";
 import type { PanoMediaController } from "../controls/actions";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   ClampToEdgeWrapping,
@@ -16,6 +16,7 @@ import {
 } from "three";
 import { HotspotMediaPlane } from "./hotspot-media-plane";
 import { usePanoMediaActivationIntent } from "../media-activation";
+import { useVideoFrameRender } from "../video/frame-render";
 import {
   applyInlineVideoPlayback,
   mountTextureVideo,
@@ -135,6 +136,7 @@ function useVideoResource({
   onPlaybackStateChange,
   playsInline,
   poster,
+  preload,
   src,
 }: Pick<
   VideoHotspotProps,
@@ -145,10 +147,13 @@ function useVideoResource({
   | "onPlaybackStateChange"
   | "playsInline"
   | "poster"
+  | "preload"
   | "src"
 >) {
   const gl = useThree((state) => state.gl);
   const [resource, setResource] = useState<VideoResource | null>(null);
+  const preloadRef = useRef(preload);
+  preloadRef.current = preload;
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
@@ -213,6 +218,7 @@ function useVideoResource({
     video.addEventListener("play", handlePlay);
     mountTextureVideo(video, gl.domElement);
     setResource({ video, texture, ready: false });
+    video.preload = preloadRef.current ?? "metadata";
     video.src = src;
     video.load();
 
@@ -276,6 +282,7 @@ export function VideoHotspot({
     onPlaybackStateChange,
     playsInline,
     poster,
+    preload,
     src,
   });
   const video = resource?.video;
@@ -345,11 +352,7 @@ export function VideoHotspot({
     };
   }, [playing, video]);
 
-  useFrame((state) => {
-    if (playing && resource?.ready && video && !video.paused && !video.ended) {
-      state.invalidate();
-    }
-  });
+  useVideoFrameRender(video ?? null, resource?.ready ? resource.texture : null, anchorProps.visible !== false);
 
   const activeTexture = resource?.ready ? resource.texture : posterTexture;
 

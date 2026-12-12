@@ -5,7 +5,7 @@ import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, type Box3, type Group } from "three";
+import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3, type Box3, type Group } from "three";
 import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
@@ -14,14 +14,19 @@ import { useSceneDetailReporter } from "../scene-detail";
 import {
   mipmappedTextureBytes,
   TileTextureManager,
+  tileTextureKey,
 } from "../tile/texture-manager";
-import { useSharedTileTextureManager } from "../tile/texture-manager-context";
+import { tileManagerLimits, useSharedTileTextureManager } from "../tile/texture-manager-context";
+import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
+import { createStereoTileView, stereoTileSignature, type TileFrustum } from "../tile/stereo-view";
+import { rankVisibleTiles, tileReservation } from "../tile/selection";
 import { configureTilePreviewTexture, useManagedTexture } from "../tile/texture-hooks";
 import { usePreviewTexture } from "../preview-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
 import {
   parseSphereMultires,
   preferredSphereLevel,
+  preferredSphereLevelForHeight,
   resolveSphereTemplateUrl,
   sphereTileAddresses,
   sphereTileBounds,
@@ -64,8 +69,8 @@ export function selectSphereTileLayers({
   candidates: Candidate[][];
   preferredLevel: number;
   budget: number;
-  visibleFrustum: Frustum;
-  paddedFrustum: Frustum;
+  visibleFrustum: TileFrustum;
+  paddedFrustum: TileFrustum;
   keepBase: boolean;
 }): Layer[] {
   const layers: Layer[] = [];
@@ -165,21 +170,24 @@ const ManagedPatch = memo(function ManagedPatch({
   address,
   manager,
   resolveUrl,
+  rank,
   yawOffset,
   onPaintable,
 }: {
   address: SphereTileAddress;
   manager: Pick<TileTextureManager<SphereTileAddress>, "acquire" | "getSnapshot">;
   resolveUrl: (address: SphereTileAddress) => string;
+  rank: (key: string) => number;
   yawOffset: number;
   onPaintable: (address: SphereTileAddress) => (() => void) | undefined;
 }) {
   const url = resolveUrl(address);
   const snapshot = useManagedTexture(
     manager,
-    `${url}\u0000${sphereTileKey(address)}`,
+    tileTextureKey(url, address),
     url,
     address,
+    rank,
   );
   useEffect(() => {
     if (snapshot.texture) return onPaintable(address);
@@ -203,8 +211,8 @@ function SphereTileSource({
   yawOffset = 0,
   levelCorrection,
   blurRegions,
-  maxTextureMemoryMb = 128,
-  maxConcurrentLoads = 4,
+  maxTextureMemoryMb,
+  maxConcurrentLoads,
   retryCount = 1,
   loadMode = "full",
   visible = true,
@@ -222,6 +230,7 @@ function SphereTileSource({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
@@ -239,25 +248,12 @@ function SphereTileSource({
   });
   callbacks.current = { onReady, onLoadProgress, onTileError, onLevelChange };
   const sharedManager = useSharedTileTextureManager();
-  const ownedBudget =
-    Math.max(
-      1,
-      Number.isFinite(maxTextureMemoryMb) ? maxTextureMemoryMb : 128,
-    ) *
-    1024 *
-    1024;
   const ownedManager = useMemo(
     () =>
       new TileTextureManager<SphereTileAddress>({
         anisotropy,
         fitTexture: (texture) => fitImageTexture(gl, texture),
-        maxBytes: ownedBudget,
-        concurrency: Math.max(
-          1,
-          Math.floor(
-            Number.isFinite(maxConcurrentLoads) ? maxConcurrentLoads : 4,
-          ),
-        ),
+        ...tileManagerLimits(gl, maxTextureMemoryMb, maxConcurrentLoads, 4),
         retryCount: Math.max(
           0,
           Math.floor(Number.isFinite(retryCount) ? retryCount : 1),
@@ -265,10 +261,14 @@ function SphereTileSource({
         onProgress: (progress) => callbacks.current.onLoadProgress?.(progress),
         onError: (error) => callbacks.current.onTileError?.(error),
       }),
-    [anisotropy, gl, ownedBudget, maxConcurrentLoads, retryCount],
+    [anisotropy, gl, maxTextureMemoryMb, maxConcurrentLoads, retryCount],
   );
   const manager = sharedManager ?? ownedManager;
-  const budget = manager.memoryBudgetBytes;
+  const owner = useMemo(() => ({}), [manager]);
+  const budgetShare = compareSide ? 2 : 1;
+  const baseBudget = manager.memoryBudgetBytes / budgetShare;
+  const ranks = useRef(new Map<string, number>());
+  const getRank = useCallback((key: string) => ranks.current.get(key) ?? 0, []);
   const loadKey = useMemo(() => ({ manager, loadMode }), [manager, loadMode]);
   const load = useStandaloneSceneLoad(loadKey, visible);
   const sceneLoad = useContext(SceneLoadSourceContext);
@@ -288,13 +288,14 @@ function SphereTileSource({
   useEffect(() => {
     manager.resume();
     return () => {
+      manager.unreserve(owner);
       if (manager === ownedManager) {
         manager.dispose();
         return;
       }
       queueMicrotask(() => manager.releaseUnused());
     };
-  }, [manager, ownedManager]);
+  }, [manager, ownedManager, owner]);
   const resolveUrl = useMemo(
     () => (address: SphereTileAddress) =>
       resolveAssetUrl(
@@ -315,6 +316,8 @@ function SphereTileSource({
       ),
     [config, yawOffset],
   );
+  const boundsByAddress = useMemo(() => new Map(candidates.flatMap((level) =>
+    level.map(({ address, bounds }) => [address, bounds] as const))), [candidates]);
   const paintedBase = useRef(new Set<string>());
   const handedOffWithBase = useRef(false);
   const baseTileCount = candidates[0]!.length;
@@ -329,7 +332,7 @@ function SphereTileSource({
       ? introRoot.current
       : null);
   const baseFits = useMemo(() => candidates[0]!.reduce((bytes, { address }) =>
-    bytes + mipmappedTextureBytes(address.width, address.height), 0) <= budget, [budget, candidates]);
+    bytes + mipmappedTextureBytes(address.width, address.height), 0) <= baseBudget, [baseBudget, candidates]);
   useEffect(() => {
     if (!baseFits) introDetail?.settle();
   }, [baseFits, introDetail]);
@@ -376,6 +379,12 @@ function SphereTileSource({
       camera: new PerspectiveCamera(),
       visibleFrustum: new Frustum(),
       paddedFrustum: new Frustum(),
+      stereo: createStereoTileView(),
+      stereoSignature: "",
+      direction: new Vector3(),
+      budget: NaN,
+      priority: -1,
+      padding: 0,
       matrix: new Matrix4(),
       projection: new Matrix4(),
       quaternion: camera.quaternion.clone(),
@@ -388,6 +397,7 @@ function SphereTileSource({
       level: -1,
       loadMode: "",
       initialBaseOnly: false,
+      resolveUrl: null as typeof resolveUrl | null,
       manager: null as Pick<
         TileTextureManager<SphereTileAddress>,
         "acquire" | "getSnapshot"
@@ -403,15 +413,23 @@ function SphereTileSource({
     }
   }, []);
 
-  useFrame((state) => {
+  useFrame((state, _delta, frame) => {
     const pane = compareSide && compareHost?.getPane(root.camera, root.size, gl.getPixelRatio(), compareSide);
-    const worldCamera = pane ? pane.camera : root.camera;
+    const head = vr && !pane && !compareSide && !portalViewport ? getWebVRHotspotView(vr, gl.xr.isPresenting) : null;
+    const stereoSignature = stereoTileSignature(head);
+    const worldCamera = stereoSignature && head ? head.camera : pane ? pane.camera : root.camera;
     const size = portalViewport ?? (pane ? pane.rect : root.size);
     if (!(worldCamera instanceof PerspectiveCamera)) return;
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now(),
       dpr = portalViewport ? 1 : gl.getPixelRatio();
-    const managerChanged = scratch.manager !== manager;
+    manager.sampleFrame(state.clock.elapsedTime * 1000, frame?.session.frameRate);
+    const priority = portalViewport ? portalViewport.priority() : visible ? 3 : 2;
+    const budget = manager.selectionBudget(owner, priority, budgetShare);
+    const padding = manager.prefetchPadding;
+    const managerChanged = scratch.manager !== manager || scratch.resolveUrl !== resolveUrl ||
+      scratch.budget !== budget || scratch.priority !== priority || scratch.padding !== padding ||
+      scratch.stereoSignature !== stereoSignature;
     const prepareIntro = baseFits && introDetail?.isPending() === true;
     const initialBaseOnly = prepareIntro || (useFullBase && baseFits && !readyRef.current);
     const loadModeChanged = scratch.loadMode !== loadMode || scratch.initialBaseOnly !== initialBaseOnly;
@@ -448,8 +466,14 @@ function SphereTileSource({
       scratch.dpr = dpr;
       scratch.quaternion.copy(camera.quaternion);
       scratch.manager = manager;
+      scratch.resolveUrl = resolveUrl;
       scratch.loadMode = loadMode;
       scratch.initialBaseOnly = initialBaseOnly;
+      scratch.stereoSignature = stereoSignature;
+      scratch.budget = budget;
+      scratch.priority = priority;
+      scratch.padding = padding;
+      if (stereoSignature && head) scratch.stereo.update(head, inverse, padding);
       scratch.camera.copy(camera, false);
       scratch.camera.updateMatrixWorld();
       scratch.matrix.multiplyMatrices(
@@ -459,7 +483,7 @@ function SphereTileSource({
       scratch.visibleFrustum.setFromProjectionMatrix(
         scratch.matrix, scratch.camera.coordinateSystem, scratch.camera.reversedDepth,
       );
-      scratch.camera.fov = Math.min(179, camera.fov + 8);
+      scratch.camera.fov = Math.min(179, camera.fov + padding);
       scratch.camera.updateProjectionMatrix();
       scratch.matrix.multiplyMatrices(
         scratch.camera.projectionMatrix,
@@ -473,36 +497,54 @@ function SphereTileSource({
           ? -1
           : loadMode === "base" || initialBaseOnly
             ? 0
-            : preferredSphereLevel(
+            : stereoSignature
+              ? preferredSphereLevelForHeight(config.levels, scratch.stereo.sphereRequired)
+              : preferredSphereLevel(
                 config.levels,
                 size.height,
                 dpr,
                 camera.fov,
                 size.width,
               );
+      const visibleFrustum = stereoSignature ? scratch.stereo.visible : scratch.visibleFrustum;
+      const paddedFrustum = stereoSignature ? scratch.stereo.padded : scratch.paddedFrustum;
       const next = selectSphereTileLayers({
         candidates,
         preferredLevel,
-        budget,
-        visibleFrustum: scratch.visibleFrustum,
-        paddedFrustum: scratch.paddedFrustum,
+        budget: initialBaseOnly ? baseBudget : budget,
+        visibleFrustum,
+        paddedFrustum,
         // Keep complete coverage after a preview-free scene handoff.
         keepBase: initialBaseOnly || (handedOffWithBase.current && !preview),
       });
       const selectedLayer = next[next.length - 1];
       const level = selectedLayer?.level ?? -1;
-      const targetLayer = loadMode === "full" ? selectedLayer : undefined;
-      targetKeysRef.current = targetLayer
-        ? targetLayer.addresses.map(
-            (address) => `${resolveUrl(address)}\u0000${sphereTileKey(address)}`,
-          )
-        : [];
+      const cacheKey = (address: SphereTileAddress) => tileTextureKey(resolveUrl(address), address);
+      const alignment = (center: Vector3) => stereoSignature ? scratch.stereo.alignment(center) : scratch.direction.dot(center);
+      camera.getWorldDirection(scratch.direction);
+      const currentRanks = new Map<string, number>();
+      const detail = [];
+      for (const layer of next) {
+        const band = initialBaseOnly ? 500 : layer.level === 0 ? 400 : layer.level === level ? 300 : 200;
+        const ranked = rankVisibleTiles(layer.addresses.map((address) => ({
+          address, bounds: boundsByAddress.get(address)!,
+        })), visibleFrustum, alignment, cacheKey, band);
+        layer.addresses = ranked.addresses;
+        for (const [key, rank] of ranked.ranks) {
+          currentRanks.set(key, Math.max(rank, currentRanks.get(key) ?? 0));
+          if (layer === selectedLayer && rank >= band && loadMode === "full") detail.push(key);
+        }
+      }
+      ranks.current = currentRanks;
+      targetKeysRef.current = detail;
+      if (loadMode === "preview") manager.unreserve(owner);
+      else manager.reserve(owner, priority, tileReservation(next, cacheKey));
       if (level !== scratch.level) {
         scratch.level = level;
         if (level >= 0) callbacks.current.onLevelChange?.(level);
       }
       const token = next
-        .map((layer) => layer.addresses.map(sphereTileKey).join(","))
+        .map((layer) => layer.addresses.map(sphereTileKey).sort().join(","))
         .join(";");
       if (token !== scratch.token || reset) {
         scratch.token = token;
@@ -516,7 +558,7 @@ function SphereTileSource({
           ? candidates[0]!.map(({ address }) => address)
           : layers.flatMap((layer) => layer.addresses);
         const snapshots = addresses.map((address) =>
-          manager.getSnapshot(`${resolveUrl(address)}\u0000${sphereTileKey(address)}`),
+          manager.getSnapshot(tileTextureKey(resolveUrl(address), address)),
         );
         if (monitorSceneBase) {
           const failure = snapshots.find(({ status }) => status === "error");
@@ -550,6 +592,7 @@ function SphereTileSource({
               address={address}
               manager={manager}
               resolveUrl={resolveUrl}
+              rank={getRank}
               yawOffset={yawOffset}
               onPaintable={onPaintable}
             />

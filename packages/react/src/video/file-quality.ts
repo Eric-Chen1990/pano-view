@@ -25,6 +25,28 @@ export function fileQualityLadder(variants: readonly PanoVideoVariant[]) {
   }).sort((a, b) => a.width * a.height - b.width * b.height);
 }
 
+export async function supportsHigherFileQuality(
+  variant: PanoVideoVariant,
+  video: Pick<HTMLVideoElement, "canPlayType">,
+  mediaCapabilities: Pick<MediaCapabilities, "decodingInfo"> | undefined,
+) {
+  const { width, height, decoding, sources } = variant;
+  if (!mediaCapabilities?.decodingInfo || !width || !height || !decoding) return false;
+  const { bitrate, framerate } = decoding;
+  if (!Number.isFinite(bitrate) || bitrate <= 0 || !Number.isFinite(framerate) || framerate <= 0) return false;
+  // Match the browser's source order. An untyped source may play first.
+  const source = sources.find(({ src, type }) => src.trim() && (!type || video.canPlayType(type)));
+  if (!source?.type || !/;\s*codecs\s*=/i.test(source.type)) return false;
+  try {
+    const result = await mediaCapabilities.decodingInfo({
+      type: "file", video: { contentType: source.type, width, height, bitrate, framerate },
+    });
+    return result.supported && result.smooth && result.powerEfficient;
+  } catch {
+    return false;
+  }
+}
+
 export function contiguousVideoBuffer(video: Pick<HTMLVideoElement, "buffered">, time: number): number {
   for (let index = 0; index < video.buffered.length; index++) {
     if (video.buffered.start(index) <= time && video.buffered.end(index) >= time) {

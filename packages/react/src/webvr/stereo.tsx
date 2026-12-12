@@ -34,7 +34,7 @@ import {
   computeStereoLayout,
   type StereoLayout,
 } from "./stereo-layout";
-import { createWebVRStereoView, isFallbackStereoMode, setWebVRHotspotProjection, type WebVRStereoView } from "./stereo-view";
+import { createTileEye, createWebVRStereoView, isFallbackStereoMode, setWebVRHotspotProjection, type WebVRStereoView } from "./stereo-view";
 import type { WebVRMode, WebVRProfile } from "./types";
 
 const TOE_IN = new Matrix4();
@@ -192,6 +192,14 @@ export function syncStereoCameras(
   }
   stereo.cameraL.updateMatrixWorld(true);
   stereo.cameraR.updateMatrixWorld(true);
+  const distorted = Boolean(profile.k1 || profile.k2);
+  for (const [i, eye] of [stereo.cameraL, stereo.cameraR].entries()) {
+    const sample = hotspotView.tileEyes[i] ??= createTileEye();
+    sample.projection.copy(eye.projectionMatrix);
+    sample.world.copy(eye.matrixWorld);
+    sample.width = distorted ? layout.renderTargetWidth : (i === 0 ? layout.left.width : layout.right.width) * pixelRatio;
+    sample.height = distorted ? layout.renderTargetHeight : layout.fullHeight * pixelRatio;
+  }
   return { layout, centers };
 }
 

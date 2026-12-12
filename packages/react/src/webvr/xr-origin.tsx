@@ -3,7 +3,7 @@ import { useXR, XROrigin } from "@react-three/xr";
 import { useEffect, useRef } from "react";
 import { Group, Matrix4, Quaternion } from "three";
 import type { XRAudioPose } from "../audio/xr-audio-pose";
-import { createWebVRHotspotView, setWebVRHotspotProjection, type WebVRHotspotView } from "./stereo-view";
+import { createTileEye, createWebVRHotspotView, setWebVRHotspotProjection, type WebVRHotspotView } from "./stereo-view";
 
 export const createWebXRHeadView = createWebVRHotspotView;
 
@@ -35,6 +35,7 @@ export function PanoramaXROrigin({ headView, audioPose }: {
     if (viewSession.current !== currentSession) {
       viewSession.current = currentSession;
       headView.projectionScaleY = null;
+      headView.tileEyes.length = 0;
       audioPose.valid = false;
       audioPose.recenter();
     }
@@ -51,7 +52,10 @@ export function PanoramaXROrigin({ headView, audioPose }: {
       return;
     }
     const pose = frame && referenceSpace ? frame.getViewerPose(referenceSpace) : null;
-    if (!pose) return;
+    if (!pose) {
+      headView.tileEyes.length = 0;
+      return;
+    }
     // XR poses are local to the reference space, independent of the prior origin.
     const { x, y, z } = pose.transform.position;
     origin.position.set(-x, -y, -z);
@@ -64,11 +68,24 @@ export function PanoramaXROrigin({ headView, audioPose }: {
       (matrices[i] ??= new Matrix4()).fromArray(pose.views[i]!.projectionMatrix);
     }
     matrices.length = pose.views.length;
-    if (!setWebVRHotspotProjection(headView, renderCamera, matrices)) return;
+    if (!setWebVRHotspotProjection(headView, renderCamera, matrices)) {
+      headView.tileEyes.length = 0;
+      return;
+    }
     // Three updates the real XR eye viewports before invoking the frame callback.
-    headView.renderHeight = gl.xr.getCamera().cameras.reduce(
+    const eyes = gl.xr.getCamera().cameras;
+    headView.renderHeight = eyes.reduce(
       (height, eye) => Math.max(height, eye.viewport?.w ?? 0), 0,
     );
+    headView.tileEyes.length = pose.views.length;
+    for (let i = 0; i < pose.views.length; i++) {
+      const view = pose.views[i]!;
+      const eye = headView.tileEyes[i] ??= createTileEye();
+      eye.projection.copy(matrices[i]!);
+      eye.world.fromArray(view.transform.matrix).premultiply(origin.matrixWorld);
+      eye.width = eyes[i]?.viewport?.z ?? 0;
+      eye.height = eyes[i]?.viewport?.w ?? 0;
+    }
 
     const { camera } = headView;
     const orientation = pose.transform.orientation;

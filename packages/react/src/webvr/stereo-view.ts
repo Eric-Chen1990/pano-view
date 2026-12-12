@@ -1,18 +1,23 @@
-import { Camera, type Matrix4, Object3D, PerspectiveCamera, StereoCamera, Vector3 } from "three";
+import { Camera, Matrix4, Object3D, PerspectiveCamera, StereoCamera, Vector3 } from "three";
 
 const PROJECT = new Vector3();
 
 export type WebVRStereoEye = "left" | "right";
+
+export function createTileEye() {
+  return { projection: new Matrix4(), world: new Matrix4(), width: 0, height: 0 };
+}
 
 export type WebVRHotspotView = {
   camera: PerspectiveCamera;
   projectionScaleY: number | null;
   commonWidthPerHeight: number;
   renderHeight: number;
+  tileEyes: ReturnType<typeof createTileEye>[];
 };
 
 export function createWebVRHotspotView(): WebVRHotspotView {
-  return { camera: new PerspectiveCamera(), projectionScaleY: null, commonWidthPerHeight: 0, renderHeight: 0 };
+  return { camera: new PerspectiveCamera(), projectionScaleY: null, commonWidthPerHeight: 0, renderHeight: 0, tileEyes: [] };
 }
 
 /** The center camera is for layout only. Each eye keeps its render projection. */

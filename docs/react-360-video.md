@@ -111,7 +111,7 @@ Provide file variants of the same on-demand video with aligned timelines and aud
 />
 ```
 
-With `autoQuality` and at least two file variants with declared dimensions, the player starts at the lowest eligible resolution and adjusts during playback based on buffering. Automatic quality on phones and tablets is capped at `2048 × 1080`, subject to the renderer's texture limit. Higher resolutions remain available through the manual menu. Manual selection locks the resolution until the viewer selects **Auto** again. For custom controls, call `controller.setAutoQuality?.()` to return to Auto, and read `variantId` for the active file variant.
+With `autoQuality` and at least two file variants with declared dimensions, the player starts at the lowest eligible resolution and adjusts to buffering and sustained dropped video frames. The standard phone and tablet cap is `2048 × 1080`, subject to the renderer's texture limit. To make a higher file available to capable mobile or WebXR devices in Auto, give the variant `decoding: { bitrate, framerate }` in bits per second and frames per second and include a codec in the video source MIME type. An example type is `video/mp4; codecs="avc1.640033"` for a source with that actual encoding. The browser must report smooth, power-efficient decoding, and playback must be stable before upgrading. Higher resolutions remain available through the manual menu. Manual selection locks the resolution until the viewer selects **Auto** again. For custom controls, call `controller.setAutoQuality?.()` to return to Auto, and read `variantId` for the active file variant.
 
 Each switch prepares a separate file request. Serve seekable files with HTTP Range support so the candidate can load at the current position.
 

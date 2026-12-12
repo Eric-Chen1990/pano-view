@@ -38,6 +38,7 @@ export function resetVideoSource(video: HTMLVideoElement): void {
 
 type SourceOptions = {
   crossOrigin: HTMLVideoElement["crossOrigin"] | undefined;
+  maxTextureSize?: number;
   startImmediately: boolean;
   onError: (error: unknown) => void;
   onChange: () => void;
@@ -61,6 +62,14 @@ export function loadVideoSources(
   let qualityLevels: readonly PanoVideoHlsLevel[] = [];
   let nativeSelection: PanoVideoHlsSelection = "auto";
   let hlsAudio: boolean | undefined;
+  let playbackCap = -1;
+  let textureCap = -1;
+
+  const applyAutoCap = () => {
+    if (!hls) return;
+    hls.autoLevelCapping = textureCap < 0 ? playbackCap
+      : playbackCap < 0 ? textureCap : Math.min(textureCap, playbackCap);
+  };
 
   const start = () => {
     shouldStart = true;
@@ -177,12 +186,20 @@ export function loadVideoSources(
     const onUpdate = options.onChange;
     const updateLevels = () => {
       qualityLevels = instance.levels.map(({ width, height, bitrate }, index) => ({ index, width, height, bitrate }));
+      const limit = options.maxTextureSize;
+      const firstOversized = limit === undefined ? -1
+        : qualityLevels.findIndex(({ width, height }) => width > limit || height > limit);
+      // The ABR API accepts a ceiling, so preserve the ladder if sizes aren't ordered.
+      textureCap = limit !== undefined && firstOversized > 0 &&
+        qualityLevels.slice(firstOversized).every(({ width, height }) => width > limit || height > limit)
+        ? firstOversized - 1 : -1;
+      applyAutoCap();
       onUpdate();
     };
     instance.on(Hls.Events.MANIFEST_PARSED, () => {
       manifestParsed = true;
-      if (shouldStart) start();
       updateLevels();
+      if (shouldStart) start();
     });
     instance.on(Hls.Events.LEVEL_SWITCHED, onUpdate);
     instance.on(Hls.Events.LEVELS_UPDATED, updateLevels);
@@ -207,6 +224,8 @@ export function loadVideoSources(
     cleanup = () => {
       hls = undefined;
       hlsAudio = undefined;
+      playbackCap = -1;
+      textureCap = -1;
       qualityLevels = [];
       hlsStarted = false;
       manifestParsed = false;
@@ -241,6 +260,22 @@ export function loadVideoSources(
     },
     nativeTarget(level: PanoVideoHlsSelection): string | undefined {
       return level === "auto" ? nativeUrl : nativeLevels.find(({ index }) => index === level)?.url;
+    },
+    get automaticHlsLevel(): number {
+      return hls?.autoLevelEnabled ? hls.currentLevel : -1;
+    },
+    adjustAutomaticHlsQuality(direction: "down" | "up") {
+      if (!hls?.autoLevelEnabled || hls.currentLevel < 0) return false;
+      const last = textureCap < 0 ? hls.levels.length - 1 : textureCap;
+      const next = direction === "down" ? Math.min(hls.currentLevel, hls.maxAutoLevel) - 1
+        : playbackCap >= 0 ? playbackCap + 1 : last;
+      if (next < hls.minAutoLevel) return false;
+      const cap = next >= last ? -1 : next;
+      if (cap === playbackCap) return false;
+      playbackCap = cap;
+      applyAutoCap();
+      // Let already buffered media finish without forcing a source or buffer reset.
+      return true;
     },
     selectLevel(level: PanoVideoHlsSelection) {
       if (hls && (level === "auto" || (Number.isInteger(level) && hls.levels[level]))) {

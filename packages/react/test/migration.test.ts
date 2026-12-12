@@ -419,6 +419,45 @@ test("main-scene tiles take precedence over queued portal detail and preview til
   }
 });
 
+test("shared reservations count equal resources once and release room for secondary sources", () => {
+  const manager = new TileTextureManager({ anisotropy: 1, maxBytes: 100, concurrency: 4, retryCount: 0 });
+  const first = {}, second = {}, portal = {};
+  manager.reserve(first, 3, new Map([["shared", 20], ["first", 10]]));
+  manager.reserve(second, 3, new Map([["shared", 20], ["second", 20]]));
+  assert.equal(manager.selectionBudget(portal, 1, 1), 50);
+  assert.equal(manager.selectionBudget(first, 3, 2), 50);
+  manager.unreserve(second);
+  assert.equal(manager.selectionBudget(portal, 1, 1), 70);
+  manager.dispose();
+  assert.equal(manager.selectionBudget(portal, 1, 1), 100);
+});
+
+test("queued tiles use the most recent view rank while retaining an in-flight request", async (t) => {
+  const pending: Array<(texture: Texture) => void> = [];
+  const loader = t.mock.method(TextureLoader.prototype, "loadAsync", () =>
+    new Promise<Texture>((resolve) => pending.push(resolve)),
+  );
+  const manager = new TileTextureManager({ anisotropy: 1, maxBytes: 64, concurrency: 1, retryCount: 0 });
+  t.after(() => manager.dispose());
+  let firstRank = 10, secondRank = 0;
+  const add = (id: string, rank: () => number) => manager.acquire(
+    id, id, { width: 1, height: 1 }, () => {}, undefined, rank,
+  );
+  add("in-flight", () => 0);
+  add("old-center", () => firstRank);
+  add("new-center", () => secondRank);
+  const remove = add("out-of-view", () => 50);
+  remove();
+  firstRank = 0;
+  secondRank = 10;
+  pending.shift()!(new Texture());
+  await flush();
+  assert.deepEqual(loader.mock.calls.map(({ arguments: args }) => args[0]), ["in-flight", "new-center"]);
+  pending.shift()!(new Texture());
+  await flush();
+  assert.deepEqual(loader.mock.calls.map(({ arguments: args }) => args[0]), ["in-flight", "new-center", "old-center"]);
+});
+
 test("cache evicts unused textures over budget and releases retained textures on unmount", async () => {
   const original = TextureLoader.prototype.loadAsync;
   let disposals = 0;

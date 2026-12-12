@@ -12,6 +12,8 @@ export type PanoVideoVariant = {
   /** Decoded dimensions used to rank file variants for automatic quality. */
   width?: number;
   height?: number;
+  /** Optional encoding metadata used with a codec-qualified source type to assess higher automatic file quality. */
+  decoding?: { bitrate: number; framerate: number };
   poster?: string;
   sources: readonly PanoVideoSource[];
 };
