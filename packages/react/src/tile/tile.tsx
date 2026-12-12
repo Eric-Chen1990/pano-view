@@ -18,11 +18,7 @@ import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
-import {
-  publishSceneDetail,
-  useSceneDetailReporter,
-  viewTilesAreDrawable,
-} from "../scene-detail";
+import { useSceneDetailReporter } from "../scene-detail";
 import {
   CUBE_FACES,
   CUBE_RADIUS,
@@ -615,7 +611,6 @@ export function Tile({
   const trackedLoadModeRef = useRef(loadMode);
   const trackedBaseOnlyRef = useRef(false);
   const targetKeysRef = useRef<string[]>([]);
-  const detailTokenRef = useRef("");
   const detailReporter = useSceneDetailReporter();
   const detailReporterRef = useRef(detailReporter);
   detailReporterRef.current = detailReporter;
@@ -662,7 +657,6 @@ export function Tile({
     if (loadMode === "preview") {
       trackedLoadModeRef.current = "preview";
       targetKeysRef.current = [];
-      publishSceneDetail(detailReporterRef.current, detailTokenRef, false);
       return;
     }
 
@@ -794,14 +788,11 @@ export function Tile({
       }
     }
 
-    publishSceneDetail(
-      detailReporterRef.current,
-      detailTokenRef,
-      showDetail && loadMode === "full" &&
-        viewTilesAreDrawable(
-          targetKeysRef.current.map((key) => manager.getSnapshot(key).texture),
-        ),
-    );
+    const reporter = detailReporterRef.current;
+    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
+        manager.areTexturesLoaded(targetKeysRef.current)) {
+      reporter.reportReady();
+    }
   });
 
   return (

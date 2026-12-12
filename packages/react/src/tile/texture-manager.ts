@@ -26,6 +26,7 @@ type TextureEntry<TAddress extends TextureAddress> = TextureEntrySnapshot & {
   listeners: Map<Listener, () => TilePriority>;
   lastUsed: number;
   bytes: number;
+  releaseAfterLoad: boolean;
 };
 
 type TextureManagerOptions<TAddress extends TextureAddress> = {
@@ -96,6 +97,14 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     return entry ? this.snapshot(entry) : EMPTY_TEXTURE_SNAPSHOT;
   }
 
+  areTexturesLoaded(keys: readonly string[]): boolean {
+    if (keys.length === 0) return false;
+    for (const key of keys) {
+      if (!this.entries.get(key)?.texture) return false;
+    }
+    return true;
+  }
+
   acquire(
     key: string,
     url: string,
@@ -116,11 +125,13 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         listeners: new Map(),
         lastUsed: performance.now(),
         bytes: 0,
+        releaseAfterLoad: false,
       };
       this.entries.set(key, entry);
     }
 
     entry.refs += 1;
+    entry.releaseAfterLoad = false;
     entry.lastUsed = performance.now();
     entry.listeners.set(listener, priority);
     listener(this.snapshot(entry));
@@ -133,7 +144,10 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       this.drain();
     }
 
+    let released = false;
     return () => {
+      if (released || this.entries.get(key) !== entry) return;
+      released = true;
       entry!.listeners.delete(listener);
       entry!.refs = Math.max(0, entry!.refs - 1);
       entry!.lastUsed = performance.now();
@@ -160,6 +174,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     this.generation += 1;
     this.queue.length = 0;
     for (const entry of this.entries.values()) {
+      if (entry.status === "queued" || entry.status === "loading") this.requested -= 1;
       entry.texture?.dispose();
       entry.listeners.clear();
     }
@@ -173,8 +188,13 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
    * snapshotted, so the incoming scene never competes with stale GPU tiles.
    */
   releaseUnused() {
-    for (const entry of Array.from(this.entries.values())) {
+    for (const entry of this.entries.values()) {
       if (entry.refs > 0) {
+        continue;
+      }
+      if (entry.status === "loading") {
+        // Keep the request shareable if the next source needs the same tile.
+        entry.releaseAfterLoad = true;
         continue;
       }
       entry.texture?.dispose();
@@ -242,13 +262,21 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     }
   }
 
+  private discardInvalidLoad(entry: TextureEntry<TAddress>, generation: number): boolean {
+    if (this.disposed || generation !== this.generation || this.entries.get(entry.key) !== entry) return true;
+    if (!entry.releaseAfterLoad) return false;
+    this.entries.delete(entry.key);
+    this.requested -= 1;
+    return true;
+  }
+
   private async load(entry: TextureEntry<TAddress>, generation: number) {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.options.retryCount; attempt += 1) {
-      if (this.disposed || generation !== this.generation) return;
+      if (this.discardInvalidLoad(entry, generation)) return;
       try {
         const texture = await this.loader.loadAsync(entry.url);
-        if (this.disposed || generation !== this.generation) {
+        if (this.discardInvalidLoad(entry, generation)) {
           texture.dispose();
           return;
         }
@@ -270,7 +298,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       }
     }
 
-    if (!this.disposed && generation === this.generation) {
+    if (!this.discardInvalidLoad(entry, generation)) {
       entry.status = "error";
       entry.error = lastError;
       this.failed += 1;

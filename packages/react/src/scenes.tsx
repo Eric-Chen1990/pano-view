@@ -1114,11 +1114,11 @@ function ScenesController({
     const [firstSceneId = "", secondSceneId = ""] = slotSceneKey.split("\n");
     const sceneIds = [firstSceneId, secondSceneId];
     return sceneIds.map((sceneId) => ({
-      generation: detailGeneration,
-      report: (ready: boolean) => {
-        if (!ready || sceneId === "") {
-          return;
-        }
+      isWaiting: () => {
+        const wait = waitRef.current;
+        return wait?.generation === detailGeneration && wait.sceneId === sceneId;
+      },
+      reportReady: () => {
         consumeDetailSignal({
           kind: "ready",
           generation: detailGeneration,

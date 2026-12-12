@@ -328,6 +328,68 @@ test("late scene loads dispose their textures and never notify a new generation"
   }
 });
 
+test("scene cleanup keeps an in-flight tile reusable until its request settles", async (t) => {
+  const pending: Array<(texture: Texture) => void> = [];
+  const loader = t.mock.method(TextureLoader.prototype, "loadAsync", () =>
+    new Promise<Texture>((resolve) => pending.push(resolve)),
+  );
+  const progress = t.mock.fn();
+  const manager = new TileTextureManager({
+    anisotropy: 1, maxBytes: 6, concurrency: 2, retryCount: 1, onProgress: progress,
+  });
+  t.after(() => manager.dispose());
+  const acquire = () => manager.acquire("tile", "/tile.webp", { width: 1, height: 1 }, () => {});
+
+  acquire()();
+  manager.releaseUnused();
+  const release = acquire();
+  assert.equal(loader.mock.callCount(), 1);
+  const texture = new Texture();
+  pending[0]!(texture);
+  await flush();
+  release();
+  assert.equal(manager.getSnapshot("tile").texture, texture);
+  assert.deepEqual(progress.mock.calls.at(-1)?.arguments[0], {
+    requested: 1, loaded: 1, failed: 0, active: 0, queued: 0,
+  });
+});
+
+test("an unclaimed scene request is discarded whether it succeeds or fails", async (t) => {
+  const pending: Array<{ resolve: (texture: Texture) => void; reject: (error: Error) => void }> = [];
+  const loader = t.mock.method(TextureLoader.prototype, "loadAsync", () =>
+    new Promise<Texture>((resolve, reject) => pending.push({ resolve, reject })),
+  );
+  const onError = t.mock.fn();
+  const progress = t.mock.fn();
+  const manager = new TileTextureManager({
+    anisotropy: 1, maxBytes: 6, concurrency: 2, retryCount: 1, onProgress: progress, onError,
+  });
+  t.after(() => manager.dispose());
+  const acquire = (id: string) => manager.acquire(id, id, { width: 1, height: 1 }, () => {});
+  acquire("old-success")();
+  acquire("old-failure")();
+  manager.releaseUnused();
+  const releaseNew = acquire("new");
+  assert.equal(loader.mock.callCount(), 2);
+  const old = new Texture();
+  const disposeOld = t.mock.method(old, "dispose");
+  pending[0]!.resolve(old);
+  pending[1]!.reject(new Error("connection closed"));
+  await flush();
+  assert.equal(disposeOld.mock.callCount(), 1);
+  assert.equal(onError.mock.callCount(), 0);
+  assert.deepEqual(loader.mock.calls.map(({ arguments: args }) => args[0]), ["old-success", "old-failure", "new"]);
+
+  const next = new Texture();
+  pending[2]!.resolve(next);
+  await flush();
+  releaseNew();
+  assert.equal(manager.getSnapshot("new").texture, next);
+  assert.deepEqual(progress.mock.calls.at(-1)?.arguments[0], {
+    requested: 1, loaded: 1, failed: 0, active: 0, queued: 0,
+  });
+});
+
 test("main-scene tiles take precedence over queued portal detail and preview tiles", async () => {
   const original = TextureLoader.prototype.loadAsync;
   const calls: string[] = [];

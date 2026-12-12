@@ -10,11 +10,7 @@ import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
-import {
-  publishSceneDetail,
-  useSceneDetailReporter,
-  viewTilesAreDrawable,
-} from "../scene-detail";
+import { useSceneDetailReporter } from "../scene-detail";
 import {
   mipmappedTextureBytes,
   TileTextureManager,
@@ -374,7 +370,6 @@ function SphereTileSource({
   const [layers, setLayers] = useState<Layer[]>([]);
   const detailReporterRef = useRef(detailReporter);
   detailReporterRef.current = detailReporter;
-  const detailTokenRef = useRef("");
   const targetKeysRef = useRef<string[]>([]);
   const scratch = useMemo(
     () => ({
@@ -531,14 +526,11 @@ function SphereTileSource({
         }
       }
     }
-    publishSceneDetail(
-      detailReporterRef.current,
-      detailTokenRef,
-      showDetail && loadMode === "full" &&
-        viewTilesAreDrawable(
-          targetKeysRef.current.map((key) => manager.getSnapshot(key).texture),
-        ),
-    );
+    const reporter = detailReporterRef.current;
+    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
+        manager.areTexturesLoaded(targetKeysRef.current)) {
+      reporter.reportReady();
+    }
   });
   return (
     <group ref={introRoot} quaternion={rotation ?? [0, 0, 0, 1]} visible={visible}>

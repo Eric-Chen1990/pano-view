@@ -352,6 +352,7 @@ export function PanoVideo({
   usePanoMediaActivationIntent(autoPlay);
   const gl = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
+  const frameloop = useThree((state) => state.frameloop);
   const maxTextureSize = getMaxTextureSize(gl);
   const host = useContext(PanoVideoHostContext);
   const vrMode = useContext(WebVRRuntimeContext)?.mode;
@@ -490,15 +491,16 @@ export function PanoVideo({
   }, [gl, ready, video, textureRevision]);
   useEffect(() => () => videoTexture?.dispose(), [videoTexture]);
 
+  const supportsVideoFrameCallback = typeof video?.requestVideoFrameCallback === "function";
   useLayoutEffect(() => {
     if (!video) return;
     const handlePlaying = () => {
-      if (videoRef.current === video) invalidate();
+      if (visible && videoRef.current === video) invalidate();
     };
     const handleSeeked = () => {
       if (videoRef.current !== video || !videoTexture) return;
       videoTexture.needsUpdate = true;
-      invalidate();
+      if (visible) invalidate();
     };
     video.addEventListener("playing", handlePlaying);
     video.addEventListener("seeked", handleSeeked);
@@ -506,7 +508,18 @@ export function PanoVideo({
       video.removeEventListener("playing", handlePlaying);
       video.removeEventListener("seeked", handleSeeked);
     };
-  }, [invalidate, video, videoTexture]);
+  }, [invalidate, video, videoTexture, visible]);
+
+  useLayoutEffect(() => {
+    if (frameloop !== "demand" || !visible || !video || !videoTexture || !supportsVideoFrameCallback) return;
+    // Three.js marks the texture dirty. This callback wakes the canvas for it.
+    let request = video.requestVideoFrameCallback(function scheduleRender() {
+      if (videoRef.current !== video) return;
+      invalidate();
+      request = video.requestVideoFrameCallback(scheduleRender);
+    });
+    return () => video.cancelVideoFrameCallback(request);
+  }, [frameloop, invalidate, supportsVideoFrameCallback, video, videoTexture, visible]);
 
   useLayoutEffect(() => {
     if (!video) return;
@@ -639,8 +652,9 @@ export function PanoVideo({
     if (oversized && !failedSource.current) {
       sourceFailure.current?.(new VideoTextureSizeError(current, maxTextureSize));
     }
-    // VideoTexture only refreshes while the canvas keeps drawing.
-    if (current && !current.paused && !current.ended) {
+    // Older browsers need continuous draws to refresh a playing video texture.
+    if (state.frameloop === "demand" && mesh.visible && !supportsVideoFrameCallback &&
+        current && !current.paused && !current.ended) {
       state.invalidate();
     }
   }, -1);
