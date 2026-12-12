@@ -1,3 +1,4 @@
+import { PanoFilterCompareChrome } from "./pano-filter/compare-chrome";
 import { AnnotationCameraBridge, AnnotationContext, createAnnotationHost } from "./annotations/host";
 import { usePanoUiTranslation } from "./ui-translation";
 import { getWebVRIframeSupport } from "./webvr/host";
@@ -1160,6 +1161,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         >
           <div hidden={vrActive} inert={vrActive}>
           <CompareChrome host={compareHost} />
+          <PanoFilterCompareChrome host={filterHost} hidden={vrActive || compareActive} />
           <PanoVideoChromeBridge
             fullscreen={contextMenuActions}
             host={videoHost}

@@ -1,3 +1,6 @@
+import { CompareHostContext } from "../compare/view";
+import { WebVRRuntimeContext } from "../webvr/host";
+import { createCompareSplit } from "../compare/split";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { Camera, Material, RenderTarget, Vector2, Vector4 } from "three";
 import type { PanoClarityView } from "./clarity-pass";
@@ -8,6 +11,7 @@ import {
 
 export type PanoFilterHost = {
   snapshot: PanoFilterSnapshot;
+  split: ReturnType<typeof createCompareSplit>;
   claims: number;
   revision: number;
   listeners: Set<() => void>;
@@ -21,6 +25,7 @@ export const PanoFilterHostContext = createContext<PanoFilterHost | null>(null);
 export function createPanoFilterHost(): PanoFilterHost {
   return {
     snapshot: { ...DEFAULT_PANO_FILTER_SNAPSHOT },
+    split: createCompareSplit(0.5),
     claims: 0,
     revision: 0,
     listeners: new Set(),
@@ -41,13 +46,13 @@ export function setPanoFilterSnapshot(
   host: PanoFilterHost,
   snapshot: PanoFilterSnapshot,
 ): void {
+  if (host.snapshot.compare && !snapshot.compare) host.split.change(0.5);
   host.snapshot = snapshot;
   notifyPanoFilterHost(host);
 }
 
 export function resetPanoFilterHost(host: PanoFilterHost): void {
-  host.snapshot = { ...DEFAULT_PANO_FILTER_SNAPSHOT };
-  notifyPanoFilterHost(host);
+  setPanoFilterSnapshot(host, DEFAULT_PANO_FILTER_SNAPSHOT);
 }
 
 export function claimPanoFilter(host: PanoFilterHost): void {
@@ -108,4 +113,11 @@ function isProduction(): boolean {
     }
   ).process?.env?.NODE_ENV;
   return nodeEnv === "production";
+}
+
+export function usePanoFilterCompare(snapshot: PanoFilterSnapshot): boolean {
+  const compare = useContext(CompareHostContext);
+  const inVR = useContext(WebVRRuntimeContext)?.mode != null;
+  const hasPair = useSyncExternalStore(compare?.subscribe ?? subscribeNoop, () => Boolean(compare?.config), () => false);
+  return snapshot.enabled && snapshot.compare && !inVR && !hasPair;
 }

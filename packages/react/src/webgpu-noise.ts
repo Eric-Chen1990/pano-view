@@ -21,5 +21,5 @@ export function createWebGPUShaderNoise({ dot, floor, fract, mix, vec2 }: WebGPU
   function shaderFbm(p: UV) {
     return noise(p).mul(0.5).add(noise(p.mul(2.13)).mul(0.25), noise(p.mul(4.17)).mul(0.125));
   }
-  return { shaderHash, shaderFbm };
+  return { shaderHash, shaderNoise: noise, shaderFbm };
 }

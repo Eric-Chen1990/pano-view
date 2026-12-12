@@ -2160,6 +2160,65 @@ export function Tour() {
 | `watercolor` | 纸上柔和水彩 |
 | `cartoon` | 赛璐珞着色与描边 |
 | `crosshatch` | 亮度交叉排线 |
+| `oilPainting` | 厚重色块与画布笔触 |
+| `inkWash` | 宣纸、墨色与留白 |
+| `pointillism` | 不规则彩色点 |
+| `woodcut` | 高反差与刀刻线条 |
+| `halftone` | 漫画网点与描边 |
+| `cyanotype` | 普鲁士蓝晒印 |
+| `paperCut` | 纸张色块与投影 |
+| `neon` | 彩色发光轮廓 |
+
+### 创意参数和原图对比
+
+`styleParams`（类型为 `PanoFilterStyleParams`）可调节所选风格。连续值为 0–1，`colorLevels` 为 2–12 的整数。省略字段时使用预设默认值，其他风格的参数会被忽略。
+
+| 预设 | 专属参数 |
+|---|---|
+| `vintage` | `grain` |
+| `pencil` / `coloredPencil` | `lineStrength`, `paperGrain` |
+| `crayon` | `strokeTexture`, `colorLevels` |
+| `crosshatch` | `hatchDensity`, `lineStrength` |
+| `watercolor` | `colorBlocks`, `paperGrain` |
+| `cartoon` | `colorLevels`, `outlineStrength` |
+| `oilPainting` | `brushSize`, `thickness`, `canvasTexture` |
+| `inkWash` | `inkDensity`, `bleed`, `whiteSpace` |
+| `pointillism` | `dotSize`, `dotDensity` |
+| `woodcut` | `threshold`, `hatchDensity` |
+| `halftone` | `dotSize`, `outlineStrength` |
+| `cyanotype` | `blueDepth`, `paperGrain` |
+| `paperCut` | `colorLevels`, `shadowStrength` |
+| `neon` | `glowStrength`, `outlineWidth`, `hue` |
+
+```tsx
+import { useState } from "react";
+import { PanoFilter, PanoViewer, Sphere, type PanoFilterProps } from "@ericchen1990/pano-view";
+import { PanoFilterControls } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/styles.css";
+import "@ericchen1990/pano-view/ui/styles.css";
+
+export function FilterExample() {
+  const [filter, setFilter] = useState<PanoFilterProps>({
+    preset: "oilPainting",
+    styleParams: { brushSize: 0.65, thickness: 0.8, canvasTexture: 0.35 },
+    compare: true,
+  });
+
+  return (
+    <>
+      <PanoViewer style={{ height: 560 }}>
+        <PanoFilter {...filter} />
+        <Sphere src="/panorama.webp" />
+      </PanoViewer>
+      <PanoFilterControls value={filter} onChange={setFilter} />
+    </>
+  );
+}
+```
+
+`compare` 在查看器内显示可拖动的分割线，左侧为未调色的全景，右侧为最终效果。两侧共用同一视角和视频帧。进入 VR 时暂停分割，退出后恢复。使用 `PanoCompare` 比较两份全景源时，以该组件的分割线为准。
+
+可选的 `PanoFilterControls` 支持通过 `thumbnails` 按预设 ID 提供预览图，通过 `translate` 本地化文案，以及通过 `className` 和 `--pano-filter-*` CSS 变量定制外观。可通过 `showPreviewModes={false}` 隐藏面板内的预览按钮，再将 `PanoFilterPreviewModes` 放在查看器旁边。查看 [Playground 创意滤镜](https://pano-view-playground.vercel.app/filters)。
 
 ### 实时调色
 

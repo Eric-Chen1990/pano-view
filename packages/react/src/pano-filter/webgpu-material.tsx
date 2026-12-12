@@ -1,10 +1,12 @@
+import { useThree } from "@react-three/fiber";
+import { creativePanoFilter } from "./creative-tsl";
 import { webGPUChromaKeyAlpha } from "./chroma-key-shader";
 import type { Node } from "three/webgpu";
 import { useContext, useLayoutEffect, useMemo } from "react";
-import { ArrayCamera, DataTexture, Matrix4, Vector2, Vector4, type Camera } from "three";
+import { ArrayCamera, DataTexture, Matrix4, Vector2, Vector3, Vector4, type Camera } from "three";
 import type { WebGPUShaderModules } from "../webgpu-frame";
 import { createWebGPUShaderNoise } from "../webgpu-noise";
-import { PanoFilterHostContext, usePanoFilterSnapshot } from "./host";
+import { PanoFilterHostContext, usePanoFilterCompare, usePanoFilterSnapshot } from "./host";
 import type { PanoBasicMaterialProps } from "./pano-basic-material";
 import type { AppliedPanoFilterPreset, PanoColorMatrix } from "./presets";
 
@@ -13,17 +15,25 @@ EMPTY.needsUpdate = true;
 
 type RGB = Node<"vec3">;
 
-function look(preset: AppliedPanoFilterPreset, color: RGB, tsl: WebGPUShaderModules["tsl"]) {
-  const { asin, atan, clamp, dFdx, dFdy, dot, floor, length, max, mix,
+function look(preset: AppliedPanoFilterPreset, color: RGB, style: RGB, tsl: WebGPUShaderModules["tsl"]) {
+  const { asin, atan, clamp, dFdx, dFdy, dot, floor, length, max, min, mix, normalize,
     positionWorld, sin, smoothstep, vec2, vec3 } = tsl;
-  const { shaderFbm } = createWebGPUShaderNoise(tsl);
+  const { shaderFbm, shaderNoise } = createWebGPUShaderNoise(tsl);
   const weights = vec3(0.2126, 0.7152, 0.0722);
   const luma = dot(color, weights);
   const saturation = (c: RGB, amount: number) => mix(vec3(dot(c, weights)), c, amount);
-  const quantize = (c: RGB, steps: number) => floor(c.mul(steps).add(0.5)).div(steps);
+  const quantize = (c: RGB, steps: number | Node<"float">) => floor(c.mul(steps).add(0.5)).div(steps);
   const uv = vec2(atan(positionWorld.x, positionWorld.z),
     asin(clamp(positionWorld.y.div(max(length(positionWorld), 0.0001)), -1, 1)));
   const edge = length(vec2(dFdx(luma), dFdy(luma)));
+  function paperFactor(scale: number, toneRange: number, fiberRange: number) {
+    const direction = normalize(positionWorld);
+    const fiberUv = vec2(direction.x.add(direction.z.mul(0.63)), direction.y.sub(direction.z.mul(0.35)));
+    const fibers = shaderNoise(fiberUv.mul(vec2(104, 218))).sub(0.5);
+    const tone = shaderFbm(uv.mul(scale)).sub(1).mul(min(style.y, 0.5), toneRange);
+    return tone.add(1, fibers.mul(max(0, style.y.mul(2).sub(1)), fiberRange));
+  }
+
   switch (preset) {
     case "grayscale":
       return vec3(luma);
@@ -32,38 +42,40 @@ function look(preset: AppliedPanoFilterPreset, color: RGB, tsl: WebGPUShaderModu
         dot(color, vec3(0.349, 0.686, 0.168)), dot(color, vec3(0.272, 0.534, 0.131)));
     case "vintage":
       return clamp(saturation(clamp(color.mul(vec3(1.06, 0.96, 0.84)).add(vec3(0.045, 0.02, 0)), 0, 1), 0.68)
-        .add(shaderFbm(uv.mul(36)).sub(0.5).mul(0.09)), 0, 1);
+        .add(shaderFbm(uv.mul(36)).sub(0.5).mul(style.x, 0.18)), 0, 1);
     case "cool":
       return saturation(color.mul(vec3(0.88, 1.02, 1.18)), 1.08);
     case "warm":
       return saturation(color.mul(vec3(1.2, 1.04, 0.82)), 1.06);
     case "pencil":
-      return vec3(smoothstep(0.008, 0.07, edge).oneMinus()
-        .mul(mix(0.55, 1, luma), shaderFbm(uv.mul(28)).mul(0.2).add(0.8)));
+      return vec3(smoothstep(0.008, 0.07, edge.mul(style.x.add(0.5))).oneMinus()
+        .mul(mix(0.55, 1, luma), paperFactor(28, 0.4, 0.65)));
     case "coloredPencil": {
-      const paper = shaderFbm(uv.mul(24)).mul(0.14).add(0.86);
-      return mix(vec3(paper), saturation(color, 1.2).mul(smoothstep(0.006, 0.065, edge).oneMinus(), paper), 0.9);
+      const paper = paperFactor(24, 0.28, 0.78);
+      return mix(vec3(paper), saturation(color, 1.2).mul(smoothstep(0.006, 0.065, edge.mul(style.x.add(0.5))).oneMinus(), paper), 0.9);
     }
     case "crayon": {
       const stroke = shaderFbm(uv.mul(16).add(vec2(luma.mul(5), 0)));
-      return clamp(quantize(saturation(color, 1.38), 5).mul(mix(0.78, 1.16, stroke),
+      return clamp(quantize(saturation(color, 1.38), style.y).mul(mix(1, mix(0.78, 1.16, stroke), style.x.mul(2)),
         smoothstep(0.03, 0.11, edge).mul(0.28).oneMinus()), 0, 1);
     }
     case "watercolor":
-      return clamp(saturation(mix(color, quantize(color, 6), 0.62), 0.86)
-        .mul(shaderFbm(uv.mul(11)).mul(0.12).add(0.88), smoothstep(0.015, 0.09, edge).mul(0.38).oneMinus()), 0, 1);
+      return clamp(saturation(mix(color, quantize(color, 6), mix(0.24, 1, style.x)), 0.86)
+        .mul(paperFactor(11, 0.24, 0.95), smoothstep(0.015, 0.09, edge).mul(0.38).oneMinus()), 0, 1);
     case "cartoon": {
       const l = max(luma, 0.001);
-      return color.mul(floor(l.mul(3).add(0.5)).div(3).div(l), smoothstep(0.018, 0.055, edge).oneMinus());
+      return color.mul(floor(l.mul(style.x).add(0.5)).div(style.x).div(l), max(0, smoothstep(0.018, 0.055, edge).mul(style.y, 2).oneMinus()));
     }
     case "crosshatch": {
-      const h1 = sin(uv.x.add(uv.y).mul(42 * Math.PI)).abs();
-      const h2 = sin(uv.x.sub(uv.y).mul(42 * Math.PI)).abs();
+      const h1 = sin(uv.x.add(uv.y).mul(mix(18, 66, style.x).mul(Math.PI))).abs();
+      const h2 = sin(uv.x.sub(uv.y).mul(mix(18, 66, style.x).mul(Math.PI))).abs();
       return vec3(mix(1, smoothstep(0.12, 0.58, h1), smoothstep(0.55, 0.85, luma).oneMinus())
         .mul(mix(1, smoothstep(0.12, 0.62, h2), smoothstep(0.32, 0.62, luma).oneMinus()),
           mix(1, smoothstep(0.08, 0.42, h1.mul(h2)), smoothstep(0.12, 0.34, luma).oneMinus()),
-          smoothstep(0.025, 0.08, edge).oneMinus()));
+          smoothstep(0.025, 0.08, edge.mul(style.y.add(0.5))).oneMinus()));
     }
+    default:
+      return creativePanoFilter(preset, color, style, tsl);
   }
 }
 
@@ -81,8 +93,11 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
   modules: WebGPUShaderModules;
 }) {
   const host = useContext(PanoFilterHostContext);
-  const { enabled, preset, intensity, adjustments, colorMatrix, colorMatrixScope } = usePanoFilterSnapshot();
+  const invalidate = useThree((state) => state.invalidate);
+  const snapshot = usePanoFilterSnapshot();
+  const { enabled, preset, intensity, adjustments, colorMatrix, colorMatrixScope, styleValues } = snapshot;
   const panorama = target === "panorama";
+  const compare = usePanoFilterCompare(snapshot) && panorama;
   const artistic = enabled && panorama ? preset : "none";
   const adjust = enabled && panorama ? adjustments : null;
   const matrix = enabled && (panorama || colorMatrixScope === "all") ? colorMatrix : null;
@@ -93,10 +108,11 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
 
   const material = useMemo(() => {
     const { Fn, If, cameraIndex, clamp, dot, exp2, float, max, mix, output, screenCoordinate,
-      sRGBTransferEOTF, sRGBTransferOETF, texture, uniform, vec2, vec3, vec4 } = modules.tsl;
+      sRGBTransferEOTF, sRGBTransferOETF, texture, uniform, vec2, vec3, vec4, viewportUV } = modules.tsl;
     const lumaWeights = vec3(0.2126, 0.7152, 0.0722);
     const material = new modules.three.MeshBasicNodeMaterial({ toneMapped: false });
     const strength = uniform(1);
+    const style = uniform(new Vector3());
     const values = uniform(new Vector4());
     const transform = uniform(new Matrix4());
     const offset = uniform(new Vector4());
@@ -145,16 +161,22 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
       color = values.y.notEqual(0).or(values.z.notEqual(0))
         .select((sRGBTransferEOTF(vec4(contrast, 1)) as Node<"vec4">).rgb, clamp(exposed, 0, 1));
     }
-    if (artistic !== "none") color = mix(color, look(artistic, color, modules.tsl), strength);
+    if (artistic !== "none") color = mix(color, look(artistic, color, style, modules.tsl), strength);
     const key = hasChromaKey ? uniform(new Vector4()) : null;
     const alpha = key ? rgba.a.mul(webGPUChromaKeyAlpha(modules.tsl, rgba, key)) : rgba.a;
     if (artistic !== "none" || hasAdjustments || key) material.colorNode = vec4(color, alpha);
+    let filteredOutput = output as Node<"vec4">;
     if (hasMatrix) {
       const display = sRGBTransferOETF(output) as Node<"vec4">;
-      material.outputNode = sRGBTransferEOTF(mix(display, clamp(transform.mul(display).add(offset), 0, 1), strength));
+      filteredOutput = sRGBTransferEOTF(mix(display, clamp(transform.mul(display).add(offset), 0, 1), strength)) as Node<"vec4">;
     }
-    return { material, strength, values, transform, offset, key };
-  }, [artistic, hasChromaKey, hasAdjustments, hasClarity, hasMatrix, host, modules]);
+    if (compare && host) {
+      const split = uniform(host.split.get()).onRenderUpdate(() => host.split.get());
+      filteredOutput = viewportUV.x.lessThan(split).select(vec4(rgba.rgb, output.a), filteredOutput);
+    }
+    if (compare || hasMatrix) material.outputNode = filteredOutput;
+    return { material, strength, style, values, transform, offset, key };
+  }, [artistic, compare, hasChromaKey, hasAdjustments, hasClarity, hasMatrix, host, modules]);
 
   useLayoutEffect(() => {
     // The node pipeline uses a different binding for an absent map, a poster, and a video texture.
@@ -164,13 +186,18 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
   useLayoutEffect(() => {
     if (chromaKey) material.key?.value.set(chromaKey.cb, chromaKey.cr, chromaKey.threshold, chromaKey.smoothing);
     material.strength.value = intensity;
+    material.style.value.set(...styleValues);
     if (adjust) material.values.value.set(adjust.exposure, adjust.saturation, adjust.contrast, adjust.clarity);
     if (matrix) matrixValues(matrix, material.transform.value, material.offset.value);
-  }, [adjust, chromaKey, intensity, material, matrix]);
+    invalidate();
+  }, [adjust, chromaKey, intensity, invalidate, material, matrix, styleValues]);
 
   useLayoutEffect(() => {
     if (panorama) host?.webgpuClaritySources.add(material.material);
-    return () => material.material.dispose();
+    return () => {
+      host?.webgpuClaritySources.delete(material.material);
+      material.material.dispose();
+    };
   }, [host, material, panorama]);
 
   return <primitive object={material.material} attach="material" toneMapped={false} {...props} />;

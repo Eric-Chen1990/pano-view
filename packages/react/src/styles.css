@@ -2536,3 +2536,19 @@
 .pano-annotation-actions .pano-annotation-confirm-delete:hover {
   background: var(--pano-annotation-danger-hover);
 }
+
+.pano-filter-compare-label {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: rgb(9 24 28 / 85%);
+  color: white;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+}
+
+.pano-filter-compare-label + .pano-filter-compare-label {
+  left: auto;
+  right: 12px;
+}

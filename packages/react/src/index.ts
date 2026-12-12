@@ -54,6 +54,7 @@ export type {
   BackgroundAudioSnapshot,
 } from "./background-audio-host";
 export { PanoFilter } from "./pano-filter/pano-filter";
+export type { PanoFilterStyleParams } from "./pano-filter/catalog";
 export type { PanoFilterProps } from "./pano-filter/pano-filter";
 export type { PanoColorAdjustments } from "./pano-filter/adjustments";
 export { PANO_FILTER_PRESETS } from "./pano-filter/presets";

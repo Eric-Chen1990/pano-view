@@ -71,3 +71,131 @@
 .pano-project-popup img,
 .pano-project-popup video { display: block; width: 100%; height: auto; }
 .pano-project-popup audio { width: 100%; }
+
+.pano-filter-controls {
+  --filter-line: var(--pano-filter-border, #31545a);
+  --filter-muted: var(--pano-filter-muted, #a9c0c5);
+  --filter-focus: var(--pano-filter-focus, #75cbd3);
+  --filter-accent: var(--pano-filter-accent, #f18a63);
+  --filter-surface: var(--pano-filter-background, #0a1c20);
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+  padding: 16px;
+  background: var(--filter-surface);
+  color: var(--pano-filter-color, #edf6f7);
+  font: inherit;
+  font-size: 0.8125rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--filter-line) transparent;
+}
+
+.pano-filter-gallery-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.pano-filter-gallery-heading label { display: grid; gap: 5px; color: var(--filter-muted); }
+.pano-filter-gallery-heading select {
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--filter-line);
+  border-radius: 4px;
+  padding: 4px 8px;
+  color-scheme: dark;
+  background: var(--filter-surface);
+  color: var(--pano-filter-color, #edf6f7);
+  font: inherit;
+}
+
+.pano-filter-preview-modes {
+  display: inline-flex;
+  width: fit-content;
+  border: 1px solid var(--pano-filter-border, #31545a);
+  border-radius: 5px;
+}
+
+.pano-filter-preview-modes button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 4px;
+  padding: 5px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.pano-filter-preview-modes button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pano-filter-accent, #f18a63) 18%, transparent);
+  color: var(--pano-filter-accent, #f18a63);
+}
+
+.pano-filter-preview-modes button:hover { color: var(--pano-filter-focus, #75cbd3); }
+.pano-filter-preview-modes button:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--pano-filter-focus, #75cbd3);
+  outline-offset: 2px;
+}
+
+.pano-filter-controls button {
+  min-height: 36px;
+  border: 1px solid var(--filter-line);
+  border-radius: 4px;
+  padding: 5px 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pano-filter-controls button:hover { border-color: var(--filter-focus); }
+.pano-filter-controls button[aria-pressed="true"] {
+  border-color: var(--filter-accent);
+  color: var(--filter-accent);
+  background: color-mix(in srgb, var(--filter-accent) 9%, transparent);
+}
+
+.pano-filter-controls :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--filter-focus);
+  outline-offset: 3px;
+}
+
+.pano-filter-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pano-filter-choices button {
+  display: flex;
+  flex-direction: column;
+  justify-content: start;
+  text-align: start;
+  padding: 3px;
+  border-color: color-mix(in srgb, var(--filter-line) 68%, transparent);
+}
+.pano-filter-choice-content { display: grid; gap: 4px; width: 100%; }
+.pano-filter-choice-content > span { padding: 2px 4px; overflow-wrap: anywhere; }
+.pano-filter-choice-content img { display: block; width: 100%; height: auto; border-radius: 2px; }
+.pano-filter-parameters { display: grid; align-content: start; gap: 12px; }
+.pano-filter-controls fieldset { min-width: 0; margin: 0; border: 1px solid var(--filter-line); padding: 8px 10px; }
+.pano-filter-controls legend { padding: 0 4px; color: var(--filter-muted); }
+.pano-filter-controls fieldset > button { margin-top: 8px; }
+.pano-filter-slider { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; }
+.pano-filter-slider + .pano-filter-slider { margin-top: 6px; }
+.pano-filter-slider-value { color: var(--filter-muted); font-variant-numeric: tabular-nums; }
+.pano-filter-slider input { grid-column: 1 / -1; width: 100%; min-height: 24px; margin: 0; accent-color: var(--filter-accent); }
+.pano-filter-controls details { border-block: 1px solid var(--filter-line); padding: 8px 0; }
+.pano-filter-controls summary { cursor: pointer; }
+.pano-filter-controls details[open] summary { margin-bottom: 8px; }
+.pano-filter-controls .pano-filter-secondary-action {
+  min-height: 30px;
+  border: 0;
+  padding: 2px 0;
+  color: var(--filter-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pano-filter-controls .pano-filter-secondary-action:hover { color: var(--filter-focus); }
+.pano-filter-reset { justify-self: start; }
