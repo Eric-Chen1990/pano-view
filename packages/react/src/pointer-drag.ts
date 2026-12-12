@@ -1,12 +1,14 @@
 import { Euler, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Camera } from "three";
 import type { PanoramaViewRuntimeHandle } from "./panorama-view-runtime";
-import { recentMotionVelocity, rememberMotion, type MotionPoint, type MotionSample } from "./panorama-motion";
+import { recentMotionVelocity, rememberMotion, ROTATION_BRAKE_SECONDS, type MotionPoint, type MotionSample } from "./panorama-motion";
 import type { PanoViewerState } from "./types";
 import { normalizeViewYaw } from "./view-limits";
 
 export const DEFAULT_POINTER_DRAG_SPEED = 0.35;
 const POINTER_FOLLOW_TIME_SECONDS = 0.01;
+const MOUSE_REGRAB_DISTANCE_PX = 1.5;
+const DIRECT_REGRAB_DISTANCE_PX = 12;
 type Point = MotionPoint;
 type Rect = { left: number; top: number; width: number; height: number };
 type ReleaseVelocity = { yaw: number; pitch: number; stopSpeed: number };
@@ -16,12 +18,21 @@ export function pointerReleaseVelocity(
   samples: readonly MotionSample[],
   releasedAt: number,
   solve: (point: Point) => { yaw: number; pitch: number },
+  pointerType: string = "touch",
+  maxSampleSpanMs?: number,
 ): ReleaseVelocity {
   const newest = samples[samples.length - 1];
-  const { x, y } = recentMotionVelocity(samples, releasedAt, 1.5);
+  const { x, y } = recentMotionVelocity(samples, releasedAt, 1.5, maxSampleSpanMs);
   const speed = Math.hypot(x, y);
   if (!newest || speed <= 35) return { yaw: 0, pitch: 0, stopSpeed: 0 };
-  const gain = 0.78 * MathUtils.smoothstep(speed, 35, 900);
+  // A short mouse stroke can otherwise fall below the coast stop speed.
+  // Keep tap-sized movements and slow adjustments on the precision curve.
+  const flick = pointerType === "mouse" && speed > 60 &&
+    samples.some(sample => Math.hypot(newest.x - sample.x, newest.y - sample.y) > 5);
+  const gain = 0.78 * Math.max(
+    MathUtils.smoothstep(speed, 35, 900),
+    flick ? 0.36 * MathUtils.smoothstep(speed, 60, 150) : 0,
+  );
   const cappedSpeed = Math.min(speed, 1800);
   // Measure the projection at release, using a one-pixel step along the flick.
   const from = solve(newest);
@@ -138,8 +149,10 @@ export function createPointerDrag(
   let samples: MotionSample[] = [];
   let reversed = false;
   let rebaseOnMove = false;
+  let regrabUntil = 0;
   let gestureSpeed = DEFAULT_POINTER_DRAG_SPEED;
   let gestureInvert = false;
+  let pointerType: string = source;
   const key = (rect: Rect) => `${rect.left},${rect.top},${rect.width},${rect.height},${camera.projectionMatrix.elements.join(",")}`;
   const place = (point: Point) => {
     const handle = runtime();
@@ -185,7 +198,7 @@ export function createPointerDrag(
     }
   };
   const valid = () => revision === (runtime()?.getPointerDragState().revision ?? -1) && !runtime()?.isInteractionLocked();
-  // Keep the press coordinates, but grab the pose currently on screen once motion starts.
+  // Keep the press coordinates, but anchor to the pose on screen when dragging resumes.
   const rebaseRegrab = () => {
     if (!rebaseOnMove || !pending) return false;
     const queued = pending;
@@ -203,7 +216,8 @@ export function createPointerDrag(
     rebaseOnMove = false;
   };
   return {
-    start(point: Point, at = performance.now()) {
+    start(point: Point, at = performance.now(), type: string = source) {
+      pointerType = type;
       gestureSpeed = DEFAULT_POINTER_DRAG_SPEED;
       gestureInvert = false;
       samples = [];
@@ -211,12 +225,20 @@ export function createPointerDrag(
       rememberMotion(samples, point, at);
       place(point);
       rebaseOnMove = source === "mouse" && runtime()?.getPointerDragState().regrabbing === true;
+      regrabUntil = rebaseOnMove ? at + ROTATION_BRAKE_SECONDS * 1000 : 0;
     },
     valid,
     clear,
     suspend: () => { anchor = undefined; pending = undefined; displayed = undefined; samples = []; },
     move(point: Point, previous: Point, speed: number, invert: boolean, at = performance.now()) {
-      if (rebaseOnMove && !pending && point.x === previous.x && point.y === previous.y) return;
+      if (rebaseOnMove && !pending && lastPoint &&
+          Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < MOUSE_REGRAB_DISTANCE_PX) {
+        // Keep one recent velocity baseline without moving the press anchor or
+        // letting jitter alone form a stroke.
+        samples.length = 0;
+        rememberMotion(samples, point, at);
+        return;
+      }
       gestureSpeed = speed;
       gestureInvert = invert;
       const before = samples[samples.length - 2];
@@ -238,7 +260,7 @@ export function createPointerDrag(
       const rebased = rebaseRegrab();
       if (!pending) return;
       const sample = pending;
-      if (!anchor || immediate || rebased) {
+      if (!anchor || immediate) {
         pending = undefined;
         apply(sample.point, sample.previous, sample.speed, sample.invert, releaseVelocity);
         lastPoint = sample.point;
@@ -263,8 +285,10 @@ export function createPointerDrag(
       }
       const distance = Math.hypot(dx, dy);
       // A time-based filter keeps steady-motion lag near 10ms across refresh rates.
+      // Ease small regrabs across sparse input frames, but take over a large flick directly.
+      const direct = rebased ? MathUtils.smoothstep(distance, MOUSE_REGRAB_DISTANCE_PX, DIRECT_REGRAB_DISTANCE_PX) : 0;
       const ratio = distance > 0.01 && !reversed
-        ? POINTER_FOLLOW_TIME_SECONDS / (POINTER_FOLLOW_TIME_SECONDS + dt)
+        ? (1 - direct) * POINTER_FOLLOW_TIME_SECONDS / (POINTER_FOLLOW_TIME_SECONDS + dt)
         : 0;
       const point = { x: previousDisplay.x + dx * (1 - ratio), y: previousDisplay.y + dy * (1 - ratio) };
       apply(point, sample.previous, sample.speed, sample.invert);
@@ -287,6 +311,9 @@ export function createPointerDrag(
         pending = queued;
       }
       const newestAt = samples[samples.length - 1]?.at ?? at;
+      // A regrab may produce only one move before release. Allow the distance
+      // from the press over the brake interval, keeping the normal release timeout.
+      const singleRegrabMove = samples.length === 2 && newestAt <= regrabUntil;
       const velocity = pointerReleaseVelocity(samples, Math.max(at, newestAt), (point) => {
         if (anchor) return anchor.solve(point, gestureSpeed, gestureInvert);
         const origin = samples[0] ?? point;
@@ -296,7 +323,7 @@ export function createPointerDrag(
           yaw: -(point.x - origin.x) * 360 * gestureSpeed / Math.max(rect.width, 1) * sign,
           pitch: (point.y - origin.y) * 180 * gestureSpeed / Math.max(rect.height, 1) * sign,
         };
-      });
+      }, pointerType, singleRegrabMove ? ROTATION_BRAKE_SECONDS * 1000 : undefined);
       if (pending) this.flush(lastFrameDelta, true, velocity);
       else handle.applyViewDelta({}, { velocity, source });
       clear();

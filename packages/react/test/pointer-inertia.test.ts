@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  fovToZoom, recentMotionVelocity, rememberMotion, rotationBrakeDuration, rotationBrakeTravel,
-  stepCoast, wheelZoomDelta, wheelZoomPrecision,
+  fovToZoom, recentMotionVelocity, rememberMotion, ROTATION_BRAKE_SECONDS, rotationBrakeTravel,
+  advanceRotationBrake, stepCoast, wheelZoomDelta, wheelZoomPrecision,
   zoomToFov, type MotionSample,
 } from "../src/panorama-motion";
 
@@ -16,22 +16,40 @@ test("release momentum tapers after a pause and a stopped gesture has no inertia
   assert.equal(recentMotionVelocity([], 30, 1).x, 0);
 });
 
-test("mouse regrab decelerates over at most 45ms and travels at most 1.5 degrees", () => {
+test("mouse regrab decelerates for 96ms even after a fast flick", () => {
+  assert.equal(ROTATION_BRAKE_SECONDS, 0.096);
   for (const speed of [25, 87, 134, 540]) {
-    const duration = rotationBrakeDuration(speed);
-    assert.ok(duration > 0 && duration <= 0.045);
     for (const fps of [30, 60, 120, 144]) {
       let total = 0;
       let previous = Infinity;
-      for (let frame = 0; frame / fps < duration; frame++) {
-        const travel = speed * rotationBrakeTravel(duration, frame / fps, (frame + 1) / fps);
+      for (let frame = 0; frame / fps < ROTATION_BRAKE_SECONDS; frame++) {
+        const travel = speed * rotationBrakeTravel(frame / fps, (frame + 1) / fps);
         assert.ok(travel > 0 && travel < previous);
         total += travel;
         previous = travel;
       }
-      assert.ok(Math.abs(total - Math.min(1.5, speed * 0.045 / 3)) < 1e-10);
+      assert.ok(Math.abs(total - speed * 0.096 / 2) < 1e-10);
     }
-    assert.equal(rotationBrakeTravel(duration, duration, duration + 1), 0);
+  }
+  assert.equal(rotationBrakeTravel(0.096, 1), 0);
+  assert.ok(rotationBrakeTravel(0.064, 0.080) > 0.003, "the view must still be moving before takeover");
+});
+
+test("a press late in a frame preserves the coast up to the press exactly once", () => {
+  for (const fps of [30, 60, 120, 144]) {
+    const dt = 1 / fps;
+    for (const speed of [5, 150]) {
+      for (const phase of [0, 0.5, 0.99, 1]) {
+        const at = dt * phase;
+        const brake = { ...stepCoast(speed, 8, 1, at), elapsed: 0 };
+        const first = advanceRotationBrake(brake, dt - at);
+        const next = advanceRotationBrake(brake, 2 * dt - at);
+        assert.ok(first > next && next > 0, `${fps}Hz press at ${phase} stalled`);
+        const coast = stepCoast(speed, 8, 1, at);
+        const expected = coast.travel + coast.velocity * rotationBrakeTravel(0, 2 * dt - at);
+        assert.ok(Math.abs(first + next - expected) < 1e-10);
+      }
+    }
   }
 });
 

@@ -2,9 +2,8 @@ import { MathUtils } from "three";
 
 export const GESTURE_SAMPLE_WINDOW_MS = 50;
 export const GESTURE_RELEASE_MAX_AGE_MS = 64;
+export const ROTATION_BRAKE_SECONDS = 0.096;
 const RELEASE_GRACE_MS = 16;
-const ROTATION_BRAKE_SECONDS = 0.045;
-const ROTATION_BRAKE_MAX_DEGREES = 1.5;
 
 export type MotionPoint = { x: number; y: number };
 export type MotionSample = MotionPoint & { at: number };
@@ -25,6 +24,7 @@ export function recentMotionVelocity(
   samples: readonly MotionSample[],
   at: number,
   minDistance: number,
+  maxSampleSpanMs = GESTURE_RELEASE_MAX_AGE_MS,
 ): MotionPoint {
   const stopped = { x: 0, y: 0 };
   const end = samples[samples.length - 1];
@@ -35,7 +35,7 @@ export function recentMotionVelocity(
   let index = samples.length - 2;
   for (; index >= 0; index--) {
     const sample = samples[index]!;
-    if (end.at - sample.at > GESTURE_RELEASE_MAX_AGE_MS) return stopped;
+    if (end.at - sample.at > maxSampleSpanMs) return stopped;
     if (Math.hypot(end.x - sample.x, end.y - sample.y) >= minDistance) break;
   }
   if (index < 0) return stopped;
@@ -70,16 +70,22 @@ export function stepCoast(velocity: number, damping: number, stopSpeed: number, 
   };
 }
 
-export function rotationBrakeDuration(speed: number) {
-  // The integral of the squared remaining time is one third of the duration.
-  return Math.min(ROTATION_BRAKE_SECONDS, 3 * ROTATION_BRAKE_MAX_DEGREES / speed);
+/** Linear deceleration keeps the last part of a regrab moving until the stop. */
+export function rotationBrakeTravel(from: number, to: number) {
+  const start = Math.max(0, 1 - from / ROTATION_BRAKE_SECONDS);
+  const end = Math.max(0, 1 - to / ROTATION_BRAKE_SECONDS);
+  return (start ** 2 - end ** 2) * ROTATION_BRAKE_SECONDS / 2;
 }
 
-/** Integrate the squared speed decay over the part of the frame spent braking. */
-export function rotationBrakeTravel(duration: number, from: number, to: number) {
-  const start = Math.max(0, 1 - from / duration);
-  const end = Math.max(0, 1 - to / duration);
-  return (start ** 3 - end ** 3) * duration / 3;
+/** Include the unrendered part of the coast only on the first frame after the press. */
+export function advanceRotationBrake(
+  brake: { travel: number; velocity: number; elapsed: number },
+  elapsed: number,
+) {
+  const travel = brake.travel + brake.velocity * rotationBrakeTravel(brake.elapsed, elapsed);
+  brake.travel = 0;
+  brake.elapsed = elapsed;
+  return travel;
 }
 
 /** Logarithm of the perspective camera's magnification at the screen center. */

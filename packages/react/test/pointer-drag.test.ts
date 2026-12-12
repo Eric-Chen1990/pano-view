@@ -466,11 +466,13 @@ test("the first mouse drag after a regrab starts at the displayed pose, includin
       const camera = cameraFor(view, rect.width, rect.height);
       let regrabbing = true;
       let releaseYaw = 0;
+      let applied = 0;
       const handle = {
         getView: () => view,
         getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing }),
         isInteractionLocked: () => false,
         applyViewDelta: (delta, options) => {
+          applied++;
           if (options?.pointerOrigin) {
             view = {
               ...view,
@@ -486,22 +488,118 @@ test("the first mouse drag after a regrab starts at the displayed pose, includin
         () => handle as PanoramaViewRuntimeHandle, "mouse");
       const start = { x: 800, y: 450 };
       drag.start(start, 100);
-      drag.move(start, start, 0.35, false, 104);
+      const jitter = { ...start, x: start.x - direction };
+      const nextJitter = { ...start, x: start.x + direction };
+      drag.move(jitter, start, 0.35, false, 104);
       drag.flush(1 / 120);
-      assert.equal(regrabbing, true, "unchanged coordinates must allow braking to continue");
+      drag.move(nextJitter, jitter, 0.35, false, 110);
+      drag.flush(1 / 120);
+      assert.equal(applied, 0, "jitter within 1.5px of the press must allow braking to continue");
 
       const displayed = { ...view, yaw: -direction * 179.9, pitch: 4.4 };
       view = displayed;
       if (releaseWithoutFrame) regrabbing = false; // Braking may finish before the first movement.
       const end = { x: start.x + direction * 12, y: start.y + 9 };
       const delta = new PointerDragAnchor(start, displayed, rect, camera).solve(end);
-      drag.move(end, start, 0.35, false, 112);
-      if (!releaseWithoutFrame) drag.flush(1 / 120);
-      drag.release(115);
+      drag.move(end, nextJitter, 0.35, false, 132);
       const expectedYaw = MathUtils.euclideanModulo(displayed.yaw + delta.yaw + 180, 360) - 180;
+      if (!releaseWithoutFrame) {
+        drag.flush(1 / 120);
+        assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8, "the first frame must apply the full displacement");
+        assert.equal(regrabbing, false);
+      }
+      drag.release(135);
       assert.ok(Math.abs(view.yaw - expectedYaw) < 1e-8);
       assert.ok(Math.abs(view.pitch - displayed.pitch - delta.pitch) < 1e-8);
       assert.equal(Math.sign(releaseYaw), -direction);
     }
   }
+});
+
+test("small mouse flicks coast through a regrab while slow adjustments still stop", () => {
+  const view = { yaw: 0, pitch: 0, fov: 75 };
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  const camera = cameraFor(view, rect.width, rect.height);
+  let regrabbing = false;
+  let velocity = 0;
+  let stopSpeed = 0;
+  const handle = {
+    getView: () => ({ ...view }),
+    getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing }),
+    isInteractionLocked: () => false,
+    applyViewDelta: (delta, options) => {
+      if (options?.pointerOrigin) view.yaw = options.pointerOrigin.yaw + delta.yaw!;
+      if (options?.velocity) {
+        velocity = options.velocity.yaw;
+        stopSpeed = options.velocity.stopSpeed;
+      }
+      return true;
+    },
+  } satisfies Partial<PanoramaViewRuntimeHandle>;
+  const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+    () => handle as PanoramaViewRuntimeHandle, "mouse");
+  const start = { x: 800, y: 450 };
+  for (const [fps, speed] of [[60, 60], [60, 120], [60, 180], [30, 180]] as const) {
+    let previous = start;
+    drag.start(start, 0);
+    for (let i = 1; i <= fps / 10; i++) {
+      const point = { ...start, x: start.x - speed * i / fps };
+      drag.move(point, previous, 0.35, false, i * 1000 / fps);
+      drag.flush(1 / fps);
+      previous = point;
+    }
+    drag.release(100 + 1000 / fps);
+    if (speed === 60) assert.ok(velocity <= stopSpeed);
+    else assert.ok(velocity > stopSpeed, `${speed}px/s at ${fps}Hz should coast`);
+  }
+  regrabbing = true;
+  const before = view.yaw;
+  drag.start(start, 150);
+  drag.move({ ...start, x: 802 }, start, 0.35, false, 162);
+  drag.flush(1 / 60);
+  const first = view.yaw;
+  assert.ok(first < before);
+  drag.flush(1 / 60);
+  assert.ok(view.yaw < first, "a small first move should continue across sparse input frames");
+  drag.release(185);
+
+  drag.start(start, 200);
+  const jitter = { x: 801, y: 450 };
+  drag.move(jitter, start, 0.35, false, 260);
+  drag.move({ x: 808, y: 450 }, jitter, 0.35, false, 272);
+  drag.release(280);
+  assert.ok(velocity < -stopSpeed, "a brief flick after a hesitant regrab must use recent movement");
+
+  for (const pause of [0, 80]) {
+    drag.start(start, 300);
+    drag.move({ x: 812, y: 450 }, start, 0.35, false, 372);
+    drag.flush(1 / 60);
+    drag.release(375 + pause);
+    if (pause) assert.equal(velocity, 0, "holding after the movement cancels the flick");
+    else assert.ok(velocity < -stopSpeed, "a single move within the regrab interval can still coast");
+  }
+});
+
+test("releasing a mouse regrab with only jitter does not launch new inertia", () => {
+  const view = { yaw: 0, pitch: 0, fov: 75 };
+  const rect = { left: 0, top: 0, width: 1600, height: 900 };
+  const camera = cameraFor(view, rect.width, rect.height);
+  const handle = {
+    getView: () => view,
+    getPointerDragState: () => ({ revision: 1, anchored: true, regrabbing: true }),
+    isInteractionLocked: () => false,
+    applyViewDelta: (delta, options) => {
+      assert.deepEqual(delta, {});
+      assert.deepEqual(options?.velocity, { yaw: 0, pitch: 0, stopSpeed: 0 });
+      return true;
+    },
+  } satisfies Partial<PanoramaViewRuntimeHandle>;
+  const drag = createPointerDrag(camera, { getBoundingClientRect: () => rect } as HTMLCanvasElement,
+    () => handle as PanoramaViewRuntimeHandle, "mouse");
+  const start = { x: 800, y: 450 };
+  const jitter = { ...start, x: 801 };
+  drag.start(start, 100);
+  drag.move(jitter, start, 0.35, false, 104);
+  drag.move({ ...start, x: 799 }, jitter, 0.35, false, 109);
+  drag.release(110);
 });
