@@ -198,13 +198,7 @@ export function SphereSource({
   }, [resolvedPreviewUrl, src]);
 
   useEffect(() => {
-    if (!detailReporter) {
-      return;
-    }
-    detailReporter.report(showFullTexture);
-    return () => {
-      detailReporter.report(false);
-    };
+    if (showFullTexture && detailReporter?.isWaiting()) detailReporter.reportReady();
   }, [detailReporter, showFullTexture]);
 
   useEffect(() => {

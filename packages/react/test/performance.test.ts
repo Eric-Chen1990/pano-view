@@ -5,6 +5,29 @@ import {
   IDLE_PANO_PERFORMANCE,
   PERFORMANCE_IDLE_INTERVAL_MS,
 } from "../src/performance/host";
+import { createLoadTuning, devicePerformance } from "../src/performance/device";
+
+test("automatic budgets stay standard without device hints and respect data saver", () => {
+  assert.equal(devicePerformance({ hardwareConcurrency: 16 }).strong, false);
+  assert.equal(devicePerformance({ deviceMemory: 4 }).constrained, true);
+  const high = devicePerformance({
+    hardwareConcurrency: 8, deviceMemory: 8, connection: { saveData: true, downlink: 10 },
+  });
+  assert.ok(high.strong);
+  assert.equal(high.planarCanvasPixels, 8 * 1024 * 1024);
+  assert.equal(high.fastNetwork, false);
+  assert.ok(high.slowNetwork);
+});
+
+test("adaptive concurrency responds to sustained frame pressure and only recovers on a fast connection", () => {
+  const tuning = createLoadTuning(4, 6, 3);
+  for (let now = 0; now <= 2000; now += 40) tuning.sample(now, true, true);
+  assert.equal(tuning.limit, 3);
+  for (let now = 2016; now < 11_000; now += 16) tuning.sample(now, true, false);
+  assert.equal(tuning.limit, 3);
+  for (let now = 11_000; now < 20_000; now += 16) tuning.sample(now, true, true);
+  assert.equal(tuning.limit, 6);
+});
 
 function sample(
   now: number,

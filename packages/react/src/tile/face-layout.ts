@@ -153,6 +153,10 @@ export function getPreferredLevel(
     height * tanHalfV,
     (width * width * tanHalfV) / height,
   );
+  return preferredCubeLevel(levels, requiredFaceSize, currentLevel);
+}
+
+export function preferredCubeLevel(levels: number[], requiredFaceSize: number, currentLevel: number) {
   let preferredLevel = levels.length;
   for (let index = 0; index < levels.length; index += 1) {
     if (levels[index]! >= requiredFaceSize) {

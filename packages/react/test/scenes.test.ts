@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { Texture, TextureLoader } from "three";
 import { SceneSource } from "../src/scenes";
 import type { Scene, SphereTileScene } from "../src/index";
-import { viewTilesAreDrawable } from "../src/scene-detail";
 import { fitSnapshotSizes } from "../src/scene-transitions/overlay-utils";
 import {
   acceptDetailWait,
@@ -161,10 +160,13 @@ test("mixed cube and sphere tiles share a request queue and release only outgoin
     pending.shift()!(cubeTexture);
     await flush();
     assert.deepEqual(calls, ["/cube.webp", "/sphere.webp"]);
+    assert.equal(manager.areTexturesLoaded([]), false);
+    assert.equal(manager.areTexturesLoaded(["cube", "sphere"]), false);
     const sphereTexture = new Texture();
     sphereTexture.addEventListener("dispose", () => sphereDisposed++);
     pending.shift()!(sphereTexture);
     await flush();
+    assert.equal(manager.areTexturesLoaded(["cube", "sphere"]), true);
     releaseCube();
     manager.releaseUnused();
     assert.equal(cubeDisposed, 1);
@@ -414,8 +416,4 @@ test("detail waits default to zero, start early, time out, and ignore stale repo
     true,
   );
 
-  const texture = {};
-  assert.equal(viewTilesAreDrawable([]), false);
-  assert.equal(viewTilesAreDrawable([texture, null]), false);
-  assert.equal(viewTilesAreDrawable([texture, texture]), true);
 });

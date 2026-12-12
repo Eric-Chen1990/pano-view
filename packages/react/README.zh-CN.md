@@ -745,7 +745,7 @@ import "@ericchen1990/pano-view/styles.css";
 
 用鼠标或单指拖拽平移，通过滚轮、双指捏合或按钮缩放。将鼠标移到查看器外即可用滚轮滚动页面。图片获得焦点时，
 可用方向键平移、`+` 或 `-` 缩放，按 `Home` 或 `0` 回到最小倍率并居中。
-加载期间显示缩略图，高清瓦片按当前视口请求。
+加载期间显示缩略图，高清瓦片按当前视口和缩放目标请求。快速平移会释放已远离视口的下载。双图对比共享解码缓存和下载并发。具备较高硬件能力且像素密度足够的设备可使用更大的画布，自动缩放范围沿用原有计算。
 以适应容器的全图为 `1×`，缩放倍率都相对于这个尺寸。
 
 | 属性 | 默认值 | 行为 |
@@ -1080,7 +1080,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 | **持续渲染（Always render）**，`frameloop="always"`，默认 | 适合用户不操作时也要持续更新的画面，例如循环播放的 360° 视频、持续自动旋转，或自定义 Three.js 动画。查看器在空闲时也会每帧绘制。混合多种内容的导览，如果不确定各动画如何请求新帧，保留默认值。 |
 | **按需渲染（On demand）**，`frameloop="demand"` | 适合大部分时间画面静止的内容，例如全景照片或带静态热点的瓦片导览。画面稳定后可以暂停绘制，内置拖拽、镜头移动或场景切换会请求新帧。空闲时间越长，越有机会减少渲染开销和耗电。 |
 
-内置视频和 `AutoRotate`、`PanoWeather` 等持续效果在运行时会请求新帧，因此持续播放或运动时，按需模式能省下的渲染开销有限。自定义 React Three Fiber 代码在画布空闲时直接修改相机、材质或对象，需要调用 `invalidate()` 请求新帧，动画运行期间也要继续请求。`useFrame` 回调只会在已有帧被调度时执行。如果自定义动画停住，拖动全景后才更新，可保留 `"always"`，也可让动画主动请求新帧。
+在按需模式下，浏览器每呈现一帧新的可见全景视频，查看器就会请求绘制。缺少视频帧回调的浏览器会在播放时持续绘制。`AutoRotate`、`PanoWeather` 等持续效果仍可独立请求新帧。自定义 React Three Fiber 代码在画布空闲时直接修改相机、材质或对象，需要调用 `invalidate()` 请求新帧，动画运行期间也要继续请求。`useFrame` 回调只会在已有帧被调度时执行。如果自定义动画停住，拖动全景后才更新，可保留 `"always"`，也可让动画主动请求新帧。
 
 WebVR / XR、Spatial UI 或 Compare 激活时，查看器会使用 `"always"`，即使传入的是 `"demand"`。
 
@@ -1583,7 +1583,7 @@ export function VideoExample() {
 - `src` — 单个视频文件或 HLS 清单；与 `variants` 二选一。
 - `poster` — 封面图。多档时也可写在各 `variants[].poster`。
 - `variants` / `defaultVariantId` — 多分辨率列表；找不到 `defaultVariantId` 时回退到第一项。切换档位保留当前时间与播放/暂停状态。
-- `autoQuality` — 为同一视频、带 `width` 和 `height` 的 MP4 或 WebM 档位启用自动画质。从最低合格档起播，手机和平板自动最高 `2048 × 1080`。可手动锁档，或通过 `controller.setAutoQuality?.()` 恢复自动。
+- `autoQuality` — 为同一视频、带 `width` 和 `height` 的 MP4 或 WebM 档位启用自动画质。从最低合格档起播，手机和平板的常规自动上限为 `2048 × 1080`。高档可用 `decoding: { bitrate, framerate }` 和带 codec 的源类型声明编码信息。通过设备解码检查及持续播放检测后，高性能移动设备或 WebXR 头显可以尝试更高档。可手动锁档，或通过 `controller.setAutoQuality?.()` 恢复自动。
 - `fallbackVariantId` — 可选。在活动源因解码、格式支持或纹理尺寸错误无法继续时，尝试指定变体一次，并恢复可用的播放进度和播放状态。
 - `tracks` — WebVTT 字幕轨。每项可含 `src`、`srcLang`、`label`、`default`、`id`（省略时用 `srcLang`）、`kind`（`"subtitles"` 或 `"captions"`，默认 `"subtitles"`）。
 - `captions` — `true` / 省略显示默认字幕层；`false` 隐藏叠加层与语言菜单；对象与默认外观合并。默认外观：`color` `#ffffff`，`background` `rgba(0, 0, 0, 0.55)`，`fontSize` `16`，`fontFamily` Inter / system-ui，`fontWeight` `500`，`textShadow` `0 1px 2px rgba(0, 0, 0, 0.8)`，`padding` `"6px 10px"`，`borderRadius` `6`，`maxWidth` `"min(90%, max(80%, 28em), 48em)"`，`bottom` `72`，`lineHeight` `1.35`。屏幕字幕保留 WebVTT 的手动分行，过长的行会根据可用宽度和所选字幕轨语言自动换行。
@@ -1720,8 +1720,8 @@ MAKE PANO (MULTIRES) 文件夹布局常为 `tiles/%s/l%l/%v/l%l_%s_%v_%h.jpg`，
 - `baseUrl` / `multires` / `previewUrl` — 必填。`multires` 可为字符串或 `{ tileSize, levels }`。
 - `previewFaceOrder` — 默认 `["l", "f", "r", "b", "u", "d"]`，须恰好六个面。
 - `urlTemplate` — 省略时用本包默认路径；`resolveTileUrl` 优先于模板。
-- `maxTextureMemoryMb` — 独立 `Tile` 默认 `128`。
-- `maxConcurrentLoads` — 独立 `Tile` 默认 `8`（不要与 `SphereTile` / `Scenes` 的 `4` 混淆）。
+- `maxTextureMemoryMb` — 独立 `Tile` 的标准纹理预算为 128 MiB，默认会参考设备能力。指定该属性可固定预算。
+- `maxConcurrentLoads` — 独立 `Tile` 的标准初始并发为 8，省流量模式和持续的帧耗时压力可降低并发。指定该属性可固定并发。
 - `retryCount` — 首次失败后的重试次数，默认 `1`。
 - `loadMode` — `"full"`（默认）、`"preview"` 或 `"base"`。
 - `visible` — 默认 `true`；`false` 时仅预加载。
@@ -1907,8 +1907,8 @@ const scenes: Scene[] = [
 - `onSceneReady` — 首次可绘制，或快照后新场景接管；不等于细节加载完成。
 - `onTransitionEnd` — `{ previousSceneId, sceneId, preset }`。
 - `onTransitionError` — `{ sceneId, error }`。
-- `maxTextureMemoryMb` — 共享预算，默认 `128`。
-- `maxConcurrentTileLoads` — 共享并发，默认 `4`。
+- `maxTextureMemoryMb` — 供瓦片来源共享的纹理预算，标准设备使用 128 MiB。
+- `maxConcurrentTileLoads` — 供瓦片来源共享的下载并发，标准设备从 4 开始。
 - `snapshotMaxPixels` — 旧画面 GPU 快照的最大物理像素面积，默认 `3686400`（约 2560×1440）。沉浸式 WebGL 的双眼快照共用此预算。
 
 场景对象上的 `viewLimits` 见 FAQ；`yawOffset` 语义与对应源组件相同。`TileScene` 上的单场景缓存字段在共享缓存下会被忽略，见 [Tile](#tile)。
@@ -3361,8 +3361,8 @@ import { PanoViewer, SphereTile } from "@ericchen1990/pano-view";
 模板。模板支持 `%l`、横向 `%h`/`%x`/`%u`/`%c`、纵向 `%v`/`%y`/`%w`/`%r`，
 以及 `%00h` 等补零。`yawOffset` 旋转图像；图像中心为 yaw 0，向右为正 yaw，向上为正 pitch。
 
-`maxTextureMemoryMb`（默认 128）、`maxConcurrentLoads`（4）、`retryCount`（1）
-控制单个组件的瓦片缓存。预览图内存单独计算。当可见细节与回退层级超出预算时，
+`maxTextureMemoryMb`、`maxConcurrentLoads`、`retryCount`（1）控制单个组件的瓦片缓存。
+标准设备从 128 MiB 和 4 个并发请求开始。预览图内存单独计算。当可见细节与回退层级超出预算时，
 采用较粗层级，预览始终作为底图。`loadMode` 支持 `full`（默认）、`base` 和 `preview`；
 `visible={false}` 仅预加载。`onReady` 在一个源的首个可绘制预览或瓦片就绪时触发一次，
 预览失败时仍可通过瓦片就绪。错误与进度通过 `onPreviewError`、`onTileError`、

@@ -11,6 +11,7 @@ import type {
   TileAddress,
   TileLoadProgress,
 } from "./types";
+import { createLoadTuning, devicePerformance } from "../performance/device";
 
 type Listener = (snapshot: TextureEntrySnapshot) => void;
 type TilePriority = 0 | 1 | 2;
@@ -18,21 +19,28 @@ const foregroundPriority = (): TilePriority => 2;
 
 export type TextureAddress = { width: number; height: number };
 
+export function tileTextureKey(url: string, address: TextureAddress) {
+  return `${url}\u0000${address.width}x${address.height}`;
+}
+
 type TextureEntry<TAddress extends TextureAddress> = TextureEntrySnapshot & {
   key: string;
   url: string;
   address: TAddress;
   refs: number;
-  listeners: Map<Listener, () => TilePriority>;
+  listeners: Map<Listener, { source: () => TilePriority; rank: () => number }>;
   lastUsed: number;
   bytes: number;
+  releaseAfterLoad: boolean;
 };
 
 type TextureManagerOptions<TAddress extends TextureAddress> = {
   anisotropy: number;
   fitTexture?: (texture: Texture) => void;
   maxBytes: number;
+  autoMemory?: boolean;
   concurrency: number;
+  autoConcurrency?: boolean;
   retryCount: number;
   onProgress?: (progress: TileLoadProgress) => void;
   onError?: (event: { address: TAddress; url: string; error: unknown }) => void;
@@ -77,13 +85,69 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
   private disposed = false;
   private generation = 0;
   private options: TextureManagerOptions<TAddress>;
+  private readonly device = devicePerformance();
+  private readonly tuning;
+  private readonly selections = new Map<object, { priority: number; keys: ReadonlyMap<string, number> }>();
+  private textureRevision = 0;
+  private lastSample = -Infinity;
 
   constructor(options: TextureManagerOptions<TAddress>) {
     this.options = options;
+    const initial = options.concurrency;
+    this.tuning = createLoadTuning(initial, this.device.strong ? Math.max(initial, 10) : Math.max(initial, 6), Math.min(3, initial));
   }
 
   get memoryBudgetBytes() {
     return this.options.maxBytes;
+  }
+
+  get revision() { return this.textureRevision; }
+
+  get prefetchPadding() {
+    if (this.device.constrained || this.device.slowNetwork || this.tuning.limit < this.options.concurrency) return 6;
+    if (this.device.strong && this.device.fastNetwork && this.totalBytes < this.options.maxBytes * 0.8) return 12;
+    return 8;
+  }
+
+  sampleFrame(now: number, targetRate: number | undefined) {
+    if (!this.options.autoConcurrency || this.device.slowNetwork || now === this.lastSample) return;
+    this.lastSample = now;
+    if (this.tuning.sample(now, this.queue.length > 0 && this.activeLoads > 0, this.device.fastNetwork,
+      1000 / (targetRate || 60))) {
+      this.evict();
+      this.drain();
+    }
+  }
+
+  reserve(owner: object, priority: number, keys: ReadonlyMap<string, number>) {
+    this.selections.set(owner, { priority, keys });
+  }
+
+  unreserve(owner: object) {
+    this.selections.delete(owner);
+  }
+
+  selectionBudget(owner: object, priority: number, share: number) {
+    // Sources that are equally important receive fixed shares (Compare).
+    // A portal can use spare capacity but cannot displace the main panorama.
+    let available = this.options.maxBytes;
+    let passedOwner = false;
+    let reserved: Set<string> | undefined;
+    for (const [other, claim] of this.selections) {
+      if (other === owner) {
+        passedOwner = true;
+        continue;
+      }
+      const earlierPortal = priority < 2 && claim.priority === priority && !passedOwner;
+      if (claim.priority <= priority && !earlierPortal) continue;
+      const seen = reserved ??= new Set();
+      for (const [key, bytes] of claim.keys) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        available -= bytes;
+      }
+    }
+    return Math.max(0, available / share);
   }
 
   resume() {
@@ -96,12 +160,21 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     return entry ? this.snapshot(entry) : EMPTY_TEXTURE_SNAPSHOT;
   }
 
+  areTexturesLoaded(keys: readonly string[]): boolean {
+    if (keys.length === 0) return false;
+    for (const key of keys) {
+      if (!this.entries.get(key)?.texture) return false;
+    }
+    return true;
+  }
+
   acquire(
     key: string,
     url: string,
     address: TAddress,
     listener: Listener,
     priority = foregroundPriority,
+    rank = () => 0,
   ): () => void {
     let entry = this.entries.get(key);
     if (!entry) {
@@ -116,13 +189,15 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         listeners: new Map(),
         lastUsed: performance.now(),
         bytes: 0,
+        releaseAfterLoad: false,
       };
       this.entries.set(key, entry);
     }
 
     entry.refs += 1;
+    entry.releaseAfterLoad = false;
     entry.lastUsed = performance.now();
-    entry.listeners.set(listener, priority);
+    entry.listeners.set(listener, { source: priority, rank });
     listener(this.snapshot(entry));
 
     if (entry.status === "idle") {
@@ -133,7 +208,10 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       this.drain();
     }
 
+    let released = false;
     return () => {
+      if (released || this.entries.get(key) !== entry) return;
+      released = true;
       entry!.listeners.delete(listener);
       entry!.refs = Math.max(0, entry!.refs - 1);
       entry!.lastUsed = performance.now();
@@ -160,10 +238,13 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     this.generation += 1;
     this.queue.length = 0;
     for (const entry of this.entries.values()) {
+      if (entry.status === "queued" || entry.status === "loading") this.requested -= 1;
       entry.texture?.dispose();
       entry.listeners.clear();
     }
     this.entries.clear();
+    this.selections.clear();
+    this.textureRevision++;
     this.totalBytes = 0;
   }
 
@@ -173,13 +254,19 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
    * snapshotted, so the incoming scene never competes with stale GPU tiles.
    */
   releaseUnused() {
-    for (const entry of Array.from(this.entries.values())) {
+    for (const entry of this.entries.values()) {
       if (entry.refs > 0) {
+        continue;
+      }
+      if (entry.status === "loading") {
+        // Keep the request shareable if the next source needs the same tile.
+        entry.releaseAfterLoad = true;
         continue;
       }
       entry.texture?.dispose();
       this.totalBytes -= entry.bytes;
       this.entries.delete(entry.key);
+      this.textureRevision++;
     }
     this.totalBytes = Math.max(0, this.totalBytes);
   }
@@ -212,15 +299,15 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
   private drain() {
     while (
       !this.disposed &&
-      this.activeLoads < this.options.concurrency &&
+      this.activeLoads < this.tuning.limit &&
       this.queue.length > 0
     ) {
       let next = 0;
-      let highest = -1;
+      let highest = -Infinity;
       // A tile shared with the main scene inherits the highest active consumer priority.
-      for (let i = 0; i < this.queue.length && highest < 2; i++) {
+      for (let i = 0; i < this.queue.length; i++) {
         for (const priority of this.queue[i]!.listeners.values()) {
-          const value = priority();
+          const value = priority.source() * 10_000 + priority.rank();
           if (value > highest) {
             next = i;
             highest = value;
@@ -242,13 +329,21 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     }
   }
 
+  private discardInvalidLoad(entry: TextureEntry<TAddress>, generation: number): boolean {
+    if (this.disposed || generation !== this.generation || this.entries.get(entry.key) !== entry) return true;
+    if (!entry.releaseAfterLoad) return false;
+    this.entries.delete(entry.key);
+    this.requested -= 1;
+    return true;
+  }
+
   private async load(entry: TextureEntry<TAddress>, generation: number) {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.options.retryCount; attempt += 1) {
-      if (this.disposed || generation !== this.generation) return;
+      if (this.discardInvalidLoad(entry, generation)) return;
       try {
         const texture = await this.loader.loadAsync(entry.url);
-        if (this.disposed || generation !== this.generation) {
+        if (this.discardInvalidLoad(entry, generation)) {
           texture.dispose();
           return;
         }
@@ -262,6 +357,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         );
         entry.lastUsed = performance.now();
         this.totalBytes += entry.bytes;
+        this.textureRevision++;
         this.loaded += 1;
         this.notify(entry);
         return;
@@ -270,7 +366,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       }
     }
 
-    if (!this.disposed && generation === this.generation) {
+    if (!this.discardInvalidLoad(entry, generation)) {
       entry.status = "error";
       entry.error = lastError;
       this.failed += 1;
@@ -289,7 +385,9 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
   }
 
   private evict() {
-    if (this.totalBytes <= this.options.maxBytes) {
+    const budget = this.options.autoMemory && this.tuning.limit < this.options.concurrency
+      ? this.options.maxBytes * 0.85 : this.options.maxBytes;
+    if (this.totalBytes <= budget) {
       return;
     }
 
@@ -297,12 +395,13 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       .filter((entry) => entry.refs === 0 && entry.texture)
       .sort((a, b) => a.lastUsed - b.lastUsed);
     for (const entry of candidates) {
-      if (this.totalBytes <= this.options.maxBytes) {
+      if (this.totalBytes <= budget) {
         break;
       }
       entry.texture?.dispose();
       this.totalBytes -= entry.bytes;
       this.entries.delete(entry.key);
+      this.textureRevision++;
     }
     this.totalBytes = Math.max(0, this.totalBytes);
   }

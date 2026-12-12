@@ -3,7 +3,7 @@ import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
   Frustum,
@@ -18,17 +18,14 @@ import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
-import {
-  publishSceneDetail,
-  useSceneDetailReporter,
-  viewTilesAreDrawable,
-} from "../scene-detail";
+import { useSceneDetailReporter } from "../scene-detail";
 import {
   CUBE_FACES,
   CUBE_RADIUS,
   PREVIEW_FACE_ORDER,
   getFaceTransform,
   getPreferredLevel,
+  preferredCubeLevel,
   getTileBoundingBox,
   getTileLocalLayout,
   makeTileAddress,
@@ -41,8 +38,11 @@ import {
   resolveRelativeTileUrl,
   resolveTemplateUrl,
 } from "./multires";
-import { mipmappedTextureBytes, TileTextureManager } from "./texture-manager";
-import { useSharedTileTextureManager } from "./texture-manager-context";
+import { mipmappedTextureBytes, tileTextureKey, TileTextureManager } from "./texture-manager";
+import { tileManagerLimits, useSharedTileTextureManager } from "./texture-manager-context";
+import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
+import { createStereoTileView, stereoTileSignature, type TileFrustum } from "./stereo-view";
+import { hasTileCoverage, rankVisibleTiles, tileBytes, tileReservation } from "./selection";
 import type { CubeFaceCode, TileAddress, TileProps } from "./types";
 
 import { configureTilePreviewTexture, useManagedTexture } from "./texture-hooks";
@@ -95,8 +95,8 @@ export function decideTileLodUpdate(input: {
   }
   return true;
 }
-const VISIBILITY_FOV_PADDING_DEGREES = 8;
 const PREVIEW_RADIUS = CUBE_RADIUS + 0.05;
+const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
 const SHARED_TILE_GEOMETRY = new PlaneGeometry(1, 1);
 
 type TileLayer = {
@@ -114,8 +114,10 @@ function PreviewFace({
   face,
   texture,
   faceOrder,
+  visible,
 }: {
   face: CubeFaceCode;
+  visible: boolean;
   texture: Texture;
   faceOrder: readonly CubeFaceCode[];
 }) {
@@ -148,6 +150,7 @@ function PreviewFace({
       geometry={geometry}
       position={transform.position}
       renderOrder={-100}
+      visible={visible}
       rotation={transform.rotation}
     >
       <PanoBasicMaterial
@@ -163,14 +166,17 @@ function PreviewFace({
 function PreviewCube({
   texture,
   faceOrder,
+  hidden,
 }: {
   texture: Texture;
+  hidden: ReadonlySet<string>;
   faceOrder: readonly CubeFaceCode[];
 }) {
   return CUBE_FACES.map((face) => (
     <PreviewFace
       key={face}
       face={face}
+      visible={!hidden.has(face)}
       texture={texture}
       faceOrder={faceOrder}
     />
@@ -182,20 +188,21 @@ const TileMesh = memo(function TileMesh({
   manager,
   renderOrder,
   resolveUrl,
+  hidden,
+  rank,
   onPaintable,
 }: {
   address: TileAddress;
   manager: Pick<TileTextureManager, "acquire" | "getSnapshot">;
   renderOrder: number;
+  hidden: boolean;
+  rank: (key: string) => number;
   resolveUrl: (address: TileAddress) => string;
   onPaintable?: (address: TileAddress) => void | (() => void);
 }) {
   const url = resolveUrl(address);
-  // A viewer-scoped manager serves multiple scenes. The tile coordinate alone
-  // is only unique within one cube panorama, so include the resolved resource
-  // URL to prevent same-address tiles from different scenes sharing a texture.
-  const cacheKey = `${url}\u0000${tileKey(address)}`;
-  const snapshot = useManagedTexture(manager, cacheKey, url, address);
+  const cacheKey = tileTextureKey(url, address);
+  const snapshot = useManagedTexture(manager, cacheKey, url, address, rank);
   const layout = getTileLocalLayout(address);
   const transform = getFaceTransform(address.face);
 
@@ -208,7 +215,7 @@ const TileMesh = memo(function TileMesh({
   }
 
   return (
-    <group position={transform.position} rotation={transform.rotation}>
+    <group position={transform.position} rotation={transform.rotation} visible={!hidden}>
       <mesh
         geometry={SHARED_TILE_GEOMETRY}
         position={[layout.x, layout.y, 0]}
@@ -230,11 +237,15 @@ const TileLayerMeshes = memo(function TileLayerMeshes({
   layer,
   manager,
   resolveUrl,
+  hidden,
+  rank,
   onPaintable,
 }: {
   layer: TileLayer;
   manager: Pick<TileTextureManager, "acquire" | "getSnapshot">;
   resolveUrl: (address: TileAddress) => string;
+  hidden: ReadonlySet<string>;
+  rank: (key: string) => number;
   onPaintable?: (address: TileAddress) => void | (() => void);
 }) {
   return layer.addresses.map((address) => (
@@ -242,6 +253,8 @@ const TileLayerMeshes = memo(function TileLayerMeshes({
       key={tileKey(address)}
       address={address}
       manager={manager}
+      hidden={hidden.has(tileKey(address))}
+      rank={rank}
       renderOrder={layer.renderOrder}
       resolveUrl={resolveUrl}
       onPaintable={onPaintable}
@@ -282,21 +295,13 @@ function buildTileCandidates(
   });
 }
 
-function visibleAddresses(
-  candidates: TileCandidate[],
-  frustum: Frustum,
-): TileAddress[] {
-  return candidates
-    .filter((candidate) => frustum.intersectsBox(candidate.bounds))
-    .map((candidate) => candidate.address);
-}
-
 function updateVisibilityFrustum(
   camera: PerspectiveCamera,
   projectionMatrix: Matrix4,
   frustum: Frustum,
+  updateProjection = true,
 ) {
-  camera.updateProjectionMatrix();
+  if (updateProjection) camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   projectionMatrix.multiplyMatrices(
@@ -365,61 +370,23 @@ function parentAddresses(
   return addresses;
 }
 
-function centerFacingAddress(
-  candidates: TileCandidate[],
-  camera: PerspectiveCamera,
-): TileAddress {
-  const direction = camera.getWorldDirection(new Vector3());
-  const center = new Vector3();
-  let bestCandidate = candidates[0]!;
-  let bestAlignment = -Infinity;
-
-  for (const candidate of candidates) {
-    candidate.bounds.getCenter(center).normalize();
-    const alignment = center.dot(direction);
-    if (alignment > bestAlignment) {
-      bestCandidate = candidate;
-      bestAlignment = alignment;
-    }
-  }
-
-  return bestCandidate.address;
-}
-
 function buildLayers(
   targetLevel: number,
   levels: number[],
   tileSize: number,
-  frustum: Frustum,
-  camera: PerspectiveCamera,
-  candidatesByLevel: TileCandidate[][],
+  targetAddresses: TileAddress[],
+  baseOnlyFallback: boolean,
 ): TileLayer[] {
   const addressesByLevel = new Map<number, Map<string, TileAddress>>();
-  const targetCandidates = candidatesByLevel[targetLevel - 1]!;
-  const targetAddresses = visibleAddresses(targetCandidates, frustum);
+  for (const address of targetAddresses) addAddress(addressesByLevel, address);
 
-  // A stale camera matrix must not schedule an entire face. The center-facing
-  // target and its parent chain provide a bounded fallback until the next pass.
-  const visibleTargets =
-    targetAddresses.length > 0
-      ? targetAddresses
-      : [centerFacingAddress(targetCandidates, camera)];
-
-  for (const address of visibleTargets) {
-    addAddress(addressesByLevel, address);
-  }
-
-  let children = visibleTargets;
+  let children = targetAddresses;
   for (let parentLevel = targetLevel - 1; parentLevel >= 1; parentLevel -= 1) {
+    if (baseOnlyFallback && parentLevel !== 1) continue;
     const parentFaceSize = levels[parentLevel - 1]!;
     const parents = new Map<string, TileAddress>();
     for (const child of children) {
-      for (const parent of parentAddresses(
-        child,
-        parentLevel,
-        parentFaceSize,
-        tileSize,
-      )) {
+      for (const parent of parentAddresses(child, parentLevel, parentFaceSize, tileSize)) {
         parents.set(tileKey(parent), parent);
         addAddress(addressesByLevel, parent);
       }
@@ -436,9 +403,71 @@ function buildLayers(
     }));
 }
 
+export function selectCubeTileLayers({
+  preferred, levels, tileSize, candidates, visible, padded, alignment, budget, priorBudgetLevel,
+}: {
+  preferred: number;
+  levels: number[];
+  tileSize: number;
+  candidates: TileCandidate[][];
+  visible: TileFrustum;
+  padded: TileFrustum;
+  alignment: (center: Vector3) => number;
+  budget: number;
+  priorBudgetLevel?: number;
+}) {
+  for (let level = preferred; level >= 1; level--) {
+    const limit = priorBudgetLevel !== undefined && level > priorBudgetLevel ? budget * 0.95 : budget;
+    const fits = (layers: TileLayer[]) => layers.reduce((bytes, layer) => bytes + tileBytes(layer.addresses), 0) <= limit;
+    const inView: TileCandidate[] = [];
+    const aroundView: TileCandidate[] = [];
+    for (const candidate of candidates[level - 1]!) {
+      if (visible.intersectsBox(candidate.bounds)) inView.push(candidate);
+      else if (padded.intersectsBox(candidate.bounds)) aroundView.push(candidate);
+    }
+    const ranked = rankVisibleTiles(inView.length ? inView.concat(aroundView) : candidates[level - 1]!,
+      visible, alignment, tileKey, 200);
+    const detail = inView.length ? ranked.addresses.slice(0, inView.length) : ranked.addresses.slice(0, 1);
+    const expanded = inView.length ? ranked.addresses : detail;
+    const paddedChain = buildLayers(level, levels, tileSize, expanded, false);
+    if (fits(paddedChain)) return { layers: paddedChain, detail };
+    const visibleChain = buildLayers(level, levels, tileSize, detail, false);
+    if (fits(visibleChain)) return { layers: visibleChain, detail };
+    if (level > 2) {
+      const baseAndDetail = buildLayers(level, levels, tileSize, detail, true);
+      if (fits(baseAndDetail)) return { layers: baseAndDetail, detail };
+    }
+  }
+  return { layers: [], detail: [] };
+}
+
+export function coveredCubeTiles(
+  layers: TileLayer[], levels: number[], tileSize: number, isLoaded: (address: TileAddress) => boolean,
+) {
+  const hidden = new Set<string>();
+  const loadedByLevel = layers.map(({ addresses, level }) => ({
+    level, size: levels[level - 1]!, keys: new Set(addresses.filter(isLoaded).map(tileKey)),
+  }));
+  const covered = (face: CubeFaceCode, level: number, left: number, top: number, right: number, bottom: number) =>
+    loadedByLevel.some(({ level: higher, size, keys }) => higher > level && keys.size &&
+      hasTileCoverage(left, top, right, bottom, size, size, tileSize,
+        (col, row) => keys.has(`${higher}/${face}/${row + 1}/${col + 1}`)));
+  for (const face of CUBE_FACES) if (covered(face, 0, 0, 0, 1, 1)) hidden.add(face);
+  for (const { addresses } of layers) {
+    for (const address of addresses) {
+      const { face, level, col, row, width, height, faceSize } = address;
+      const left = (col - 1) * tileSize;
+      const top = (row - 1) * tileSize;
+      if (covered(face, level, left / faceSize, top / faceSize,
+        (left + width) / faceSize, (top + height) / faceSize)) hidden.add(tileKey(address));
+    }
+  }
+  return hidden;
+}
+
 function layerToken(layers: TileLayer[]): string {
   return layers
-    .map((layer) => `${layer.level}:${layer.addresses.map(tileKey).join(",")}`)
+    .map((layer) => `${layer.level}:${layer.addresses.map(tileKey).sort().join(",")}`)
     .join("|");
 }
 
@@ -451,8 +480,8 @@ export function Tile({
   previewFaceOrder = PREVIEW_FACE_ORDER,
   urlTemplate,
   resolveTileUrl,
-  maxTextureMemoryMb = 128,
-  maxConcurrentLoads = 8,
+  maxTextureMemoryMb,
+  maxConcurrentLoads,
   retryCount = 1,
   loadMode = "full",
   visible = true,
@@ -470,6 +499,7 @@ export function Tile({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const multiresConfig = useMemo(() => parseMultires(multires), [multires]);
   const { levels, tileSize } = multiresConfig;
@@ -478,6 +508,8 @@ export function Tile({
     () => buildTileCandidates(levels, tileSize),
     [levels, tileSize],
   );
+  const candidateByKey = useMemo(() => new Map(candidatesByLevel.flatMap((candidates) =>
+    candidates.map((candidate) => [tileKey(candidate.address), candidate] as const))), [candidatesByLevel]);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
   const { texture: previewTexture, failure: previewFailure, showDetail } = usePreviewTexture(
@@ -499,8 +531,7 @@ export function Tile({
       new TileTextureManager({
         anisotropy,
         fitTexture: (texture) => fitImageTexture(gl, texture),
-        maxBytes: Math.max(1, maxTextureMemoryMb) * 1024 * 1024,
-        concurrency: Math.max(1, Math.floor(maxConcurrentLoads)),
+        ...tileManagerLimits(gl, maxTextureMemoryMb, maxConcurrentLoads, 8),
         retryCount: Math.max(0, Math.floor(retryCount)),
         onProgress: (progress) => progressRef.current?.(progress),
         onError: (event) => errorRef.current?.(event),
@@ -517,6 +548,8 @@ export function Tile({
     ],
   );
   const manager = sharedManager ?? ownedManager;
+  const owner = useMemo(() => ({}), [manager]);
+  const budgetShare = compareSide ? 2 : 1;
   const loadKey = useMemo(() => ({ manager, effectivePreviewUrl, loadMode }),
     [manager, effectivePreviewUrl, loadMode]);
   const load = useStandaloneSceneLoad(loadKey, visible);
@@ -524,13 +557,14 @@ export function Tile({
   useEffect(() => {
     manager.resume();
     return () => {
+      manager.unreserve(owner);
       if (manager === ownedManager) {
         manager.dispose();
         return;
       }
       queueMicrotask(() => manager.releaseUnused());
     };
-  }, [manager, ownedManager]);
+  }, [manager, ownedManager, owner]);
 
   const readyRef = useRef(false);
   const paintedBase = useRef(new Set<string>());
@@ -542,8 +576,8 @@ export function Tile({
     renderOrder: -90,
   }), [candidatesByLevel]);
   const baseFits = useMemo(() => baseLayer.addresses.reduce((bytes, address) =>
-    bytes + mipmappedTextureBytes(address.width, address.height), 0) <= manager.memoryBudgetBytes,
-  [baseLayer, manager]);
+    bytes + mipmappedTextureBytes(address.width, address.height), 0) <= manager.memoryBudgetBytes / budgetShare,
+  [baseLayer, budgetShare, manager]);
   const introRoot = useRef<Group>(null);
   useLittlePlanetSource(visible && loadMode === "full" && !compareSide && sceneLoad !== null, loadKey, () =>
     previewTexture || (useFullBase && paintedBase.current.size === baseLayer.addresses.length)
@@ -601,7 +635,24 @@ export function Tile({
 
   const [layers, setLayers] = useState<TileLayer[]>([]);
   const layerTokenRef = useRef("");
+  const [hidden, setHidden] = useState(EMPTY_HIDDEN);
+  const hiddenToken = useRef("");
+  const selectedLayers = useRef<TileLayer[]>([]);
+  const ranks = useRef(new Map<string, number>());
+  const getRank = useCallback((key: string) => ranks.current.get(key) ?? 0, []);
+  const coverageRevision = useRef(-1);
+  const viewState = useMemo(() => ({
+    visible: new Frustum(),
+    stereo: createStereoTileView(),
+    stereoSignature: "",
+    direction: new Vector3(),
+    budget: NaN,
+    priority: -1,
+    padding: 0,
+  }), []);
   const currentLevelRef = useRef(1);
+  const preferredLevelRef = useRef(1);
+  const lastBudgetLevel = useRef<number | undefined>(undefined);
   const lastUpdateAtRef = useRef(-Infinity);
   const lodCatchUpTimerRef = useRef<number | null>(null);
   const visibilityDirtyRef = useRef(true);
@@ -615,16 +666,19 @@ export function Tile({
   const trackedLoadModeRef = useRef(loadMode);
   const trackedBaseOnlyRef = useRef(false);
   const targetKeysRef = useRef<string[]>([]);
-  const detailTokenRef = useRef("");
   const detailReporter = useSceneDetailReporter();
   const detailReporterRef = useRef(detailReporter);
   detailReporterRef.current = detailReporter;
 
   useEffect(() => {
-    currentLevelRef.current = 1;
+    currentLevelRef.current = preferredLevelRef.current = 1;
+    lastBudgetLevel.current = undefined;
     layerTokenRef.current = "";
     visibilityDirtyRef.current = true;
     setLayers([]);
+    selectedLayers.current = [];
+    setHidden(EMPTY_HIDDEN);
+    hiddenToken.current = "";
   }, [manager, multiresToken]);
 
   useEffect(() => {
@@ -633,13 +687,27 @@ export function Tile({
     }
     layerTokenRef.current = "";
     setLayers([]);
+    selectedLayers.current = [];
+    setHidden(EMPTY_HIDDEN);
+    hiddenToken.current = "";
   }, [loadMode]);
+
+  useLayoutEffect(() => {
+    // Old coverage cannot hide the preview while replacement URLs load.
+    visibilityDirtyRef.current = true;
+    coverageRevision.current = -1;
+    hiddenToken.current = "";
+    targetKeysRef.current = [];
+    setHidden(EMPTY_HIDDEN);
+  }, [resolveUrl]);
 
   const commitLayers = (nextLayers: TileLayer[]) => {
     const nextToken = layerToken(nextLayers);
     if (nextToken !== layerTokenRef.current) {
       layerTokenRef.current = nextToken;
+      selectedLayers.current = nextLayers;
       setLayers(nextLayers);
+      coverageRevision.current = -1;
     }
   };
 
@@ -650,9 +718,11 @@ export function Tile({
     }
   }, []);
 
-  useFrame((state) => {
+  useFrame((state, _delta, frame) => {
     const pane = compareSide && compareHost?.getPane(root.camera, root.size, gl.getPixelRatio(), compareSide);
-    const worldCamera = pane ? pane.camera : root.camera;
+    const head = vr && !pane && !compareSide && !portalViewport ? getWebVRHotspotView(vr, gl.xr.isPresenting) : null;
+    const stereoSignature = stereoTileSignature(head);
+    const worldCamera = stereoSignature && head ? head.camera : pane ? pane.camera : root.camera;
     const size = portalViewport ?? (pane ? pane.rect : root.size);
     if (!(worldCamera instanceof PerspectiveCamera)) {
       return;
@@ -662,13 +732,19 @@ export function Tile({
     if (loadMode === "preview") {
       trackedLoadModeRef.current = "preview";
       targetKeysRef.current = [];
-      publishSceneDetail(detailReporterRef.current, detailTokenRef, false);
+      manager.unreserve(owner);
       return;
     }
 
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now();
+    manager.sampleFrame(state.clock.elapsedTime * 1000, frame?.session.frameRate);
     const pixelRatio = portalViewport ? 1 : gl.getPixelRatio();
+    const priority = portalViewport ? portalViewport.priority() : visible ? 3 : 2;
+    const budget = manager.selectionBudget(owner, priority, budgetShare);
+    const padding = manager.prefetchPadding;
+    const selectionChanged = budget !== viewState.budget || priority !== viewState.priority ||
+      padding !== viewState.padding || stereoSignature !== viewState.stereoSignature;
     const rotationDelta = lastVisibilityQuaternionRef.current.angleTo(
       camera.quaternion,
     );
@@ -687,7 +763,7 @@ export function Tile({
       trackedLoadMode: trackedLoadModeRef.current,
       now,
       lastUpdateAt: lastUpdateAtRef.current,
-      visibilityDirty: visibilityDirtyRef.current || trackedBaseOnlyRef.current !== initialBaseOnly,
+      visibilityDirty: visibilityDirtyRef.current || selectionChanged || trackedBaseOnlyRef.current !== initialBaseOnly,
       viewportChanged,
       projectionChanged: !lastVisibilityProjectionRef.current.equals(camera.projectionMatrix),
       rotationDelta,
@@ -724,44 +800,64 @@ export function Tile({
       trackedBaseOnlyRef.current = initialBaseOnly;
       lastUpdateAtRef.current = now;
 
-      const targetLevel =
+      viewState.stereoSignature = stereoSignature;
+      viewState.budget = budget;
+      viewState.priority = priority;
+      viewState.padding = padding;
+      if (stereoSignature && head) viewState.stereo.update(head, inverse, padding);
+
+      const preferredLevel =
         loadMode === "base" || initialBaseOnly
           ? 1
-          : getPreferredLevel(
+          : stereoSignature
+            ? preferredCubeLevel(levels, viewState.stereo.cubeRequired, preferredLevelRef.current)
+            : getPreferredLevel(
               levels,
               size.height,
               pixelRatio,
               camera.fov,
-              currentLevelRef.current,
+              preferredLevelRef.current,
               size.width,
             );
+      preferredLevelRef.current = preferredLevel;
+      const visibilityCamera = visibilityCameraRef.current;
+      visibilityCamera.copy(camera, false);
+      updateVisibilityFrustum(visibilityCamera, projectionMatrixRef.current, viewState.visible, false);
+      visibilityCamera.fov = Math.min(179, camera.fov + padding);
+      updateVisibilityFrustum(visibilityCamera, projectionMatrixRef.current, frustumRef.current);
+      camera.getWorldDirection(viewState.direction);
+      const visibleFrustum = stereoSignature ? viewState.stereo.visible : viewState.visible;
+      const paddedFrustum = stereoSignature ? viewState.stereo.padded : frustumRef.current;
+      const alignment = (center: Vector3) => stereoSignature ? viewState.stereo.alignment(center) : viewState.direction.dot(center);
+      const keepFullBase = initialBaseOnly || (useFullBase && baseFits && loadMode === "base");
+      const { layers: nextLayers, detail } = keepFullBase
+        ? { layers: [baseLayer], detail: [] }
+        : selectCubeTileLayers({
+            preferred: preferredLevel, levels, tileSize, candidates: candidatesByLevel,
+            visible: visibleFrustum, padded: paddedFrustum, alignment, budget, priorBudgetLevel: lastBudgetLevel.current,
+          });
+      const targetLevel = nextLayers[nextLayers.length - 1]?.level ?? 1;
+      lastBudgetLevel.current = keepFullBase || targetLevel === preferredLevel ? undefined : targetLevel;
       if (targetLevel !== currentLevelRef.current) {
         currentLevelRef.current = targetLevel;
         levelChangeRef.current?.(targetLevel);
       }
-
-      const visibilityCamera = visibilityCameraRef.current;
-      visibilityCamera.copy(camera, false);
-      visibilityCamera.fov = Math.min(
-        179,
-        camera.fov + VISIBILITY_FOV_PADDING_DEGREES,
-      );
-      visibilityCamera.aspect = camera.aspect;
-      updateVisibilityFrustum(
-        visibilityCamera,
-        projectionMatrixRef.current,
-        frustumRef.current,
-      );
-
-      const keepFullBase = initialBaseOnly || (useFullBase && baseFits && loadMode === "base");
-      const nextLayers = keepFullBase ? [baseLayer] : buildLayers(
-        targetLevel,
-        levels,
-        tileSize,
-        frustumRef.current,
-        visibilityCamera,
-        candidatesByLevel,
-      );
+      const currentRanks = new Map<string, number>();
+      const detailKeys = new Set(detail.map(tileKey));
+      const cacheKey = (address: TileAddress) => tileTextureKey(resolveUrl(address), address);
+      const center = new Vector3();
+      for (const layer of nextLayers) {
+        for (const address of layer.addresses) {
+          const bounds = candidateByKey.get(tileKey(address))!.bounds;
+          const band = keepFullBase ? 500 : !visibleFrustum.intersectsBox(bounds) ? 0
+            : layer.level === 1 ? 400 : detailKeys.has(tileKey(address)) ? 300 : 200;
+          const key = cacheKey(address);
+          const rank = band + alignment(bounds.getCenter(center).normalize()) * 49 + 50;
+          currentRanks.set(key, Math.max(rank, currentRanks.get(key) ?? 0));
+        }
+      }
+      ranks.current = currentRanks;
+      manager.reserve(owner, priority, tileReservation(nextLayers, cacheKey));
       visibilityDirtyRef.current = false;
       lastVisibilityQuaternionRef.current.copy(camera.quaternion);
       lastVisibilityFovRef.current = camera.fov;
@@ -771,20 +867,24 @@ export function Tile({
         height: size.height,
         dpr: pixelRatio,
       };
-      const targetLayer = nextLayers.find((layer) => layer.level === targetLevel);
-      targetKeysRef.current =
-        loadMode === "full"
-          ? (targetLayer?.addresses ?? []).map(
-              (address) => `${resolveUrl(address)}\u0000${tileKey(address)}`,
-            )
-          : [];
+      targetKeysRef.current = loadMode === "full" ? [...new Set(detail.map(cacheKey))] : [];
       commitLayers(nextLayers);
     }
 
+    if (coverageRevision.current !== manager.revision || (!showDetail && hiddenToken.current)) {
+      coverageRevision.current = manager.revision;
+      const nextHidden = showDetail ? coveredCubeTiles(selectedLayers.current, levels, tileSize, (address) =>
+        Boolean(manager.getSnapshot(tileTextureKey(resolveUrl(address), address)).texture)) : new Set<string>();
+      const nextToken = Array.from(nextHidden).sort().join(",");
+      if (nextToken !== hiddenToken.current) {
+        hiddenToken.current = nextToken;
+        setHidden(nextHidden);
+      }
+    }
     const monitorSceneBase = initialBaseOnly && sceneLoad?.isLoading();
     if (showDetail && previewUnavailable && (monitorSceneBase || load.current?.isLoading())) {
       const snapshots = (initialBaseOnly ? [baseLayer] : layers).flatMap((layer) => layer.addresses.map((address) =>
-        manager.getSnapshot(`${resolveUrl(address)}\u0000${tileKey(address)}`),
+        manager.getSnapshot(tileTextureKey(resolveUrl(address), address)),
       ));
       if (initialBaseOnly) {
         const failed = snapshots.find(({ status }) => status === "error");
@@ -794,20 +894,17 @@ export function Tile({
       }
     }
 
-    publishSceneDetail(
-      detailReporterRef.current,
-      detailTokenRef,
-      showDetail && loadMode === "full" &&
-        viewTilesAreDrawable(
-          targetKeysRef.current.map((key) => manager.getSnapshot(key).texture),
-        ),
-    );
+    const reporter = detailReporterRef.current;
+    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
+        manager.areTexturesLoaded(targetKeysRef.current)) {
+      reporter.reportReady();
+    }
   });
 
   return (
     <group ref={introRoot} quaternion={rotation ?? [0, 0, 0, 1]} visible={visible}>
       {previewTexture ? (
-        <PreviewCube texture={previewTexture} faceOrder={previewFaceOrder} />
+        <PreviewCube texture={previewTexture} faceOrder={previewFaceOrder} hidden={showDetail ? hidden : EMPTY_HIDDEN} />
       ) : null}
       <group visible={showDetail}>
         {layers.map((layer) => (
@@ -815,6 +912,8 @@ export function Tile({
             key={layer.level}
             layer={layer}
             manager={manager}
+            hidden={showDetail ? hidden : EMPTY_HIDDEN}
+            rank={getRank}
             resolveUrl={resolveUrl}
             onPaintable={showDetail ? reportDrawableTile : undefined}
           />

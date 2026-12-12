@@ -1,5 +1,19 @@
 # @ericchen1990/pano-view
 
+## 5.39.0
+
+### Minor Changes
+
+- Adapt tile loading and 360° video automatic quality to the device.
+
+  When `maxTextureMemoryMb` and the tile concurrency props are omitted, the viewer sizes the cache for the device. Standard devices keep 128 MiB and the previous starting concurrency: 8 for a standalone `Tile`, and 4 for `SphereTile` and `Scenes`. Constrained devices use a smaller budget and fewer downloads. Strong devices with a large texture limit can use a larger budget, and planar viewers can use a larger backing canvas without changing the automatic zoom range. Concurrency then steps with sustained frame pressure and network speed. Panning frees download slots for newly visible tiles, and the viewer also requests tiles toward the zoom destination. Comparison panes share decoded tiles and download slots. Stereo and WebXR views rank tiles by the visible frustums.
+
+  `PanoVideo` `autoQuality` still starts at the lowest eligible file and keeps `2048 × 1080` as the standard phone and tablet limit. It also steps down after buffering stalls or sustained dropped frames. A higher file can opt in with `decoding: { bitrate, framerate }` and a codec-qualified source type. Capable mobile and WebXR devices try it only after the browser reports smooth, power-efficient decoding and playback stays stable. In `frameloop="demand"`, visible panorama video requests a draw when the browser presents a new video frame. Browsers without video frame callbacks keep drawing during playback.
+
+### Patch Changes
+
+- Keep in-flight tile requests shareable until they settle when a scene cleans up its texture cache.
+
 ## 5.38.0
 
 ### Minor Changes

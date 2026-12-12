@@ -8,7 +8,8 @@ import {
 } from "./geometry";
 import type { PlanarManifest, Size } from "./manifest";
 import type { CompareConfig } from "../compare/view";
-import { createPlanarTileLayer, type PlanarStatus } from "./tile-layer";
+import { devicePerformance } from "../performance/device";
+import { createPlanarTileCache, createPlanarTileLayer, type PlanarStatus } from "./tile-layer";
 import {
   coastPlanarView, dragPlanarView, estimatePlanarPanVelocity, followPlanarView,
   DEFAULT_PLANAR_FOLLOW_DAMPING, GESTURE_SAMPLE_WINDOW_MS, NO_VELOCITY, PAN_SPEED_LIMIT,
@@ -90,13 +91,17 @@ export function mountPlanarSurfaces(
   let zoomDamping = resolveFollowDamping(options.zoomDamping, DEFAULT_PLANAR_FOLLOW_DAMPING);
   let initialized = false;
   let pixelRatio = 1;
+  let previousCenter = FIT_VIEW.center;
+  let prefetchDirection = { x: 0, y: 0 };
   let frame = 0;
   let overviewListener: OverviewListener | undefined;
   let autoMaxScale: number | undefined;
   let autoMaxScaleListener: AutoMaxScaleListener | undefined;
+  const tileCache = createPlanarTileCache(signal, schedule, surfaces.length === 2);
+  const { planarCanvasPixels } = devicePerformance();
   const layers = surfaces.map(({ canvas, manifest, report }) => ({
     canvas, manifest, fit: EMPTY_RECT,
-    tiles: createPlanarTileLayer(canvas, manifest, signal, schedule, report, surfaces.length === 2),
+    tiles: createPlanarTileLayer(canvas, manifest, signal, tileCache, report, surfaces.length === 2),
   }));
   let gesturePane = 0;
   const pointers = new Map<number, Point>();
@@ -163,18 +168,34 @@ export function mountPlanarSurfaces(
     frame = 0;
     if (signal.aborted || !viewport.width || !viewport.height) return false;
     advance(now);
+    const dx = view.center.x - previousCenter.x;
+    const dy = view.center.y - previousCenter.y;
+    if (Math.abs(dx) + Math.abs(dy) > 1e-5) {
+      prefetchDirection = { x: Math.sign(dx), y: Math.sign(dy) };
+    }
+    previousCenter = view.center;
     let painted = true;
     const lodZoom = clampAxis(view.zoom, range.min, range.max);
+    const destination = animation && "target" in animation && animation.zooming
+      ? animation.target : undefined;
+    const demands = [];
     for (const layer of layers) {
       const center = planarPaneCenter(view, viewport, fit, layer.fit);
       const image = viewRect(layer.fit, { center, zoom: view.zoom });
-      painted = layer.tiles.paint(viewport, image,
-        viewRect(layer.fit, { center, zoom: lodZoom }), pixelRatio) && painted;
+      const target = destination && viewRect(layer.fit, {
+        zoom: destination.zoom,
+        center: planarPaneCenter(destination, viewport, fit, layer.fit),
+      });
+      const result = layer.tiles.paint(viewport, image,
+        viewRect(layer.fit, { center, zoom: lodZoom }), pixelRatio, target, prefetchDirection);
+      demands.push(result.demand);
+      painted &&= result.painted;
       if (overviewListener) {
         const preview = layer.tiles.getPreview();
         if (preview) overviewListener(viewport, image, preview);
       }
     }
+    tileCache.reconcile(demands, now);
     return painted;
   }
 
@@ -189,11 +210,17 @@ export function mountPlanarSurfaces(
     samples = [];
     const { width, height } = viewport;
     if (!width || !height) return;
-    pixelRatio = Math.min(
+    const zoomPixelRatio = Math.min(
       window.devicePixelRatio || 1, 2,
       MAX_CANVAS_EDGE / width, MAX_CANVAS_EDGE / height,
       Math.sqrt(MAX_CANVAS_PIXELS / (width * height)),
     );
+    const totalCanvasPixels = layers.length === 2 ? Math.min(12 * 1024 * 1024, planarCanvasPixels * 2) : planarCanvasPixels;
+    pixelRatio = tileCache.strong ? Math.min(
+      window.devicePixelRatio || 1, 2,
+      MAX_CANVAS_EDGE / width, MAX_CANVAS_EDGE / height,
+      Math.sqrt(totalCanvasPixels / (layers.length * width * height)),
+    ) : zoomPixelRatio;
     const backingWidth = Math.max(1, Math.floor(width * pixelRatio));
     const backingHeight = Math.max(1, Math.floor(height * pixelRatio));
     range.max = Infinity;
@@ -204,7 +231,7 @@ export function mountPlanarSurfaces(
       const { canvas, manifest } = layer;
       if (canvas.width !== backingWidth) canvas.width = backingWidth;
       if (canvas.height !== backingHeight) canvas.height = backingHeight;
-      const geometry = viewportGeometry(manifest, viewport, pixelRatio, maxScale, minScale);
+      const geometry = viewportGeometry(manifest, viewport, zoomPixelRatio, maxScale, minScale);
       layer.fit = geometry.fit;
       range.max = Math.min(range.max, geometry.maxZoom);
       nextAutoMaxScale = Math.min(nextAutoMaxScale, geometry.autoMaxZoom);

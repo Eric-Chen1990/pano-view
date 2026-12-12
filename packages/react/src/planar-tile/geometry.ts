@@ -112,13 +112,13 @@ export function selectLevel(levels: PlanarLevel[], image: Rect, pixelRatio: numb
   ) ?? levels[levels.length - 1]!;
 }
 
-export function visibleTiles(level: PlanarLevel, tileSize: number, image: Rect, viewport: Size) {
+export function visibleTiles(level: PlanarLevel, tileSize: number, image: Rect, viewport: Size, margin = 0) {
   const x = (screenX: number) => (screenX - image.left) * level.width / image.width;
   const y = (screenY: number) => (screenY - image.top) * level.height / image.height;
-  const left = Math.max(0, Math.floor(x(0) / tileSize));
-  const top = Math.max(0, Math.floor(y(0) / tileSize));
-  const right = Math.min(level.columns, Math.ceil(x(viewport.width) / tileSize));
-  const bottom = Math.min(level.rows, Math.ceil(y(viewport.height) / tileSize));
+  const left = Math.max(0, Math.floor(x(0) / tileSize) - margin);
+  const top = Math.max(0, Math.floor(y(0) / tileSize) - margin);
+  const right = Math.min(level.columns, Math.ceil(x(viewport.width) / tileSize) + margin);
+  const bottom = Math.min(level.rows, Math.ceil(y(viewport.height) / tileSize) + margin);
   const centerCol = x(viewport.width / 2) / tileSize - 0.5;
   const centerRow = y(viewport.height / 2) / tileSize - 0.5;
   const distance = (tile: PlanarTile) => Math.abs(tile.col - centerCol) + Math.abs(tile.row - centerRow);

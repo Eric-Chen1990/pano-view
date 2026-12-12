@@ -6,12 +6,40 @@ import {
 } from "../src/planar-tile/geometry";
 import { parsePlanarManifest, planarTileUrl } from "../src/planar-tile/manifest";
 import { mountPlanarSurfaces, mountPlanarView, type PlanarStatus } from "../src/planar-tile/runtime";
+import { createPlanarTileCache } from "../src/planar-tile/tile-layer";
 import {
   coastPlanarView, dragPlanarView, estimatePlanarPanVelocity, followPlanarView, NO_VELOCITY, resolvePlanarDragMotion,
 } from "../src/planar-tile/motion";
 
 const manifestUrl = "https://cdn.test/maps/manifest.json";
 const source = { width: 1025, height: 769 };
+
+test("planar panes share requests and release obsolete downloads without marking them failed", async (t) => {
+  const requests = new Map<string, { signal: AbortSignal; resolve: (value: Response) => void }>();
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, { signal }: RequestInit) => new Promise<Response>((resolve, reject) => {
+    calls.push(url);
+    requests.set(url, { signal: signal!, resolve });
+    signal!.addEventListener("abort", () => reject(signal!.reason), { once: true });
+  }));
+  const controller = new AbortController();
+  const cache = createPlanarTileCache(controller.signal, () => {}, true);
+  const plan = (...urls: string[]) => ({
+    keep: new Set<string>(), protect: new Set(urls),
+    complete: false, requests: urls.map((url) => ({ url, priority: 2 })),
+  });
+  cache.reconcile([plan("shared", "far"), plan("shared", "near")], 0);
+  assert.deepEqual(calls, ["shared", "near", "far"]);
+  cache.reconcile([plan("new"), { ...plan(), keep: new Set(["near", "shared"]) }], 16);
+  assert.ok(requests.get("far")!.signal.aborted);
+  assert.equal(requests.get("near")!.signal.aborted, false);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(cache.error("far"), undefined);
+  cache.reconcile([plan("far")], 32);
+  assert.equal(calls.filter((url) => url === "far").length, 2);
+  controller.abort();
+  assert.ok([...requests.values()].every(({ signal }) => signal.aborted));
+});
 
 function document(layout: "custom" | "deepzoom") {
   const indexBase = layout === "custom" ? 1 : 0;
@@ -295,6 +323,8 @@ test("planar runtime handles tile failures, gestures, synchronized panes and cle
     });
   }
   mockGlobal("window", browser);
+  // The four-request assertions below use the standard device profile.
+  mockGlobal("navigator", { hardwareConcurrency: 8 });
   mockGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}

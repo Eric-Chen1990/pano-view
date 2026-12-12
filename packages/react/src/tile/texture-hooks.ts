@@ -1,5 +1,5 @@
 import type { RootState } from "@react-three/fiber";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Texture } from "three";
 import { getTextureAnisotropy } from "../renderer-capabilities";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
@@ -17,8 +17,11 @@ export function useManagedTexture<
   key: string,
   url: string,
   address: TAddress,
+  rank?: (key: string) => number,
 ): TextureEntrySnapshot {
   const priority = useContext(PortalTileViewportContext)?.priority;
+  const rankRef = useRef(rank);
+  rankRef.current = rank;
   const [managedState, setManagedState] = useState(() => ({
     manager,
     key,
@@ -42,7 +45,7 @@ export function useManagedTexture<
           url,
           snapshot: nextSnapshot,
         });
-      }, priority),
+      }, priority, () => rankRef.current?.(key) ?? 0),
     [key, manager, priority, url],
   );
 
