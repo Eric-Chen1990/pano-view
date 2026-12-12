@@ -77,12 +77,18 @@ export function rotationBrakeTravel(from: number, to: number) {
   return (start ** 2 - end ** 2) * ROTATION_BRAKE_SECONDS / 2;
 }
 
+type BrakeMotion = { travel: number; velocity: number; elapsed: number };
+
+export function pendingRotationTravel(brake: BrakeMotion, elapsed: number) {
+  return brake.travel + brake.velocity * rotationBrakeTravel(brake.elapsed, elapsed);
+}
+
 /** Include the unrendered part of the coast only on the first frame after the press. */
 export function advanceRotationBrake(
-  brake: { travel: number; velocity: number; elapsed: number },
+  brake: BrakeMotion,
   elapsed: number,
 ) {
-  const travel = brake.travel + brake.velocity * rotationBrakeTravel(brake.elapsed, elapsed);
+  const travel = pendingRotationTravel(brake, elapsed);
   brake.travel = 0;
   brake.elapsed = elapsed;
   return travel;

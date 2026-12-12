@@ -9,6 +9,7 @@ export const DEFAULT_POINTER_DRAG_SPEED = 0.35;
 const POINTER_FOLLOW_TIME_SECONDS = 0.01;
 const MOUSE_REGRAB_DISTANCE_PX = 1.5;
 const DIRECT_REGRAB_DISTANCE_PX = 12;
+const REGRAB_DIRECTION_COSINE = 0.9;
 type Point = MotionPoint;
 type Rect = { left: number; top: number; width: number; height: number };
 type ReleaseVelocity = { yaw: number; pitch: number; stopSpeed: number };
@@ -30,7 +31,7 @@ export function pointerReleaseVelocity(
   const flick = pointerType === "mouse" && speed > 60 &&
     samples.some(sample => Math.hypot(newest.x - sample.x, newest.y - sample.y) > 5);
   const gain = 0.78 * Math.max(
-    MathUtils.smoothstep(speed, 35, 900),
+    MathUtils.smoothstep(speed, 35, flick ? 400 : 900),
     flick ? 0.36 * MathUtils.smoothstep(speed, 60, 150) : 0,
   );
   const cappedSpeed = Math.min(speed, 1800);
@@ -159,12 +160,14 @@ export function createPointerDrag(
     displayed = { ...point };
     lastPoint = { ...point };
     pending = undefined;
-    revision = handle?.getPointerDragState().revision ?? -1;
+    const state = handle?.getPointerDragState();
+    revision = state?.revision ?? -1;
     anchor = undefined;
-    if (!(camera instanceof PerspectiveCamera) || !handle?.getPointerDragState().anchored) return;
+    if (!(camera instanceof PerspectiveCamera) || !handle || !state?.anchored) return;
     const rect = element.getBoundingClientRect();
     projectionKey = key(rect);
     anchor = new PointerDragAnchor(point, handle.getView(), rect, camera.clone());
+    return state;
   };
   const apply = (
     point: Point,
@@ -198,14 +201,14 @@ export function createPointerDrag(
     }
   };
   const valid = () => revision === (runtime()?.getPointerDragState().revision ?? -1) && !runtime()?.isInteractionLocked();
-  // Keep the press coordinates, but anchor to the pose on screen when dragging resumes.
+  // Anchor the unconsumed pointer movement to the pose currently on screen.
   const rebaseRegrab = () => {
-    if (!rebaseOnMove || !pending) return false;
+    if (!rebaseOnMove || !pending) return;
     const queued = pending;
     rebaseOnMove = false;
-    place(queued.previous);
+    const state = place(queued.previous);
     pending = queued;
-    return true;
+    return state;
   };
   const clear = () => {
     anchor = undefined;
@@ -223,15 +226,15 @@ export function createPointerDrag(
       samples = [];
       reversed = false;
       rememberMotion(samples, point, at);
-      place(point);
-      rebaseOnMove = source === "mouse" && runtime()?.getPointerDragState().regrabbing === true;
+      const state = place(point);
+      rebaseOnMove = source === "mouse" && state?.brakeStep !== undefined;
       regrabUntil = rebaseOnMove ? at + ROTATION_BRAKE_SECONDS * 1000 : 0;
     },
     valid,
     clear,
     suspend: () => { anchor = undefined; pending = undefined; displayed = undefined; samples = []; },
     move(point: Point, previous: Point, speed: number, invert: boolean, at = performance.now()) {
-      if (rebaseOnMove && !pending && lastPoint &&
+      if (rebaseOnMove && !pending && samples.length === 1 && lastPoint &&
           Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < MOUSE_REGRAB_DISTANCE_PX) {
         // Keep one recent velocity baseline without moving the press anchor or
         // letting jitter alone form a stroke.
@@ -284,9 +287,26 @@ export function createPointerDrag(
         }
       }
       const distance = Math.hypot(dx, dy);
+      let direct = rebased ? MathUtils.smoothstep(distance, MOUSE_REGRAB_DISTANCE_PX, DIRECT_REGRAB_DISTANCE_PX) : 0;
+      const brake = rebased?.brakeStep;
+      if (brake && !reversed) {
+        const turn = anchor.solve(sample.point, sample.speed, sample.invert);
+        const along = turn.yaw * brake.yaw + turn.pitch * brake.pitch;
+        const length = Math.hypot(turn.yaw, turn.pitch);
+        if (along > REGRAB_DIRECTION_COSINE * length * Math.hypot(brake.yaw, brake.pitch)) {
+          // The runtime advances the brake after this flush. Let it cover a slower
+          // same-direction start, then grab the new pose without replaying the move.
+          if (along > length * length) {
+            lastPoint = sample.point;
+            pending = undefined;
+            rebaseOnMove = true;
+            return;
+          }
+          // Blend from the projected brake displacement to normal pointer following.
+          direct = along / (length * length);
+        }
+      }
       // A time-based filter keeps steady-motion lag near 10ms across refresh rates.
-      // Ease small regrabs across sparse input frames, but take over a large flick directly.
-      const direct = rebased ? MathUtils.smoothstep(distance, MOUSE_REGRAB_DISTANCE_PX, DIRECT_REGRAB_DISTANCE_PX) : 0;
       const ratio = distance > 0.01 && !reversed
         ? (1 - direct) * POINTER_FOLLOW_TIME_SECONDS / (POINTER_FOLLOW_TIME_SECONDS + dt)
         : 0;

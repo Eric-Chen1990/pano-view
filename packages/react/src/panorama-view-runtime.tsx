@@ -3,7 +3,7 @@ import {
   DRAG_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_GAIN,
   resolveFollowDamping, resolveInertiaDamping, resolveInertiaStrength,
 } from "./drag-motion";
-import { advanceRotationBrake, fovToZoom, ROTATION_BRAKE_SECONDS, stepCoast, zoomToFov } from "./panorama-motion";
+import { advanceRotationBrake, fovToZoom, pendingRotationTravel, ROTATION_BRAKE_SECONDS, stepCoast, zoomToFov } from "./panorama-motion";
 import {
   applyLimitedYawDelta,
   clampViewAxis,
@@ -103,7 +103,7 @@ export type AutoRotateHold = {
 
 export type PanoramaViewRuntimeHandle = {
   getView: () => PanoViewerState;
-  getPointerDragState: () => { revision: number; anchored: boolean; regrabbing?: boolean };
+  getPointerDragState: () => { revision: number; anchored: boolean; brakeStep?: { yaw: number; pitch: number } };
   /** Internal scene override, applied before the incoming initial view. */
   setSceneViewLimits: (limits: PanoViewLimits | undefined) => void;
   /**
@@ -803,11 +803,15 @@ export const PanoramaViewRuntime = forwardRef<
     ref,
     () => ({
       getView: () => ({ ...viewRef.current }),
-      getPointerDragState: () => ({
-        revision: pointerRevisionRef.current,
-        anchored: !gyroActiveRef.current && xrSessionRef.current == null,
-        regrabbing: rotationBrakeRef.current !== null,
-      }),
+      getPointerDragState: () => {
+        const brake = rotationBrakeRef.current;
+        const travel = brake ? pendingRotationTravel(brake, (performance.now() - brake.startedAt) / 1000) : 0;
+        return {
+          revision: pointerRevisionRef.current,
+          anchored: !gyroActiveRef.current && xrSessionRef.current == null,
+          brakeStep: brake ? { yaw: brake.yawDirection * travel, pitch: brake.pitchDirection * travel } : undefined,
+        };
+      },
       setSceneViewLimits: (limits) => {
         sceneLimitsRef.current = parseViewLimits(limits);
         refreshLimits();
