@@ -283,8 +283,8 @@ export type PanoramaControlsOptions = {
    */
   fovSpeed?: number;
   /**
-   * Relative factor for stopping inertia. Lower values fade out more
-   * smoothly. Defaults to 0.01.
+   * Minimum angular speed threshold for ending coasting. Defaults to 0.01.
+   * The viewer also stops coasting when the remaining motion is visually small.
    */
   frictionStop?: number;
   /**
@@ -303,8 +303,9 @@ export type PanoramaControlsOptions = {
    */
   rotateDamping?: number;
   /**
-   * FOV target-following speed in seconds^-1. Defaults to 16; use 0 for
-   * immediate response. Must be a non-negative finite number.
+   * Zoom target-following speed in seconds^-1. Defaults to 16, with faster
+   * following for continuous wheel and pinch input. Use 0 for immediate
+   * target following. Must be a non-negative finite number.
    */
   zoomDamping?: number;
   /**

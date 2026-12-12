@@ -1061,7 +1061,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `viewLimits` — 相机中心的 yaw / pitch / fov 范围；场景级限制会覆盖对应轴。详见[相机中心范围](#相机中心范围)。
 - `dpr` — 画布像素比，默认 `[1, 2]`（按设备像素比夹在 1–2）。也可传单个数字。
 - `frameloop` — 支持 `"always"`（默认）和 `"demand"`。见[如何选择帧循环模式](#如何选择帧循环模式)。
-- `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮按单次位移 `deltaY * zoomSpeed` 夹到 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。
+- `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮每次请求的 FOV 变化限制在 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。
 - `cursors` — `true` / 省略使用 grab / grabbing / pointer / move；`false` 不改画布光标；对象可覆盖四个状态。
 - `contextMenu` — `true` / 省略挂载「重置视图 + 全屏」；`false` 不挂默认菜单；对象可改外观或 `items` / `prepend` / `append`。详见 [PanoContextMenu](#panocontextmenu)。
 - `mediaActivation` — 有播放意图的子组件时默认开启；`false` 关闭自动激活。
@@ -1461,7 +1461,9 @@ function TourPlayer() {
 
 两个已废弃的自动旋转方法（`startAutoRotate`、`stopAutoRotate`）继续保留以兼容。鼠标、触控与键盘输入默认启用 — 普通浏览无需再渲染控件组件。仅当需要覆盖属性时渲染 `MouseControls`、`TouchControls` 或 `KeyboardControls`（子组件会替换该通道的默认实例）。通过 `controls` 调节共享行为（`inertia`、`invert`、`bouncingLimits`、`fovSpeed`、`frictionStop`、`rotateDamping`、`zoomDamping`，以及顶层的 `rotateSpeed` / `zoomSpeed`）。将 `controls.mouse` / `touch` / `keyboard` 设为 `false` 可关闭某通道，或传入选项对象（含 `enabled`）在不挂载子组件的情况下覆盖默认值。自动旋转在渲染 `AutoRotate` 之前处于关闭状态。默认右键菜单（重置视图 / 进入全屏）也会挂载 — 见 [`PanoContextMenu`](#panocontextmenu)。
 
-鼠标、笔和单指拖拽会锚定按下的全景点，并在每个渲染帧更新旋转；使用短暂的时间平滑吸收输入采样的波动（匀速移动时约 10ms 跟随延迟）。指针停住并收敛后，按下点会与指针对齐；松手时也会立刻完成这次对齐。甩动惯性只跟随最近一段指针运动，松手前如果已经停住，不会把更早的速度继续带出去。视角边界或极点附近可能限制跟随。`rotateSpeed` 默认 `0.35` 表示 1:1 跟随，其他值按其相对倍率调整指针位移，`0` 禁止旋转；`invert` 反转方向。双指缩放和滚轮继续更新目标 FOV，相机平滑跟随。拖拽释放后保留惯性。`rotateDamping` 与 `zoomDamping` 控制跟随速度（旋转平滑不作用于锚定拖拽期间），单位为秒⁻¹（默认分别为 `14` 与 `16`）；较小的正值使相机更缓慢地接近目标视角，`0` 表示该轴不做平滑。两者必须为非负有限数。命令式 `setView()` 与 `reset()` 仍为即时生效。
+鼠标、笔和单指拖拽会锚定按下的全景点。匀速拖动时使用约 10 毫秒的跟随平滑，松手时对齐抓取点。快甩后沿最后一段有效方向滑行，慢拖或停顿后松手几乎立即停止。播放器根据当前投影调整旋转速度，让同样的甩动在不同视角下滑过相近的屏幕距离。视角边界和极点附近可能限制跟随。`rotateSpeed` 默认 `0.35`，表示 1:1 跟随。其他值按比例调整指针位移，`0` 禁止旋转，`invert` 反转方向。重新按下时会停在当前画面。
+
+滚轮和双指捏合围绕画面中心按相对放大倍率缩放。离散滚轮保留短缓动，连续滚轮输入和双指捏合更跟手。滚轮缩放会停住旋转惯性，反向缩放会取消旧方向尚未完成的缩放。设置 `zoomDamping` 可统一指定缩放跟随速度。`rotateDamping` 控制非锚定旋转的目标跟随速度。两者单位为每秒，默认分别为 `16` 和 `14`（连续滚轮输入和捏合默认跟随更快），`0` 表示该轴立即跟随目标。命令式 `setView()` 和 `reset()` 仍即时生效。
 
 全景图片和 `PanoVideo` 都通过 `PanoViewer` 的 `controls` 配置。`inertiaStrength` 和 `inertiaDamping` 调节拖拽松手后的旋转，`zoomInertiaStrength` 和 `zoomInertiaDamping` 调节滚轮停止或捏合松手后的缩放。两种惯性强度都为 `0` 到 `3` 倍，默认 `1`，设为 `0` 可关闭对应手势的滑行。减速阻尼的范围是每秒 `1` 到 `32`，旋转默认 `8`，滚轮缩放默认 `6`，捏合缩放默认 `12`。数值越大停得越快。有限值会限制在对应范围内，非有限值使用默认值。`inertia: false` 同时关闭两种滑行。`zoomDamping` 单独控制相机跟随目标 FOV 的速度。
 

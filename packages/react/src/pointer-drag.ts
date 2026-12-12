@@ -1,43 +1,37 @@
 import { Euler, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Camera } from "three";
-import {
-  POINTER_VELOCITY_MAX_AGE_MS,
-  type PanoramaViewRuntimeHandle,
-} from "./panorama-view-runtime";
+import type { PanoramaViewRuntimeHandle } from "./panorama-view-runtime";
+import { recentMotionVelocity, rememberMotion, type MotionPoint, type MotionSample } from "./panorama-motion";
 import type { PanoViewerState } from "./types";
 import { normalizeViewYaw } from "./view-limits";
 
 export const DEFAULT_POINTER_DRAG_SPEED = 0.35;
 const POINTER_FOLLOW_TIME_SECONDS = 0.01;
-const MIN_VELOCITY_SAMPLE_SECONDS = 1 / 120;
-type Point = { x: number; y: number };
-type TimedPoint = Point & { at: number };
+type Point = MotionPoint;
 type Rect = { left: number; top: number; width: number; height: number };
-type ReleaseVelocity = { yaw: number; pitch: number };
+type ReleaseVelocity = { yaw: number; pitch: number; stopSpeed: number };
 
 /** Recent pointer motion, in degrees per second. A pause before release is zero. */
 export function pointerReleaseVelocity(
-  samples: readonly TimedPoint[],
+  samples: readonly MotionSample[],
   releasedAt: number,
   solve: (point: Point) => { yaw: number; pitch: number },
-  maxAgeMs = POINTER_VELOCITY_MAX_AGE_MS,
 ): ReleaseVelocity {
-  if (samples.length < 2) return { yaw: 0, pitch: 0 };
-  const newest = samples[samples.length - 1]!;
-  if (releasedAt < newest.at || releasedAt - newest.at > maxAgeMs) return { yaw: 0, pitch: 0 };
-  let oldest = newest;
-  for (let index = samples.length - 1; index >= 0; index -= 1) {
-    const sample = samples[index]!;
-    if (releasedAt - sample.at <= maxAgeMs) oldest = sample;
-    else break;
-  }
-  if (oldest === newest) return { yaw: 0, pitch: 0 };
-  const elapsed = Math.max((newest.at - oldest.at) / 1000, MIN_VELOCITY_SAMPLE_SECONDS);
-  const from = solve(oldest);
-  const to = solve(newest);
+  const newest = samples[samples.length - 1];
+  const { x, y } = recentMotionVelocity(samples, releasedAt, 1.5);
+  const speed = Math.hypot(x, y);
+  if (!newest || speed <= 35) return { yaw: 0, pitch: 0, stopSpeed: 0 };
+  const gain = 0.78 * MathUtils.smoothstep(speed, 35, 900);
+  const cappedSpeed = Math.min(speed, 1800);
+  // Measure the projection at release, using a one-pixel step along the flick.
+  const from = solve(newest);
+  const to = solve({ x: newest.x + x / speed, y: newest.y + y / speed });
+  const yawPerPixel = normalizeViewYaw(to.yaw - from.yaw);
+  const pitchPerPixel = to.pitch - from.pitch;
   return {
-    yaw: normalizeViewYaw(to.yaw - from.yaw) / elapsed,
-    pitch: (to.pitch - from.pitch) / elapsed,
+    yaw: yawPerPixel * cappedSpeed * gain,
+    pitch: pitchPerPixel * cappedSpeed * gain,
+    stopSpeed: 12 * Math.hypot(yawPerPixel, pitchPerPixel),
   };
 }
 
@@ -137,12 +131,12 @@ export function createPointerDrag(
   let anchor: PointerDragAnchor | undefined;
   let revision = -1;
   let projectionKey = "";
-  let pending: { point: Point; previous: Point; speed: number; invert: boolean } | undefined;
+  let pending: { point: Point; previous: Point; direction?: Point; speed: number; invert: boolean } | undefined;
   let displayed: Point | undefined;
   let lastPoint: Point | undefined;
-  let fresh = false;
   let lastFrameDelta = 1 / 60;
-  let samples: TimedPoint[] = [];
+  let samples: MotionSample[] = [];
+  let reversed = false;
   let gestureSpeed = DEFAULT_POINTER_DRAG_SPEED;
   let gestureInvert = false;
   const key = (rect: Rect) => `${rect.left},${rect.top},${rect.width},${rect.height},${camera.projectionMatrix.elements.join(",")}`;
@@ -158,17 +152,11 @@ export function createPointerDrag(
     projectionKey = key(rect);
     anchor = new PointerDragAnchor(point, handle.getView(), rect, camera.clone());
   };
-  const remember = (point: Point, at: number) => {
-    samples.push({ x: point.x, y: point.y, at });
-    const cutoff = at - POINTER_VELOCITY_MAX_AGE_MS;
-    while (samples.length > 2 && samples[0]!.at < cutoff) samples.shift();
-  };
   const apply = (
     point: Point,
     previous: Point,
     speed: number,
     invert: boolean,
-    recordVelocity: boolean,
     releaseVelocity?: ReleaseVelocity,
   ) => {
     const handle = runtime();
@@ -180,7 +168,6 @@ export function createPointerDrag(
       pending = queued;
     }
     const options = {
-      recordVelocity: releaseVelocity ? false : recordVelocity,
       source,
       ...(releaseVelocity ? { velocity: releaseVelocity } : {}),
     };
@@ -209,18 +196,29 @@ export function createPointerDrag(
       gestureSpeed = DEFAULT_POINTER_DRAG_SPEED;
       gestureInvert = false;
       samples = [];
-      remember(point, at);
+      reversed = false;
+      rememberMotion(samples, point, at);
       place(point);
     },
     valid,
     clear,
     suspend: () => { anchor = undefined; pending = undefined; displayed = undefined; samples = []; },
     move(point: Point, previous: Point, speed: number, invert: boolean, at = performance.now()) {
-      fresh = true;
       gestureSpeed = speed;
       gestureInvert = invert;
-      remember(point, at);
-      pending = { point, previous: lastPoint ?? previous, speed, invert };
+      const before = samples[samples.length - 2];
+      const last = samples[samples.length - 1];
+      let direction: Point | undefined;
+      if (last) {
+        const x = point.x - last.x;
+        const y = point.y - last.y;
+        if (Math.hypot(x, y) >= 1.5) {
+          direction = { x, y };
+          if (before && x * (last.x - before.x) + y * (last.y - before.y) < 0) reversed = true;
+        }
+      }
+      rememberMotion(samples, point, at);
+      pending = { point, previous: lastPoint ?? previous, direction, speed, invert };
     },
     flush(deltaSeconds = lastFrameDelta, immediate = false, releaseVelocity?: ReleaseVelocity) {
       if (deltaSeconds > 0) lastFrameDelta = deltaSeconds;
@@ -228,36 +226,53 @@ export function createPointerDrag(
       const sample = pending;
       if (!anchor || immediate) {
         pending = undefined;
-        apply(sample.point, sample.previous, sample.speed, sample.invert, fresh, releaseVelocity);
-        fresh = false;
+        apply(sample.point, sample.previous, sample.speed, sample.invert, releaseVelocity);
         lastPoint = sample.point;
         displayed = sample.point;
         return;
       }
       const dt = deltaSeconds > 0 ? deltaSeconds : lastFrameDelta;
       const previousDisplay = displayed ?? sample.previous;
-      const dx = sample.point.x - previousDisplay.x;
-      const dy = sample.point.y - previousDisplay.y;
+      let dx = sample.point.x - previousDisplay.x;
+      let dy = sample.point.y - previousDisplay.y;
+      const direction = sample.direction;
+      sample.direction = undefined;
+      if (direction) {
+        const along = dx * direction.x + dy * direction.y;
+        if (along < 0) {
+          // The new stroke may still be inside the old following gap.
+          // Hold that component for this frame instead of moving against the input.
+          const projection = along / (direction.x ** 2 + direction.y ** 2);
+          dx -= projection * direction.x;
+          dy -= projection * direction.y;
+        }
+      }
       const distance = Math.hypot(dx, dy);
       // A time-based filter keeps steady-motion lag near 10ms across refresh rates.
-      const ratio = distance > 0.01
+      const ratio = distance > 0.01 && !reversed
         ? POINTER_FOLLOW_TIME_SECONDS / (POINTER_FOLLOW_TIME_SECONDS + dt)
         : 0;
-      const point = { x: sample.point.x - dx * ratio, y: sample.point.y - dy * ratio };
-      apply(point, sample.previous, sample.speed, sample.invert, fresh);
-      fresh = false;
+      const point = { x: previousDisplay.x + dx * (1 - ratio), y: previousDisplay.y + dy * (1 - ratio) };
+      apply(point, sample.previous, sample.speed, sample.invert);
+      reversed = false;
       lastPoint = sample.point;
       displayed = point;
-      if (ratio === 0) pending = undefined;
+      if (Math.hypot(sample.point.x - point.x, sample.point.y - point.y) < 1e-6) pending = undefined;
     },
-    release() {
+    release(at = performance.now()) {
       const handle = runtime();
       if (!handle || !valid()) {
         clear();
         return;
       }
-      const newestAt = samples[samples.length - 1]?.at ?? 0;
-      const velocity = pointerReleaseVelocity(samples, Math.max(performance.now(), newestAt), (point) => {
+      const rect = element.getBoundingClientRect();
+      if (anchor && key(rect) !== projectionKey) {
+        const queued = pending;
+        place(displayed ?? anchor.start);
+        pending = queued;
+      }
+      const newestAt = samples[samples.length - 1]?.at ?? at;
+      const velocity = pointerReleaseVelocity(samples, Math.max(at, newestAt), (point) => {
         if (anchor) return anchor.solve(point, gestureSpeed, gestureInvert);
         const origin = samples[0] ?? point;
         const rect = element.getBoundingClientRect();

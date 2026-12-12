@@ -1,20 +1,67 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shouldKeepPointerInertia } from "../src/panorama-view-runtime";
+import {
+  fovToZoom, recentMotionVelocity, rememberMotion, stepCoast, wheelZoomDelta, wheelZoomPrecision,
+  zoomToFov, type MotionSample,
+} from "../src/panorama-motion";
 
-test("a fresh drag release preserves inertia, but a paused drag does not", () => {
-  assert.equal(shouldKeepPointerInertia(0, 16), true);
-  assert.equal(shouldKeepPointerInertia(500, 600), true);
-  assert.equal(shouldKeepPointerInertia(500, 601), false);
-  assert.equal(shouldKeepPointerInertia(500, 1100), false);
+test("release momentum tapers after a pause and a stopped gesture has no inertia", () => {
+  const samples = [{ x: 0, y: 0, at: 0 }, { x: 20, y: 0, at: 30 }];
+  assert.equal(recentMotionVelocity(samples, 30, 1).x, recentMotionVelocity(samples, 46, 1).x);
+  assert.ok(recentMotionVelocity(samples, 75, 1).x < recentMotionVelocity(samples, 55, 1).x);
+  assert.ok(recentMotionVelocity(samples, 75, 1).x > 0);
+  assert.equal(recentMotionVelocity(samples, 94, 1).x, 0);
+  assert.equal(recentMotionVelocity(samples, 150, 1).x, 0);
+  assert.equal(recentMotionVelocity([], 30, 1).x, 0);
 });
 
-test("cancelled input never retains velocity, even immediately after moving", () => {
-  assert.equal(shouldKeepPointerInertia(500, 501, true), false);
-  assert.equal(shouldKeepPointerInertia(500, 1100, true), false);
+test("samples with the same event time cannot spike pinch velocity", () => {
+  const samples: MotionSample[] = [];
+  rememberMotion(samples, { x: 0, y: 0 }, 20);
+  rememberMotion(samples, { x: 100, y: 0 }, 20);
+  assert.equal(recentMotionVelocity(samples, 20, 1).x, 0);
+  rememberMotion(samples, { x: 110, y: 0 }, 30);
+  assert.equal(recentMotionVelocity(samples, 30, 1).x, 1000);
 });
 
-test("a tap or reset without a velocity sample cannot start inertia", () => {
-  assert.equal(shouldKeepPointerInertia(null, 0), false);
-  assert.equal(shouldKeepPointerInertia(null, 1000), false);
+test("coasting reaches its exact stop distance at every supported refresh rate", () => {
+  for (const [initial, damping, threshold] of [[100, 8, 0.8], [-2.5, 6, 0.008], [1.1, 12, 0.008]]) {
+    const expected = (initial! - Math.sign(initial!) * threshold!) / damping!;
+    for (const fps of [30, 60, 90, 120, 144]) {
+      let total = 0;
+      let speed = initial!;
+      for (let i = 0; speed && i < fps * 2; i++) {
+        const next = stepCoast(speed, damping!, threshold!, 1 / fps);
+        total += next.travel;
+        speed = next.velocity;
+      }
+      assert.equal(speed, 0);
+      assert.ok(Math.abs(total - expected) < 1e-10, `${fps}Hz traveled ${total}, expected ${expected}`);
+    }
+  }
+});
+
+test("wheel and pinch change magnification by a consistent ratio across FOVs", () => {
+  const delta = wheelZoomDelta(-100, 0, 900, 0.08);
+  assert.equal(wheelZoomDelta(-3, 1, 900, 0.08), wheelZoomDelta(-48, 0, 900, 0.08));
+  assert.equal(wheelZoomDelta(-1, 2, 900, 0.08), wheelZoomDelta(-240, 0, 900, 0.08));
+  assert.ok(Math.abs(zoomToFov(fovToZoom(75) + delta) - 67) < 0.25);
+  for (const start of [30, 75, 100]) {
+    for (const step of [delta, -delta, Math.log(1.2)]) {
+      const zoom = fovToZoom(start);
+      const next = zoomToFov(zoom + step);
+      assert.ok(Math.abs(Math.exp(fovToZoom(next) - zoom) - Math.exp(step)) < 1e-10);
+    }
+  }
+});
+
+test("continuous wheel input is treated as precise without penalizing discrete wheel steps", () => {
+  const event = { deltaY: 5, deltaMode: 0, ctrlKey: false };
+  let precision = wheelZoomPrecision(event, Infinity, 0);
+  assert.ok(precision > 0.5);
+  for (let i = 0; i < 10; i++) precision = wheelZoomPrecision(event, 10, precision);
+  assert.ok(precision > 0.95);
+  assert.equal(wheelZoomPrecision({ ...event, deltaMode: 1 }, 10, precision), 0);
+  assert.equal(wheelZoomPrecision({ ...event, deltaY: 100 }, Infinity, precision), 0);
+  assert.equal(wheelZoomPrecision({ ...event, ctrlKey: true }, Infinity, 0), 1);
 });

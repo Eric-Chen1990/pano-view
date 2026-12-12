@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useContext, useEffect, useRef } from "react";
 import { createPointerDrag } from "./pointer-drag";
+import { wheelZoomDelta, wheelZoomPrecision } from "./panorama-motion";
 import { useClaimControlChannel } from "./control-claims";
 import { PanoramaViewContext } from "./panorama-view-runtime";
 import { WebVRRuntimeContext } from "./webvr/host";
@@ -85,6 +86,8 @@ export function MouseControls({
     const element = gl.domElement;
     const drag = createPointerDrag(camera, element, () => controlsRef.current, "mouse");
     const allowedButtons = resolveButtons(buttons);
+    let lastWheelAt = -Infinity;
+    let wheelPrecision = 0;
 
     const pending = new Set<number>();
     let disposed = false;
@@ -199,7 +202,7 @@ export function MouseControls({
       if (!pointersRef.current.has(event.pointerId)) {
         return;
       }
-      if (event.type === "pointerup") drag.release();
+      if (event.type === "pointerup") drag.release(pointerAt(event));
       else drag.clear();
       pointersRef.current.delete(event.pointerId);
       if (element.hasPointerCapture?.(event.pointerId)) {
@@ -221,16 +224,16 @@ export function MouseControls({
         optionsRef.current.zoomSpeed,
         DEFAULT_ZOOM_SPEED,
       );
-      let delta = event.deltaY * speed;
-      const cap = optionsRef.current.fovSpeed;
-      if (Number.isFinite(cap) && cap! > 0) {
-        delta = Math.max(-cap!, Math.min(cap!, delta));
-      }
-
-      controlsRef.current?.applyViewDelta(
-        { fov: delta },
-        { source: "mouse", zoomEvent: event },
-      );
+      const deltaMode = event.deltaMode;
+      const delta = wheelZoomDelta(event.deltaY, deltaMode, element.clientHeight, speed);
+      if (!delta || !Number.isFinite(delta)) return;
+      const at = performance.now();
+      wheelPrecision = wheelZoomPrecision(event, at - lastWheelAt, wheelPrecision);
+      lastWheelAt = at;
+      controlsRef.current?.applyViewDelta({}, {
+        source: "mouse", zoomEvent: event,
+        gestureZoom: { delta, precision: wheelPrecision, fovCap: optionsRef.current.fovSpeed },
+      });
     };
 
     element.addEventListener("pointerdown", onPointerDown);
