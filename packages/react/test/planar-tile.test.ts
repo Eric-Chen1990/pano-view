@@ -323,6 +323,8 @@ test("planar runtime handles tile failures, gestures, synchronized panes and cle
     });
   }
   mockGlobal("window", browser);
+  // The four-request assertions below use the standard device profile.
+  mockGlobal("navigator", { hardwareConcurrency: 8 });
   mockGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
