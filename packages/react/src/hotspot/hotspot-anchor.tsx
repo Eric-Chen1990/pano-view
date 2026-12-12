@@ -153,6 +153,8 @@ export type HotspotAnchorProps = Omit<HotspotCommonProps, "opacity"> & {
   internalOrientation?: "billboard" | "surface";
   /** Private support for world-space polygon and polyline primitives. */
   internalPlacement?: "surface" | "floating";
+  /** Allow the viewer to track the fingers of a pinch starting on this hotspot. */
+  allowTouchZoom?: boolean;
 };
 
 function angularSizeToWorldSize(size: number, radius: number): number {
@@ -544,6 +546,7 @@ export function HotspotAnchor({
   distance,
   internalOrientation,
   internalPlacement,
+  allowTouchZoom = false,
   scaleMode,
   referenceFov = DEFAULT_REFERENCE_FOV,
   rotation = 0,
@@ -992,6 +995,10 @@ export function HotspotAnchor({
         }
         const native = event.nativeEvent;
         if (!draggable || dragStateRef.current) {
+          if (allowTouchZoom && native.pointerType === "touch" && !inVR && !draggable) {
+            event.stopPropagation();
+            return;
+          }
           stopPointerEvent(event);
           return;
         }

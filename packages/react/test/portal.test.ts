@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Object3D, PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { Object3D, PerspectiveCamera, Quaternion, Vector2, Vector3 } from "three";
 import { parsePanoProject, resolveProjectHotspotAssets } from "../src/data";
 import { portalFrameGeometry } from "../src/hotspot/portal-geometry";
 import { matchesPortalSelection } from "../src/hotspot/portal-host";
-import { portalCameraRotation, portalReadyForZoomEntry, portalTargetSize, portalViewRotation, projectPortal, setPortalCameraProjection } from "../src/hotspot/portal-projection";
+import { portalCameraRotation, portalReadyForZoomEntry, portalTargetSize, portalViewRotation, projectPortal, selectPortalZoomTarget, setPortalCameraProjection } from "../src/hotspot/portal-projection";
 
 test("a stationary aperture samples a different sightline as the viewer pans", () => {
   const door = { yaw: 179, pitch: 0 };
@@ -63,17 +63,41 @@ test("projection clips a rotated door to screen and bounds the preview buffer", 
   assert.equal(projectPortal(mesh, camera), null);
 });
 
-test("zoom entry needs a close door with the camera aimed at its center", () => {
+test("a deliberate zoom can enter a door off center or too small to fill the screen", () => {
   const camera = new PerspectiveCamera(75, 1.8, 0.1, 100);
   const door = new Object3D();
   door.position.z = -3;
   door.scale.set(1, 1.5, 1);
-  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!), false);
+  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!, 0.15, false), false);
   camera.fov = 30;
   camera.updateProjectionMatrix();
-  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!), true);
+  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!, 0.15, false), true);
   door.position.x = 0.35;
-  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!), false);
+  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!, 0.15, false), true);
+  camera.fov = 75;
+  camera.updateProjectionMatrix();
+  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!, 0.15, true), true);
+  assert.equal(portalReadyForZoomEntry(projectPortal(door, camera)!, 0.02, true), false);
+  assert.equal(portalReadyForZoomEntry(undefined, 0.15, true), true);
+  assert.equal(portalReadyForZoomEntry(undefined, 0.15, false), false);
+});
+
+test("zoom focus selects the small door and leaves ambiguous gaps alone", () => {
+  const size = { width: 400, height: 600 };
+  const aperture = (left: number, right: number) => ({
+    corners: [new Vector2(left, 0.2), new Vector2(right, 0.2), new Vector2(right, 0.8), new Vector2(left, 0.8)],
+    bounds: { x: left, y: 0.2, width: right - left, height: 0.6 },
+  });
+  const large = { aperture: aperture(0.05, 0.48), depthAt: () => 5 };
+  const small = { aperture: aperture(0.52, 0.72), depthAt: () => 4 };
+  const choose = (x: number) => selectPortalZoomTarget([large, small], { x, y: 0.5 }, size, 24);
+  assert.equal(choose(0.63), small);
+  assert.equal(choose(0.5), undefined);
+  assert.equal(choose(0.74), small);
+  assert.equal(choose(0.95), undefined);
+  const overlapping = { aperture: large.aperture, depthAt: () => 4 };
+  assert.equal(selectPortalZoomTarget([large, overlapping], { x: 0.4, y: 0.5 }, size, 24), overlapping);
+  assert.equal(selectPortalZoomTarget([large, { ...overlapping, depthAt: () => 5 }], { x: 0.4, y: 0.5 }, size, 24), undefined);
 });
 
 test("portal borders join at the corners and rounded apertures project their actual outline", () => {

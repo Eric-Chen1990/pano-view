@@ -328,6 +328,35 @@ test("late scene loads dispose their textures and never notify a new generation"
   }
 });
 
+test("main-scene tiles take precedence over queued portal detail and preview tiles", async () => {
+  const original = TextureLoader.prototype.loadAsync;
+  const calls: string[] = [];
+  const pending: Array<(texture: Texture) => void> = [];
+  TextureLoader.prototype.loadAsync = function (url) {
+    calls.push(url);
+    return new Promise(resolve => pending.push(resolve));
+  };
+  const manager = new TileTextureManager({ anisotropy: 1, maxBytes: 64, concurrency: 1, retryCount: 0 });
+  const add = (id: string, priority?: () => 0 | 1 | 2) =>
+    manager.acquire(id, id, { width: 1, height: 1 }, () => {}, priority);
+  try {
+    add("loading");
+    add("background", () => 0);
+    add("focused", () => 1);
+    add("main");
+    for (const next of ["main", "focused", "background"]) {
+      pending.shift()!(new Texture());
+      await flush();
+      assert.equal(calls.at(-1), next);
+    }
+    pending.shift()!(new Texture());
+    await flush();
+  } finally {
+    manager.dispose();
+    TextureLoader.prototype.loadAsync = original;
+  }
+});
+
 test("cache evicts unused textures over budget and releases retained textures on unmount", async () => {
   const original = TextureLoader.prototype.loadAsync;
   let disposals = 0;

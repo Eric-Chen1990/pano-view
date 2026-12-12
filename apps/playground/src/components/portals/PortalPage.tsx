@@ -2,6 +2,8 @@ import { message, type LocalizedMessage } from "../../i18n/locale";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import {
   PanoViewer,
+  PanoOverlay,
+  PanoSceneLoadProgress,
   PortalHotspot,
   Scenes,
   type PanoViewerHandle,
@@ -123,7 +125,7 @@ const project: PanoProjectDefinition = {
 };
 
 function buildPortalSnippet(sceneId: string, renderer: "auto" | "webgl") {
-  return `import { PanoViewer, PortalHotspot, Scenes, type PortalHotspotProps, type Scene } from "@ericchen1990/pano-view";
+  return `import { PanoViewer, PanoOverlay, PanoSceneLoadProgress, PortalHotspot, Scenes, type PortalHotspotProps, type Scene } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
 
 const scenes: Scene[] = ${JSON.stringify(PORTAL_SCENES.map(({ name, ...scene }) => scene), null, 2)};
@@ -132,7 +134,7 @@ const doors: Record<string, Record<string, Door>> = ${JSON.stringify(PORTALS, nu
 
 export function PortalTour() {
   return (
-    <PanoViewer renderer="${renderer}" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+    <PanoViewer renderer="${renderer}" frameloop="demand" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
       <Scenes
         scenes={scenes}
         defaultActiveSceneId="${sceneId}"
@@ -140,6 +142,7 @@ export function PortalTour() {
           <PortalHotspot key={targetSceneId} id={targetSceneId} targetSceneId={targetSceneId} enterOnZoom {...door} />
         ))}
       />
+      <PanoOverlay><PanoSceneLoadProgress showDelayMs={300} /></PanoOverlay>
     </PanoViewer>
   );
 }`;
@@ -172,7 +175,7 @@ export function PortalPage() {
   return (
     <ExamplePage
       title={t("Panorama portals")}
-      description={t("Click a doorway, or look directly at it and zoom in to travel.")}
+      description={t("Tap a doorway or zoom in over it to enter.")}
     >
       <div className={pageControlsClassName}>
         <output className={controlLabelClassName} aria-label={t("Current panorama")}>
@@ -202,6 +205,7 @@ export function PortalPage() {
         key={renderer}
         ref={viewer}
         renderer={renderer}
+        frameloop="demand"
         aria-label={t("Panorama portal demo")}
         style={{ height: playgroundViewerHeight }}
       >
@@ -221,6 +225,7 @@ export function PortalPage() {
           }}
           renderHotspots={renderDoors}
         />
+        <PanoOverlay><PanoSceneLoadProgress showDelayMs={300} label={t("Loading…")} /></PanoOverlay>
       </PanoViewer>
       <ExampleCode
         react={{ label: "PortalHotspot", blurb: t("Render each doorway with the target scene ID and its position."), code: buildPortalSnippet(sceneId, renderer) }}

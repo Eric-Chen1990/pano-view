@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.38.0
+
+### Minor Changes
+
+- Enter a portal by scrolling or pinching over a doorway when `enterOnZoom` is set. A single nearby doorway can be selected and stays selected for that gesture; zooming back out cancels while the destination loads. Touch devices load live detail for one visible doorway at a time and reuse static previews until the view changes.
+
 ## 5.37.0
 
 ### Minor Changes

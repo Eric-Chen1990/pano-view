@@ -86,7 +86,7 @@ export const PAGE_META = {
   "/portals": {
     title: "Panorama Portals Demo | Pano View",
     description:
-      "Look through live 360° portals to different panoramas. Click a doorway or look directly at it and zoom in to travel.",
+      "Look through live 360° portals to different panoramas. Tap a doorway or zoom in over it to enter.",
   },
   "/weather": {
     title: "360° Rain and Snow Demo | Pano View",

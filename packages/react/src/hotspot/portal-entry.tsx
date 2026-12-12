@@ -41,10 +41,11 @@ function placeOverlay(
   uv.needsUpdate = true;
 }
 
-export function PortalEntry({ window, destination, maxPixels, onTakeover, onFinish }: {
+export function PortalEntry({ window, destination, maxPixels, zoomSpeed, onTakeover, onFinish }: {
   window: PortalWindow;
   destination: PanoViewerState;
   maxPixels: number;
+  zoomSpeed?: number;
   onTakeover: () => void;
   onFinish: () => void;
 }) {
@@ -88,7 +89,10 @@ export function PortalEntry({ window, destination, maxPixels, onTakeover, onFini
       }
 
       const dpr = gl.getPixelRatio();
-      const [width, height] = portalTargetSize(size.width * dpr, size.height * dpr, maxPixels);
+      const coarse = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+      const [width, height] = portalTargetSize(
+        size.width * dpr, size.height * dpr, coarse ? Math.min(maxPixels, 1_048_576) : maxPixels,
+      );
       resources.source.setSize(width, height);
       resources.destination.setSize(width, height);
       renderPortalTarget(gl, gpu, resources.source, scene, camera);
@@ -100,8 +104,13 @@ export function PortalEntry({ window, destination, maxPixels, onTakeover, onFini
 
     const { aperture, started, rotation, takenOverAt } = frame.current;
     const elapsed = now - started;
-    const progress = Math.min(1, elapsed / 0.5);
-    const eased = MathUtils.smootherstep(progress, 0, 1);
+    const coverage = Math.max(aperture.bounds.width, aperture.bounds.height);
+    const fromZoom = zoomSpeed !== undefined;
+    const duration = fromZoom
+      ? MathUtils.clamp(0.4 - 0.13 * coverage - 0.06 * Math.min(1, zoomSpeed / 3), 0.22, 0.4)
+      : 0.5;
+    const progress = Math.min(1, elapsed / duration);
+    const eased = fromZoom ? 1 - (1 - progress) ** 3 : MathUtils.smootherstep(progress, 0, 1);
     const zoom = Math.pow(Math.max(1, aperture.zoom), eased);
     const focus = new Vector2(0.5, 0.5).lerp(aperture.focus, eased);
     const crop = (screen: Vector2) => screen.clone().addScalar(-0.5).divideScalar(zoom).add(focus);
