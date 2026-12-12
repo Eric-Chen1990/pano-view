@@ -45,7 +45,7 @@ import { createStereoTileView, stereoTileSignature, type TileFrustum } from "./s
 import { hasTileCoverage, rankVisibleTiles, tileBytes, tileReservation } from "./selection";
 import type { CubeFaceCode, TileAddress, TileProps } from "./types";
 
-import { configureTilePreviewTexture, useManagedTexture } from "./texture-hooks";
+import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "./texture-hooks";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
 import { usePreviewTexture } from "../preview-texture";
 
@@ -512,12 +512,13 @@ export function Tile({
     candidates.map((candidate) => [tileKey(candidate.address), candidate] as const))), [candidatesByLevel]);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
-  const { texture: previewTexture, failure: previewFailure, showDetail } = usePreviewTexture(
+  const previewState = usePreviewTexture(
     effectivePreviewUrl,
     configureTilePreviewTexture,
     onPreviewError,
     { showPreviewFirst: visible && !compareSide },
   );
+  const { texture: previewTexture, failure: previewFailure } = previewState;
   const sharedManager = useSharedTileTextureManager();
   const progressRef = useRef(onLoadProgress);
   const errorRef = useRef(onTileError);
@@ -634,6 +635,7 @@ export function Tile({
   );
 
   const [layers, setLayers] = useState<TileLayer[]>([]);
+  const { loadTiles, showDetail, checkCoverage } = useTileDisplay(previewState, layers, manager, resolveUrl);
   const layerTokenRef = useRef("");
   const [hidden, setHidden] = useState(EMPTY_HIDDEN);
   const hiddenToken = useRef("");
@@ -907,7 +909,7 @@ export function Tile({
         <PreviewCube texture={previewTexture} faceOrder={previewFaceOrder} hidden={showDetail ? hidden : EMPTY_HIDDEN} />
       ) : null}
       <group visible={showDetail}>
-        {layers.map((layer) => (
+        {loadTiles && layers.map((layer) => (
           <TileLayerMeshes
             key={layer.level}
             layer={layer}
@@ -915,7 +917,7 @@ export function Tile({
             hidden={showDetail ? hidden : EMPTY_HIDDEN}
             rank={getRank}
             resolveUrl={resolveUrl}
-            onPaintable={showDetail ? reportDrawableTile : undefined}
+            onPaintable={showDetail ? reportDrawableTile : checkCoverage}
           />
         ))}
       </group>

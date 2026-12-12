@@ -9,6 +9,7 @@ import {
 import { selectSphereTileLayers } from "../src/sphere-tile/sphere-tile";
 import { CUBE_FACES, getPreferredLevel, getTileBoundingBox, makeTileAddress } from "../src/tile/face-layout";
 import { coveredCubeTiles, selectCubeTileLayers } from "../src/tile/tile";
+import { tileDisplayState } from "../src/tile/texture-hooks";
 import { createStereoTileView, stereoTileSignature } from "../src/tile/stereo-view";
 import { createTileEye, createWebVRHotspotView } from "../src/webvr/stereo-view";
 import {
@@ -150,6 +151,26 @@ test("cube selection trims invisible tiles and intermediate levels before sacrif
   assert.ok(standardBudget.layers.flatMap(({ addresses }) => addresses).reduce(
     (sum, { width, height }) => sum + mipmappedTextureBytes(width, height), 0) <= 128 * 1024 * 1024);
   assert.ok(choose(64).layers.at(-1)!.level < 4);
+});
+
+test("the preview timeout lets tiles load but cannot reveal holes in the panorama", () => {
+  const loaded = new Set(["left", "center", "right-detail"]);
+  const layers = [["left", "center", "right"], ["left-detail", "center-detail", "right-detail"]];
+  const manager = { areTexturesLoaded: (keys: readonly string[]) =>
+    keys.length > 0 && keys.every((key) => loaded.has(key)) };
+  const pending = { pending: true, showDetail: false };
+  const timedOut = { ...pending, showDetail: true };
+  assert.equal(tileDisplayState(pending, layers, manager), "wait");
+  assert.equal(tileDisplayState(timedOut, [], manager), "load");
+  assert.equal(tileDisplayState(timedOut, layers, manager), "load");
+  assert.equal(tileDisplayState({ ...pending, pending: false }, layers, manager), "load");
+  assert.equal(tileDisplayState({ ...timedOut, pending: false }, layers, manager), "show");
+  loaded.add("right");
+  assert.equal(tileDisplayState(timedOut, layers, manager), "show");
+  loaded.delete("right");
+  loaded.add("left-detail");
+  loaded.add("center-detail");
+  assert.equal(tileDisplayState(timedOut, layers, manager), "show");
 });
 
 test("cube fallback remains drawable until every finer cell that covers it has loaded", () => {
