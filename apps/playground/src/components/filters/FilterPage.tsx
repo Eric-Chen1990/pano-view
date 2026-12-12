@@ -11,10 +11,9 @@ import {
   PANO_FILTER_PRESETS,
   type PanoFilterProps,
   type PanoFilterPreset,
-  type PanoVideoVariant,
 } from "@ericchen1990/pano-view";
 import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { cubeTileProps } from "../../constants";
+import { cubeTileProps, SPACE_WALK_TRACKS, SPACE_WALK_VARIANTS } from "../../constants";
 import { PanoFilterControls, PanoFilterPreviewModes } from "@ericchen1990/pano-view/ui";
 import "@ericchen1990/pano-view/ui/styles.css";
 import { cn } from "../../cn";
@@ -44,25 +43,7 @@ const SOURCES = [
 ] as const;
 type SourceKind = (typeof SOURCES)[number]["id"];
 
-const VIDEO_VARIANTS: readonly PanoVideoVariant[] = [
-  { width: 1024, height: 512 },
-  { width: 1920, height: 960 },
-].map(({ width, height }) => {
-  const base = `/fixtures/360video/1/video-${width}x${height}`;
-  return {
-    id: String(width),
-    label: `${width} × ${height}`,
-    poster: `${base}-poster.jpg`,
-    sources: [
-      { src: `${base}.mp4`, type: "video/mp4" },
-      { src: `${base}.webm`, type: "video/webm" },
-    ],
-  };
-});
-
-const VIDEO_TRACKS = [
-  { src: "/fixtures/360video/1/en.vtt", srcLang: "en", label: "English", default: true },
-];
+const VIDEO_TRACKS = SPACE_WALK_TRACKS.filter((track) => track.srcLang === "en");
 
 const THUMBNAILS = Object.fromEntries(PANO_FILTER_PRESETS.map((preset) => [
   preset, `/fixtures/creative-filters-v1/${preset}.webp`,
@@ -74,7 +55,7 @@ type Renderer = "auto" | "webgl";
 function FilterSource({ source }: { source: SourceKind }) {
   return source === "tile"
     ? <Tile {...TILE_PROPS} />
-    : <PanoVideo loop muted variants={VIDEO_VARIANTS} tracks={VIDEO_TRACKS} />;
+    : <PanoVideo loop muted variants={SPACE_WALK_VARIANTS} tracks={VIDEO_TRACKS} />;
 }
 
 function FilterHotspots() {
@@ -113,7 +94,7 @@ function buildFilterSnippet(
   const component = SOURCES.find((option) => option.id === source)!.component;
   const sourceProps = source === "tile"
     ? TILE_PROPS
-    : { variants: VIDEO_VARIANTS, tracks: VIDEO_TRACKS, loop: true, muted: true };
+    : { variants: SPACE_WALK_VARIANTS, tracks: VIDEO_TRACKS, loop: true, muted: true };
   const attributes = (values: object) => Object.entries(values)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => typeof value === "string"

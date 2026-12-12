@@ -1,5 +1,6 @@
 import { usePlaygroundLanguage } from "../../i18n/language";
 import { useState } from "react";
+import { SPACE_WALK_MP4 } from "../../constants";
 import {
   PanoMediaControls,
   PanoSpatialControls,
@@ -48,7 +49,7 @@ export function SceneMovie({
       width={SCENE_MOVIE_WIDTH}
       height={SCENE_MOVIE_HEIGHT}
       mode={mode}
-      src="/fixtures/360video/1/video-1024x512.mp4"
+      src={SPACE_WALK_MP4}
       playing={playing}
       onPlaybackStateChange={(state) => setPlaying(state === "playing")}
       onClick={() => setPlaying((value) => !value)}

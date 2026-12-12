@@ -1,5 +1,5 @@
 import { usePlaygroundLanguage } from "../../i18n/language";
-import { cubeTileJsx } from "../../constants";
+import { cubeTileJsx, SPACE_WALK_MP4 } from "../../constants";
 import { useState } from "react";
 import { cn } from "../../cn";
 import {
@@ -29,7 +29,6 @@ const examples = [
 ] as const;
 
 const panorama = cubeTileJsx(undefined, "        ");
-const videoUrl = "/fixtures/360video/1/video-1024x512.mp4";
 
 function dialogHotspotJsx(kind: keyof typeof spatialDialogExamples) {
   const { id, label } = spatialDialogExamples[kind];
@@ -65,7 +64,7 @@ const snippets = {
     state: `  const [controller, setController] = useState<PanoMediaController | null>(null);
   const [playing, setPlaying] = useState(false);`,
     scene: `${panorama}
-        <VideoHotspot ref={setController} id="movie" src="${videoUrl}" position={{ yaw: 0, pitch: 0 }}
+        <VideoHotspot ref={setController} id="movie" src="${SPACE_WALK_MP4}" position={{ yaw: 0, pitch: 0 }}
           width={28} height={16} playing={playing} onClick={() => setPlaying((value) => !value)}
           onPlaybackStateChange={(state) => setPlaying(state === "playing")} />`,
     controls: `<PanoSpatialControls position={{ yaw: 0, pitch: -12 }} width={28}>
