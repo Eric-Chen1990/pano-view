@@ -13,6 +13,8 @@ import type {
 } from "./types";
 
 type Listener = (snapshot: TextureEntrySnapshot) => void;
+type TilePriority = 0 | 1 | 2;
+const foregroundPriority = (): TilePriority => 2;
 
 export type TextureAddress = { width: number; height: number };
 
@@ -21,7 +23,7 @@ type TextureEntry<TAddress extends TextureAddress> = TextureEntrySnapshot & {
   url: string;
   address: TAddress;
   refs: number;
-  listeners: Set<Listener>;
+  listeners: Map<Listener, () => TilePriority>;
   lastUsed: number;
   bytes: number;
 };
@@ -99,6 +101,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     url: string,
     address: TAddress,
     listener: Listener,
+    priority = foregroundPriority,
   ): () => void {
     let entry = this.entries.get(key);
     if (!entry) {
@@ -110,7 +113,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         texture: null,
         error: null,
         refs: 0,
-        listeners: new Set(),
+        listeners: new Map(),
         lastUsed: performance.now(),
         bytes: 0,
       };
@@ -119,7 +122,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
 
     entry.refs += 1;
     entry.lastUsed = performance.now();
-    entry.listeners.add(listener);
+    entry.listeners.set(listener, priority);
     listener(this.snapshot(entry));
 
     if (entry.status === "idle") {
@@ -191,7 +194,7 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
 
   private notify(entry: TextureEntry<TAddress>) {
     const snapshot = this.snapshot(entry);
-    for (const listener of entry.listeners) {
+    for (const listener of entry.listeners.keys()) {
       listener(snapshot);
     }
   }
@@ -212,7 +215,19 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
       this.activeLoads < this.options.concurrency &&
       this.queue.length > 0
     ) {
-      const entry = this.queue.shift()!;
+      let next = 0;
+      let highest = -1;
+      // A tile shared with the main scene inherits the highest active consumer priority.
+      for (let i = 0; i < this.queue.length && highest < 2; i++) {
+        for (const priority of this.queue[i]!.listeners.values()) {
+          const value = priority();
+          if (value > highest) {
+            next = i;
+            highest = value;
+          }
+        }
+      }
+      const entry = this.queue.splice(next, 1)[0]!;
       if (entry.refs === 0) {
         entry.status = "idle";
         this.entries.delete(entry.key);

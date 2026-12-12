@@ -48,6 +48,7 @@ export function TouchControls({
   useFrame((_, delta) => validateDragRef.current?.(delta), -1);
   const pointersRef = useRef(new Map<number, PointerSample>());
   const pinchDistanceRef = useRef<number | null>(null);
+  const pinchId = useRef<object | null>(null);
   const optionsRef = useRef({ rotateSpeed, invert, pinchZoom });
 
   if (!controlsRef) {
@@ -69,6 +70,8 @@ export function TouchControls({
     let allowsDocumentScroll = canScrollDocument();
     let dragMoved = false;
     const clearPointers = () => {
+      if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, true);
+      pinchId.current = null;
       pending.clear();
       for (const pointerId of pointersRef.current.keys()) {
         if (element.hasPointerCapture?.(pointerId)) {
@@ -139,6 +142,7 @@ export function TouchControls({
 
       if (pointersRef.current.size >= 2) {
         drag.suspend();
+        if (!pinchId.current) pinchId.current = {};
         const [first, second] = Array.from(pointersRef.current.values());
         pinchDistanceRef.current = pointerDistance(first!, second!);
       }
@@ -200,13 +204,17 @@ export function TouchControls({
         const distance = pointerDistance(pointers[0]!, pointers[1]!);
         const previousDistance = pinchDistanceRef.current;
         pinchDistanceRef.current = distance;
-        if (previousDistance && distance > 0) {
+        if (previousDistance && distance > 0 && pinchId.current) {
           const view = controlsRef.current?.getTargetView();
           if (view) {
             const nextFov = view.fov * (previousDistance / distance);
+            const [first, second] = pointers as [PointerSample, PointerSample, ...PointerSample[]];
             controlsRef.current?.applyViewDelta(
               { fov: nextFov - view.fov },
-              { recordVelocity: true, source: "touch", zoomEvent: event },
+              {
+                recordVelocity: true, source: "touch", zoomEvent: event,
+                pinch: { id: pinchId.current, clientX: (first.x + second.x) / 2, clientY: (first.y + second.y) / 2 },
+              },
             );
           }
         }
@@ -234,7 +242,14 @@ export function TouchControls({
         element.releasePointerCapture?.(event.pointerId);
       }
       if (pointersRef.current.size < 2) {
+        if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, cancelled);
+        pinchId.current = null;
         pinchDistanceRef.current = null;
+      } else if (pinch) {
+        if (pinchId.current) controlsRef.current?.endPortalPinch(pinchId.current, true);
+        pinchId.current = {};
+        const [first, second] = Array.from(pointersRef.current.values());
+        pinchDistanceRef.current = pointerDistance(first!, second!);
       }
       const remaining = pointersRef.current.values().next().value;
       // Normal pinch releases may arrive separately. Keep the zoom sample until

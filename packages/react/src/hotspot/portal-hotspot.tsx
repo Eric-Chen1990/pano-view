@@ -12,7 +12,7 @@ import { HotspotAnchor } from "./hotspot-anchor";
 import { useHotspotImageTexture } from "./image-hotspot";
 import { DEFAULT_PORTAL_FRAME_COLOR, DEFAULT_PORTAL_FRAME_THICKNESS, portalFrameGeometry,
   type PortalHotspotFrame, type PortalHotspotShape } from "./portal-geometry";
-import { PortalHostContext } from "./portal-host";
+import { PortalHostContext, PortalTileViewportContext } from "./portal-host";
 import type { PortalAperture } from "./portal-projection";
 import type { HotspotCommonProps } from "./types";
 
@@ -85,9 +85,14 @@ export function PortalHotspot({
   const canPreview = Boolean(target && !host?.spatial);
   const mesh = useRef<Mesh>(null);
   const placeholder = useRef<MeshBasicMaterial>(null);
-  const [wanted, setWanted] = useState(false);
-  const [detail, setDetail] = useState(false);
-  const detailRequested = useRef(false);
+  const [mode, setMode] = useState<"off" | "preview" | "detail">("off");
+  const requestedMode = useRef<typeof mode>("off");
+  const tileViewport = useMemo(() => ({
+    width: 1, height: 1,
+    priority: (): 0 | 1 => requestedMode.current === "detail" ? 1 : 0,
+  }), []);
+  const border = useRef<MeshBasicMaterial>(null);
+  const appliedBorder = useRef<{ material: MeshBasicMaterial; focused: boolean; color: string } | null>(null);
   const readiness = useRef(false);
   const painted = useRef(false);
   const previewReady = useRef(onPreviewReady);
@@ -103,11 +108,16 @@ export function PortalHotspot({
     portalFrameGeometry(shape, outerWidth * (anchor.scale ?? 1), outerHeight * (anchor.scale ?? 1), thickness),
   [shape, outerWidth, outerHeight, anchor.scale, thickness]);
   const frameImage = useHotspotImageTexture(frame?.src ?? "", undefined, onError);
+  const hasFrameImage = useRef(false);
+  hasFrameImage.current = Boolean(frameImage);
   const position = anchor.position;
+  const click = useRef(onClick);
+  click.current = onClick;
   const correction = useContext(HotspotLevelCorrectionContext);
-  const worldPosition = useMemo(() => toLeveledPanoPosition(position, correction), [position, correction]);
+  const { yaw, pitch } = position;
+  const worldPosition = useMemo(() => toLeveledPanoPosition({ yaw, pitch }, correction), [yaw, pitch, correction]);
   const activate = onClick ?? (target && host ? () => host.enter(anchor.id, targetSceneId) : undefined);
-  const autoEntry = enterOnZoom && anchor.interactive !== false && anchor.pointerEvents !== "none" && activate;
+  const autoEntry = enterOnZoom && anchor.interactive !== false && anchor.pointerEvents !== "none" && Boolean(activate);
   useLayoutEffect(() => {
     readiness.current = false;
     painted.current = false;
@@ -120,12 +130,29 @@ export function PortalHotspot({
       targetId: targetSceneId, arrivalView, position: worldPosition, mesh: mesh.current, outline: geometry.inner, preview, camera,
       visible: () => visible && canPreview,
       ready: () => readiness.current,
-      enterOnZoom: autoEntry ? (nativeEvent) => autoEntry({ id: anchor.id, position, nativeEvent, source: "pointer" }) : undefined,
-      requestDetail(active) {
-        if (active === detailRequested.current) return;
-        detailRequested.current = active;
-        if (active) setWanted(true);
-        setDetail(active);
+      enterOnZoom: autoEntry ? (input) => {
+        const handler = click.current;
+        if (handler) host.dispatchZoom(input, () => handler({ id: anchor.id, position: { yaw, pitch }, nativeEvent: input.event, source: "pointer" }));
+        else host.enter(anchor.id, targetSceneId, input);
+      } : undefined,
+      requestPreview(next) {
+        if (next === requestedMode.current) return;
+        requestedMode.current = next;
+        if (next === "off") readiness.current = false;
+        setMode(next);
+      },
+      setPreviewSize(width, height) {
+        tileViewport.width = width;
+        tileViewport.height = height;
+      },
+      setFocused(focused) {
+        const material = border.current;
+        if (!material) return;
+        const color = hasFrameImage.current ? "#ffffff" : frame?.color ?? DEFAULT_PORTAL_FRAME_COLOR;
+        const previous = appliedBorder.current;
+        if (previous?.material === material && previous.focused === focused && previous.color === color) return;
+        material.color.set(color).multiplyScalar(focused ? 1.25 : 1);
+        appliedBorder.current = { material, focused, color };
       },
       show(aperture: PortalAperture | null, texture?: Texture) {
         surface.material = aperture && texture ? visual.material : fallback;
@@ -140,11 +167,12 @@ export function PortalHotspot({
         }
       },
     });
-  }, [host, target, preview, camera, geometry, anchor.id, position, worldPosition, targetSceneId, arrivalView, visible, canPreview, visual, autoEntry]);
+  }, [host, target, preview, camera, geometry, anchor.id, yaw, pitch, worldPosition, targetSceneId, arrivalView, visible, canPreview, visual, autoEntry, tileViewport, frame?.color]);
 
   return (
     <HotspotAnchor
       {...anchor} visible={visible} width={outerWidth} height={outerHeight} mode="surface"
+      allowTouchZoom={Boolean(autoEntry)}
       ariaLabel={ariaLabel ?? targetSceneId}
       onClick={activate}
     >
@@ -163,6 +191,7 @@ export function PortalHotspot({
           {/* The image intentionally overlaps the coplanar aperture. Bias its
               depth so the two surfaces stay ordered at panorama distances. */}
           <meshBasicMaterial
+            ref={border}
             map={frameImage}
             transparent
             alphaTest={0.01}
@@ -181,16 +210,20 @@ export function PortalHotspot({
             index={geometry.frame.index}
             attributes={geometry.frame.attributes}
           />
-          <meshBasicMaterial color={frame?.color ?? DEFAULT_PORTAL_FRAME_COLOR} side={DoubleSide} toneMapped={false} />
+          <meshBasicMaterial ref={border} color={frame?.color ?? DEFAULT_PORTAL_FRAME_COLOR} side={DoubleSide} toneMapped={false} />
         </mesh>
       ) : null}
-      {wanted && canPreview ? createPortal(
+      {mode !== "off" && canPreview ? createPortal(
         <SceneLoadSourceContext.Provider value={null}>
-          <SceneSource scene={target ?? null} visible baseOnly={false} previewOnly={!detail}
-            onReady={() => { readiness.current = true; }}
-            onError={(error) => onError?.(error)}
-            onPreviewError={(error) => onError?.(error)}
-          />
+          <PortalTileViewportContext.Provider value={tileViewport}>
+            <SceneSource scene={target ?? null} visible
+              baseOnly={mode === "preview" && !target?.previewUrl}
+              previewOnly={mode === "preview" && Boolean(target?.previewUrl)}
+              onReady={() => { readiness.current = true; }}
+              onError={(error) => onError?.(error)}
+              onPreviewError={(error) => onError?.(error)}
+            />
+          </PortalTileViewportContext.Provider>
         </SceneLoadSourceContext.Provider>, preview, { camera, events: { enabled: false } },
       ) : null}
     </HotspotAnchor>

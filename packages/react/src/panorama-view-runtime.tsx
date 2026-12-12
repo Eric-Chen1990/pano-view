@@ -65,6 +65,7 @@ export const POINTER_VELOCITY_MAX_AGE_MS = 100;
 
 export type ApplyViewDeltaOptions = {
   zoomEvent?: WheelEvent | PointerEvent;
+  pinch?: { id: object; clientX: number; clientY: number };
   /** When true, records yaw/pitch/fov velocity for post-drag inertia. */
   recordVelocity?: boolean;
   /**
@@ -77,6 +78,18 @@ export type ApplyViewDeltaOptions = {
   pointerOrigin?: PanoViewerState;
   /** Input channel applying the delta. */
   source?: "mouse" | "touch" | "keyboard";
+};
+
+export type PortalZoomInput = {
+  event: WheelEvent | PointerEvent;
+  gesture: object;
+  focus: { clientX: number; clientY: number };
+  originCamera?: PerspectiveCamera;
+  at: number;
+  amount: number;
+  speed: number;
+  zoomingIn: boolean;
+  continuedAtLimit: boolean;
 };
 
 /** Why AutoRotate is waiting before it may start or resume. */
@@ -100,7 +113,10 @@ export type PanoramaViewRuntimeHandle = {
   constrainSceneView: (view: PanoViewerState, sceneLimits?: PanoViewLimits) => PanoViewerState;
   /** Target view used by drag/zoom input before camera smoothing. */
   getTargetView: () => PanoViewerState;
-  takePortalZoomInput: () => WheelEvent | PointerEvent | undefined;
+  getPortalZoomInput: () => PortalZoomInput | null;
+  consumePortalZoom: (input: PortalZoomInput) => void;
+  endPortalPinch: (id: object, cancelled: boolean) => void;
+  aimPortalZoom: (position: HotspotPosition, amount: number) => void;
   setView: (
     view: Partial<PanoViewerState>,
     options?: SetPanoViewerOptions,
@@ -271,11 +287,10 @@ export const PanoramaViewRuntime = forwardRef<
   const introRef = useRef(introHost);
   introRef.current = introHost;
   const interactionLockCountRef = useRef(0);
-  const portalZoomInput = useRef<{
-    event: WheelEvent | PointerEvent;
-    at: number;
-    consumed: boolean;
-  } | null>(null);
+  const portalZoomInput = useRef<PortalZoomInput | null>(null);
+  const wheelGesture = useRef<{ id: object; at: number } | null>(null);
+  const consumedPortalGesture = useRef<object | null>(null);
+  const endedPinch = useRef<object | null>(null);
   const keyboardActiveRef = useRef(false);
   const gyroActiveRef = useRef(false);
   /** True only after a real device pose was applied; fake VR stays on rotateDamping. */
@@ -611,6 +626,15 @@ export const PanoramaViewRuntime = forwardRef<
     delta: Partial<PanoViewerState>,
     applyOptions?: ApplyViewDeltaOptions,
   ): boolean => {
+    const zoomEvent = applyOptions?.zoomEvent;
+    const pinch = applyOptions?.pinch;
+    const at = zoomEvent ? performance.now() : 0;
+    let gesture = pinch?.id;
+    if (zoomEvent?.type === "wheel") {
+      const previous = wheelGesture.current;
+      gesture = previous && at - previous.at < 400 ? previous.id : {};
+      wheelGesture.current = { id: gesture, at };
+    }
     if (applyOptions?.source === "touch" && webVRTouchModeRef.current === "off" && delta.fov === undefined) return false;
     if (isIntroInputLocked()) return false;
     cancelNavigation();
@@ -646,14 +670,22 @@ export const PanoramaViewRuntime = forwardRef<
       delta.fov !== undefined && Number.isFinite(delta.fov)
         ? current.fov + delta.fov
         : current.fov;
-    if (applyOptions?.zoomEvent && nextFov < current.fov) {
-      const at = performance.now();
+    if (zoomEvent && gesture && nextFov !== current.fov &&
+        (gesture !== consumedPortalGesture.current || nextFov > current.fov)) {
       const previous = portalZoomInput.current;
+      const zoomingIn = nextFov < current.fov;
+      const sameGesture = previous?.gesture === gesture;
+      const step = (current.fov - nextFov) / current.fov;
+      const speed = zoomingIn && sameGesture ? step / Math.max(1 / 60, (at - previous.at) / 1000) : 0;
       portalZoomInput.current = {
-        event: applyOptions.zoomEvent, at,
-        consumed: Boolean(previous?.consumed && at - previous.at < 400),
+        event: zoomEvent, gesture, at, zoomingIn,
+        focus: sameGesture ? previous.focus : pinch ?? zoomEvent,
+        originCamera: sameGesture ? previous.originCamera : camera instanceof PerspectiveCamera ? camera.clone() : undefined,
+        amount: zoomingIn ? (sameGesture ? previous.amount : 0) + step : 0,
+        speed: zoomingIn && sameGesture ? MathUtils.lerp(previous.speed, speed, 0.35) : speed,
+        continuedAtLimit: zoomingIn && current.fov <= limitsRef.current.fov.min + 0.01,
       };
-    } else {
+    } else if (!zoomEvent) {
       portalZoomInput.current = null;
     }
 
@@ -739,11 +771,30 @@ export const PanoramaViewRuntime = forwardRef<
           legacyFovRef.current.minFov, legacyFovRef.current.maxFov),
       ),
       getTargetView: () => ({ ...targetViewRef.current }),
-      takePortalZoomInput: () => {
+      getPortalZoomInput: () => {
         const input = portalZoomInput.current;
-        if (!input || input.consumed || performance.now() - input.at > 400) return;
-        input.consumed = true;
-        return input.event;
+        if (!input) return null;
+        const activePinch = input.event.type !== "wheel" && input.gesture !== endedPinch.current;
+        return activePinch || performance.now() - input.at <= 400 ? input : null;
+      },
+      consumePortalZoom: (input) => {
+        consumedPortalGesture.current = input.gesture;
+        portalZoomInput.current = null;
+      },
+      endPortalPinch: (id, cancelled) => {
+        endedPinch.current = id;
+        if (cancelled && portalZoomInput.current?.gesture === id) portalZoomInput.current = null;
+      },
+      aimPortalZoom: (position, amount) => {
+        if (gyroActiveRef.current || isInteractionLocked() || prefersReducedMotion()) return;
+        const current = targetViewRef.current;
+        const gain = Math.min(0.4, amount * 2);
+        targetViewRef.current = softConstrainView({
+          yaw: applyLimitedYawDelta(current.yaw, limitedYawDelta(current.yaw, position.yaw, limitsRef.current.yaw) * gain, limitsRef.current.yaw),
+          pitch: current.pitch + (position.pitch - current.pitch) * gain,
+          fov: current.fov,
+        });
+        markDirty();
       },
       setView,
       reset: () => {

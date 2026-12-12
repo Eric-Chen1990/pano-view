@@ -9,6 +9,7 @@ import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, type Box3, type
 import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
+import { PortalTileViewportContext } from "../hotspot/portal-host";
 import {
   publishSceneDetail,
   useSceneDetailReporter,
@@ -224,6 +225,7 @@ function SphereTileSource({
   const sourceCamera = useMemo(() => new PerspectiveCamera(), []);
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
+  const portalViewport = useContext(PortalTileViewportContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
   const effectivePreviewUrl = previewUrl ? resolveAssetUrl(baseUrl, previewUrl) : "";
@@ -409,11 +411,11 @@ function SphereTileSource({
   useFrame((state) => {
     const pane = compareSide && compareHost?.getPane(root.camera, root.size, gl.getPixelRatio(), compareSide);
     const worldCamera = pane ? pane.camera : root.camera;
-    const size = pane ? pane.rect : root.size;
+    const size = portalViewport ?? (pane ? pane.rect : root.size);
     if (!(worldCamera instanceof PerspectiveCamera)) return;
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now(),
-      dpr = gl.getPixelRatio();
+      dpr = portalViewport ? 1 : gl.getPixelRatio();
     const managerChanged = scratch.manager !== manager;
     const prepareIntro = baseFits && introDetail?.isPending() === true;
     const initialBaseOnly = prepareIntro || (useFullBase && baseFits && !readyRef.current);

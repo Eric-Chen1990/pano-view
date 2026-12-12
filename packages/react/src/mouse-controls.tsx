@@ -213,7 +213,7 @@ export function MouseControls({
         return;
       }
       event.preventDefault();
-      if (vrHost?.snapshot.mode || controlsRef.current?.isInteractionLocked()) {
+      if (vrHost?.snapshot.mode) {
         return;
       }
 

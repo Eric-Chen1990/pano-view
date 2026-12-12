@@ -522,6 +522,7 @@ function ScenesController({
   const [portalRequest, setPortalRequest] = useState<PortalRequest | null>(null);
   const [portalEntry, setPortalEntry] = useState<{ window: PortalWindow; view: PanoViewerState } | null>(null);
   const portalRun = useRef<PortalRequest | null>(null);
+  const portalZoomActivation = useRef<PortalRequest["zoom"]>(undefined);
   const portalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedPortalId = useRef<string | null>(null);
   const portalWindows = useMemo(() => new Map<string, PortalWindow>(), []);
@@ -612,14 +613,18 @@ function ScenesController({
         if (portalWindows.get(id) === window) portalWindows.delete(id);
       };
     },
-    enter(hotspotId, targetId) {
+    dispatchZoom(input, activate) {
+      portalZoomActivation.current = input;
+      try { activate(); } finally { portalZoomActivation.current = undefined; }
+    },
+    enter(hotspotId, targetId, input = portalZoomActivation.current) {
       const source = slotsRef.current[liveSlotRef.current];
       if (!source || phaseRef.current !== "idle" || source.id === targetId ||
           !sceneMap.has(targetId)) return;
       failedPortalId.current = null;
       const window = portalWindows.get(hotspotId);
       const arrivalView = window?.targetId === targetId ? window.arrivalView : undefined;
-      setPortalRequest({ sourceId: source.id, targetId, hotspotId, requestedAt: performance.now(), arrivalView });
+      setPortalRequest({ sourceId: source.id, targetId, hotspotId, requestedAt: performance.now(), arrivalView, zoom: input });
       requestSceneChange(targetId);
     },
   }), [destinationView, mode, portalWindows, requestSceneChange, sceneMap]);
@@ -627,6 +632,13 @@ function ScenesController({
   const reportError = useCallback((sceneId: string, error: unknown) => {
     onTransitionError?.({ sceneId, error });
   }, [onTransitionError]);
+
+  const cancelPortalZoom = () => {
+    const run = portalRun.current;
+    if (phaseRef.current === "preloading" && run?.zoom && activeSceneId === run.targetId) {
+      requestSceneChange(run.sourceId);
+    }
+  };
 
   const clearDetailWait = useCallback((bumpGeneration: boolean) => {
     if (waitTimerRef.current !== null) {
@@ -1129,7 +1141,9 @@ function ScenesController({
 
   return (
     <PortalHostContext.Provider value={portalHost}>
-      <PortalPreviewPass host={portalHost} windows={portalWindows} />
+      <PortalPreviewPass host={portalHost} windows={portalWindows}
+        canEnter={phase === "idle"} paused={phase === "enteringPortal"}
+        pendingPortalId={portalRun.current?.hotspotId} onReverseZoom={cancelPortalZoom} />
       <SnapshotCapture
         requestId={nativeXR ? 0 : captureRequestId}
         maxPixels={Math.max(1, snapshotMaxPixels)}
@@ -1148,7 +1162,7 @@ function ScenesController({
               <SceneSource
                 scene={currentSource(source)}
                 visible={isLive}
-                baseOnly={pendingSceneUsesBaseLayer(phase, isPending)}
+                baseOnly={pendingSceneUsesBaseLayer(phase, isPending) || (phase === "enteringPortal" && isPending && !isLive)}
                 previewOnly={previewOnly}
                 onReady={() => handleReady(slot)}
                 onError={(error) => {
@@ -1194,6 +1208,7 @@ function ScenesController({
             {renderHotspots?.(renderedScene)}
           </HotspotLevelCorrectionContext.Provider> : null}
       {portalEntry ? <PortalEntry window={portalEntry.window} destination={portalEntry.view}
+        zoomSpeed={portalRun.current?.zoom?.speed}
         maxPixels={Math.max(1, snapshotMaxPixels)} onTakeover={() => takeOverPortal(portalEntry.view)}
         onFinish={finishPortal} /> : null}
     </PortalHostContext.Provider>

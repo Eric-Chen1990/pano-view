@@ -95,19 +95,52 @@ export function setPortalCameraProjection(
   }
 }
 
-export function portalReadyForZoomEntry({ bounds, corners }: PortalAperture): boolean {
-  if (Math.max(bounds.width, bounds.height) < 0.82) return false;
-  const center = corners.reduce((sum, point) => sum.add(point), new Vector2()).divideScalar(corners.length);
-  // Testing against a doubled displacement puts the viewport center in the inner half of the door.
-  const aim = new Vector2(1 - center.x, 1 - center.y);
-  return corners.every((corner, i) => {
-    const next = corners[(i + 1) % corners.length]!;
-    const edgeX = next.x - corner.x;
-    const edgeY = next.y - corner.y;
-    const centerSide = edgeX * (center.y - corner.y) - edgeY * (center.x - corner.x);
-    const aimSide = edgeX * (aim.y - corner.y) - edgeY * (aim.x - corner.x);
-    return centerSide * aimSide >= 0;
-  });
+export function portalReadyForZoomEntry(
+  aperture: PortalAperture | undefined, zoomAmount: number, continuedAtLimit: boolean,
+): boolean {
+  const bounds = aperture?.bounds;
+  return zoomAmount >= 0.09 && (continuedAtLimit || Boolean(bounds && Math.max(bounds.width, bounds.height) >= 0.75));
+}
+
+type ZoomCandidate = {
+  aperture: Pick<PortalAperture, "bounds" | "corners">;
+  depthAt: () => number;
+  canSnap?: boolean;
+};
+
+export function selectPortalZoomTarget<T extends ZoomCandidate>(
+  candidates: readonly T[], focus: { x: number; y: number },
+  size: { width: number; height: number }, tolerance: number,
+): T | undefined {
+  const direct: T[] = [];
+  const nearby: T[] = [];
+  for (const candidate of candidates) {
+    const { corners, bounds } = candidate.aperture;
+    let positive = false;
+    let negative = false;
+    let distance = Infinity;
+    const margin = Math.min(tolerance, 0.15 * Math.min(bounds.width * size.width, bounds.height * size.height));
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i]!;
+      const b = corners[(i + 1) % corners.length]!;
+      const dx = (b.x - a.x) * size.width;
+      const dy = (b.y - a.y) * size.height;
+      const x = (focus.x - a.x) * size.width;
+      const y = (focus.y - a.y) * size.height;
+      const side = dx * y - dy * x;
+      positive ||= side > 0;
+      negative ||= side < 0;
+      const t = MathUtils.clamp((x * dx + y * dy) / (dx * dx + dy * dy), 0, 1);
+      distance = Math.min(distance, Math.hypot(x - dx * t, y - dy * t));
+    }
+    if (!positive || !negative) direct.push(candidate);
+    else if (candidate.canSnap !== false && distance <= margin) nearby.push(candidate);
+  }
+  if (direct.length === 1) return direct[0];
+  if (!direct.length) return nearby.length === 1 ? nearby[0] : undefined;
+  const hits = direct.map(candidate => ({ candidate, depth: candidate.depthAt() })).sort((a, b) => a.depth - b.depth);
+  const front = hits[0]!;
+  return hits[1]!.depth - front.depth > 1e-4 ? front.candidate : undefined;
 }
 
 export function portalTargetSize(width: number, height: number, maxPixels: number) {

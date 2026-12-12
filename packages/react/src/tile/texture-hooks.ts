@@ -1,7 +1,8 @@
 import type { RootState } from "@react-three/fiber";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { Texture } from "three";
 import { getTextureAnisotropy } from "../renderer-capabilities";
+import { PortalTileViewportContext } from "../hotspot/portal-host";
 import type { TextureEntrySnapshot } from "./types";
 import { configureMipmappedTexture, type TileTextureManager } from "./texture-manager";
 
@@ -17,6 +18,7 @@ export function useManagedTexture<
   url: string,
   address: TAddress,
 ): TextureEntrySnapshot {
+  const priority = useContext(PortalTileViewportContext)?.priority;
   const [managedState, setManagedState] = useState(() => ({
     manager,
     key,
@@ -40,8 +42,8 @@ export function useManagedTexture<
           url,
           snapshot: nextSnapshot,
         });
-      }),
-    [key, manager, url],
+      }, priority),
+    [key, manager, priority, url],
   );
 
   return snapshot;

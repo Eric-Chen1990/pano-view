@@ -17,6 +17,7 @@ import {
 import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
+import { PortalTileViewportContext } from "../hotspot/portal-host";
 import {
   publishSceneDetail,
   useSceneDetailReporter,
@@ -468,6 +469,7 @@ export function Tile({
   const sourceCamera = useMemo(() => new PerspectiveCamera(), []);
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
+  const portalViewport = useContext(PortalTileViewportContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const multiresConfig = useMemo(() => parseMultires(multires), [multires]);
   const { levels, tileSize } = multiresConfig;
@@ -651,7 +653,7 @@ export function Tile({
   useFrame((state) => {
     const pane = compareSide && compareHost?.getPane(root.camera, root.size, gl.getPixelRatio(), compareSide);
     const worldCamera = pane ? pane.camera : root.camera;
-    const size = pane ? pane.rect : root.size;
+    const size = portalViewport ?? (pane ? pane.rect : root.size);
     if (!(worldCamera instanceof PerspectiveCamera)) {
       return;
     }
@@ -666,7 +668,7 @@ export function Tile({
 
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now();
-    const pixelRatio = gl.getPixelRatio();
+    const pixelRatio = portalViewport ? 1 : gl.getPixelRatio();
     const rotationDelta = lastVisibilityQuaternionRef.current.angleTo(
       camera.quaternion,
     );
