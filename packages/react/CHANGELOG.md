@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.37.0
+
+### Minor Changes
+
+- 7302bb3: Add eight creative panorama filter presets, adjustable style parameters, a draggable original comparison, and reusable filter controls for images and 360° video.
+
 ## 5.36.0
 
 ### Minor Changes
