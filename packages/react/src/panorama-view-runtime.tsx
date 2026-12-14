@@ -29,7 +29,14 @@ import { Euler, MathUtils, PerspectiveCamera } from "three";
 import {
   reclaimGyroOffsets,
   reduceGyroPitchOffset,
+  resolveGyroResetView,
 } from "./gyro-orientation";
+import {
+  createGyroControlClaims,
+  gyroViewIsControlled,
+  setGyroControlClaim,
+  type GyroControlOwner,
+} from "./gyro-control";
 import type { GyroPose, GyroTouchMode } from "./gyro-types";
 import { GYRO_POSE_EPSILON } from "./gyro-types";
 import type { PanoEventBus } from "./pano-event-bus";
@@ -162,10 +169,12 @@ export type PanoramaViewRuntimeHandle = {
   markUserInteraction: () => void;
   /** Latest AutoRotate hold caused by user input or a completed navigation. */
   getRotationHold: () => AutoRotateHold | null;
-  /** Enables or disables device-orientation control. */
-  setGyroActive: (active: boolean) => void;
+  /** Enables or disables device-orientation control for one owner. */
+  setGyroActive: (active: boolean, owner?: GyroControlOwner) => void;
   /** Updates the latest device-orientation pose. */
   setGyroPose: (pose: GyroPose) => void;
+  /** Drops touch offset and shows the requested yaw and pitch. */
+  resetGyroView: (yaw: number, pitch: number) => void;
   /** Configures how pointer deltas combine with the gyro pose. */
   setGyroTouchMode: (mode: GyroTouchMode) => void;
   setWebVRTouchMode: (mode: GyroTouchMode | null) => void;
@@ -298,6 +307,7 @@ export const PanoramaViewRuntime = forwardRef<
   const consumedPortalGesture = useRef<object | null>(null);
   const endedPinch = useRef<object | null>(null);
   const keyboardActiveRef = useRef(false);
+  const gyroClaimsRef = useRef(createGyroControlClaims());
   const gyroActiveRef = useRef(false);
   /** True only after a real device pose was applied; fake VR stays on rotateDamping. */
   const gyroPoseDrivingRef = useRef(false);
@@ -962,18 +972,25 @@ export const PanoramaViewRuntime = forwardRef<
       markUserInteraction,
       getRotationHold: () =>
         rotationHoldRef.current ? { ...rotationHoldRef.current } : null,
-      setGyroActive: (active: boolean) => {
-        if (gyroActiveRef.current !== active) pointerRevisionRef.current += 1;
-        if (active) {
+      setGyroActive: (active: boolean, owner: GyroControlOwner = "ordinary") => {
+        const { effectiveChanged, wasActive } = setGyroControlClaim(
+          gyroClaimsRef.current,
+          owner,
+          active,
+        );
+        const nextActive = gyroViewIsControlled(gyroClaimsRef.current);
+        if (effectiveChanged) pointerRevisionRef.current += 1;
+        if (active && (!wasActive || owner === "vr")) {
           cancelNavigation();
+          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+          stopVelocity();
         }
-        gyroActiveRef.current = active;
-        gyroOffsetRef.current = { yaw: 0, pitch: 0 };
-        stopVelocity();
-        if (!active) {
+        gyroActiveRef.current = nextActive;
+        if (!nextActive && wasActive) {
           markUserInteraction();
           gyroPoseDrivingRef.current = false;
           cameraRollRef.current = 0;
+          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
           markDirty();
         }
       },
@@ -1023,6 +1040,29 @@ export const PanoramaViewRuntime = forwardRef<
         gyroOffsetRef.current.pitch = reclaimed.pitch;
         cameraRollRef.current = pose.roll;
         // Roll-only updates still need a frame (stereo / camera roll).
+        markDirty();
+      },
+      resetGyroView: (yaw: number, pitch: number) => {
+        const reset = resolveGyroResetView(yaw, pitch);
+        if (!Number.isFinite(reset.yaw) || !Number.isFinite(reset.pitch)) return;
+        gyroPoseRef.current = { yaw: reset.yaw, pitch: reset.pitch, roll: 0 };
+        gyroOffsetRef.current = { yaw: reset.touchYaw, pitch: reset.touchPitch };
+        if (!gyroActiveRef.current) return;
+        const constrained = hardConstrainView({
+          yaw: reset.yaw + reset.touchYaw,
+          pitch: reset.pitch + reset.touchPitch,
+        });
+        targetViewRef.current = constrained;
+        const reclaimed = reclaimGyroOffsets(
+          reset.yaw,
+          reset.pitch,
+          constrained.yaw,
+          constrained.pitch,
+        );
+        gyroOffsetRef.current.yaw = reclaimed.yaw;
+        gyroOffsetRef.current.pitch = reclaimed.pitch;
+        cameraRollRef.current = 0;
+        gyroPoseDrivingRef.current = true;
         markDirty();
       },
       setGyroTouchMode: (mode: GyroTouchMode) => {

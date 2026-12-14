@@ -61,6 +61,31 @@ test('input changes cancel operations and restore capability defaults', () => {
   input.enableGaze();
   assert.equal(stopped, 1); assert.equal(input.hasStick, false); assert.equal(input.canDrag, false);
 });
+test('a held gaze switch does not reverse until the reticle leaves the control', async () => {
+  const { createGazeActionState } = await import('../src/spatial/gaze-action');
+  const input = createVRInput();
+  input.configure('webxr', 'auto');
+  const bar = createGazeActionState();
+  const cursor = createGazeActionState();
+  const switches: string[] = [];
+  input.subscribe(() => switches.push(input.getSnapshot().mode ?? 'null'));
+  input.onCancel(() => cursor.stop());
+  const onBar = { id: input, activate: () => input.enableGaze() };
+  const onCursor = { id: input, activate: () => input.enablePointer() };
+  for (let frame = 0; frame < 540; frame += 1) {
+    if (input.getSnapshot().mode !== 'gaze' && input.canGazeSwitch) bar.tick(onBar, 1 / 90, 1500);
+    else bar.stop();
+    if (input.getSnapshot().mode === 'gaze' && input.canGazeSwitch) cursor.tick(onCursor, 1 / 90, 1500);
+    else cursor.stop();
+  }
+  assert.deepEqual(switches, ['gaze']);
+  assert.equal(input.getSnapshot().mode, 'gaze');
+  input.armGazeSwitch();
+  for (let frame = 0; frame < 150; frame += 1) cursor.tick(onCursor, 1 / 90, 1500);
+  assert.equal(input.getSnapshot().mode, 'pointer');
+  input.enableGaze();
+  assert.equal(input.canGazeSwitch, false);
+});
 test('thumbstick dead zone rejects drift and normalizes remaining travel', () => {
   assert.equal(axisValue(undefined), 0); assert.equal(axisValue(NaN), 0);
   assert.equal(axisValue(.2), 0); assert.equal(axisValue(-.1), 0);

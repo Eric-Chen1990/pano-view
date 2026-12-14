@@ -4,6 +4,7 @@ import {
   canRunSpatialGaze,
   createGazeActionState,
   createActionUpdateState,
+  gazeFrameInterrupted,
 } from "../src/spatial/gaze-action";
 
 test("dwell fires once, continuous actions stop on exit and require fresh dwell", () => {
@@ -52,6 +53,22 @@ test("target changes, disabled actions and frame interruptions cancel without ca
   assert.equal(moved, before);
   state.tick(action, 0.02, 0);
   assert.equal(moved, before);
+});
+
+test("long or invalid frames interrupt gaze instead of finishing leftover dwell", () => {
+  assert.equal(gazeFrameInterrupted(0.016), false);
+  assert.equal(gazeFrameInterrupted(0.25), false);
+  assert.equal(gazeFrameInterrupted(0.251), true);
+  assert.equal(gazeFrameInterrupted(-0.01), true);
+  assert.equal(gazeFrameInterrupted(Number.NaN), true);
+  const state = createGazeActionState();
+  let clicks = 0;
+  const action = { id: "hotspot", activate: () => clicks++ };
+  state.tick(action, 0.02, 40);
+  assert.equal(state.tick(action, 1, 40), 0);
+  assert.equal(clicks, 0);
+  state.tick(action, 0.02, 40);
+  assert.equal(clicks, 0);
 });
 
 test("immersive gaze uses XR visibility and expired pointer suppression cannot lock gaze", () => {

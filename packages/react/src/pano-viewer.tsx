@@ -2,6 +2,7 @@ import { PanoFilterCompareChrome } from "./pano-filter/compare-chrome";
 import { AnnotationCameraBridge, AnnotationContext, createAnnotationHost } from "./annotations/host";
 import { usePanoUiTranslation } from "./ui-translation";
 import { getWebVRIframeSupport } from "./webvr/host";
+import { cancelPendingWebXRSession } from "./webvr/webgpu-xr";
 import { SpatialHostContext, createSpatialHost } from "./spatial/host";
 import { SpatialPanels } from "./spatial/panel";
 import { SpatialMediaControls } from "./spatial/media-controls";
@@ -156,6 +157,7 @@ import { PanoVideoVR } from "./video/pano-video-vr";
 import { WebVRChromeBridge } from "./webvr/chrome";
 import {
   createWebVRHost,
+  isMobileVRWaitingForLandscape,
   subscribeWebVRHost,
   WebVRRuntimeContext,
 } from "./webvr/host";
@@ -399,6 +401,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => null,
     );
     const vrActive = vrMode !== null;
+    const waitingForVRLandscape = useSyncExternalStore(
+      (listener) => subscribeWebVRHost(webVRHost, listener),
+      () => isMobileVRWaitingForLandscape(webVRHost.snapshot),
+      () => false,
+    );
     const scenesHost = useMemo(() => createScenesHost(), []);
     const sceneLoadProgress = useMemo(createSceneLoadProgressStore, []);
     const performanceHost = useMemo(createPanoPerformanceHost, []);
@@ -939,8 +946,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         // -- WebVR --
         enterVR: () =>
           webVRHost.controller?.enterVR() ?? Promise.resolve(false),
-        exitVR: () =>
-          webVRHost.controller?.exitVR() ?? Promise.resolve(),
+        exitVR: () => {
+          cancelPendingWebXRSession(webVRHost);
+          return webVRHost.controller?.exitVR() ?? Promise.resolve();
+        },
         toggleVR: () =>
           webVRHost.controller?.toggleVR() ?? Promise.resolve(false),
         isVRAvailable: () => webVRHost.snapshot.available,
@@ -1022,6 +1031,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         {...divProps}
         className={cn("pano-viewer", divProps.className)}
         data-pano-viewer=""
+        data-pano-vr-waiting-for-landscape={waitingForVRLandscape ? "" : undefined}
         data-pano-renderer={rendererRuntime.backend ?? undefined}
         ref={rootRef}
         aria-label={ariaLabel}

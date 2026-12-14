@@ -1,13 +1,13 @@
 import { createReticleRing } from "./reticle-geometry";
 import { WebVRRuntimeContext } from "./host";
-import { dispatchGazeHotspotClick, GAZE_POINTER_ID, resolveGazeTarget, type GazeTarget, type R3FObject } from "./gaze-target";
+import { collectGazeTargets, dispatchGazeHotspotClick, GAZE_POINTER_ID, resolveGazeTarget, type GazeTarget, type R3FObject } from "./gaze-target";
 import { SPATIAL_UI_LAYER } from "../spatial/render-layer";
 import { controlBindings } from "../controls/components";
 import { SpatialHostContext, type SpatialSurface } from "../spatial/host";
-import { canRunSpatialGaze, createGazeActionState } from "../spatial/gaze-action";
+import { canRunSpatialGaze, createGazeActionState, gazeFrameInterrupted } from "../spatial/gaze-action";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useContext, useEffect, useMemo, useRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import {
   DoubleSide,
   Group,
@@ -120,11 +120,37 @@ export function WebVRReticle({
   const spatial = useContext(SpatialHostContext);
   const xrHeadView = useContext(WebVRRuntimeContext)?.xrHeadView;
   const spatialGaze = useRef(createGazeActionState());
+  const hoveredRef = useRef<GazeTarget | null>(null);
+  const dwellRef = useRef(0);
+  const clickedRef = useRef(false);
+  const { camera, gl, scene } = useThree();
+  const resetHotspotGaze = useCallback(() => {
+    spatialGaze.current.stop();
+    if (hoveredRef.current) {
+      emitHandler(
+        hoveredRef.current,
+        camera,
+        raycasterRef.current.ray,
+        "onPointerOut",
+        "pointerout",
+      );
+      hoveredRef.current = null;
+    }
+    dwellRef.current = 0;
+    clickedRef.current = false;
+  }, [camera]);
   useEffect(() => {
-    const stop = () => spatialGaze.current.stop();
-    window.addEventListener("blur", stop); document.addEventListener("visibilitychange", stop);
-    return () => { stop(); window.removeEventListener("blur", stop); document.removeEventListener("visibilitychange", stop); };
-  }, []);
+    const stop = () => resetHotspotGaze();
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stop);
+    const unsubscribe = spatial?.input.onCancel(stop);
+    return () => {
+      stop();
+      unsubscribe?.();
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", stop);
+    };
+  }, [resetHotspotGaze, spatial]);
   const groupRef = useRef<Group>(null);
   const ringMeshRef = useRef<Mesh>(null);
   const ringBackdropRef = useRef<Group>(null);
@@ -136,31 +162,24 @@ export function WebVRReticle({
   useEffect(() => () => { Object.values(rings).forEach(geometry => geometry.dispose()); }, [rings]);
   const directionRef = useRef(new Vector3());
   const raycasterRef = useRef(new Raycaster());
-  const hoveredRef = useRef<GazeTarget | null>(null);
-  const dwellRef = useRef(0);
-  const clickedRef = useRef(false);
-  const { camera, gl, scene } = useThree();
+  const gazeTargetsRef = useRef<Object3D[]>([]);
+  const gazeHitsRef = useRef<Intersection[]>([]);
 
   useFrame((_, deltaSeconds) => {
     const group = groupRef.current;
     const ringMesh = ringMeshRef.current;
-    if (!visible || !group || spatial?.input.getSnapshot().mode !== "gaze" || !canRunSpatialGaze(document.hidden, gl.xr.getSession()?.visibilityState, 0, performance.now())) {
+    if (
+      !visible ||
+      !group ||
+      spatial?.input.getSnapshot().mode !== "gaze" ||
+      !canRunSpatialGaze(document.hidden, gl.xr.getSession()?.visibilityState, 0, performance.now()) ||
+      gazeFrameInterrupted(deltaSeconds) ||
+      (gl.xr.isPresenting && xrHeadView != null && !xrHeadView.poseValid)
+    ) {
       if (spatial?.action?.id instanceof HTMLElement) delete spatial.action.id.dataset.panoGazeActive;
       if (spatial && spatial.input.getSnapshot().mode !== "pointer") spatial.action = null;
-      spatialGaze.current.stop();
+      resetHotspotGaze();
       if (group) group.visible = false;
-      if (hoveredRef.current) {
-        emitHandler(
-          hoveredRef.current,
-          camera,
-          raycasterRef.current.ray,
-          "onPointerOut",
-          "pointerout",
-        );
-        hoveredRef.current = null;
-      }
-      dwellRef.current = 0;
-      clickedRef.current = false;
       if (ringBackdropRef.current) ringBackdropRef.current.visible = false;
       if (ringMesh) {
         ringMesh.visible = false;
@@ -180,7 +199,12 @@ export function WebVRReticle({
     activeCamera.getWorldPosition(raycaster.ray.origin);
     raycaster.ray.direction.copy(directionRef.current);
     scene.updateMatrixWorld();
-    const hits = raycaster.intersectObjects(scene.children, true);
+    const targets = gazeTargetsRef.current;
+    targets.length = 0;
+    collectGazeTargets(scene, targets);
+    const hits = gazeHitsRef.current;
+    hits.length = 0;
+    raycaster.intersectObjects(targets, true, hits);
     const route = resolveGazeTarget(hits, {
       modalOpen: Boolean(spatial?.mode && spatial.surfaces.size),
       panelsOpen: Boolean(spatial?.mode && spatial.panels.size),

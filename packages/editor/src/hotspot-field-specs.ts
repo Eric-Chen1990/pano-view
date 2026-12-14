@@ -97,6 +97,10 @@ const descriptions: Record<string, { label: string; help: string }> = {
     label: "Play video inline",
     help: "Requests video playback inside the hotspot instead of a separate fullscreen player on supported mobile browsers.",
   },
+  showPlaybackIcon: {
+    label: "Show paused play icon",
+    help: "Shows a centered play icon while the video is paused. Hide it to leave the frame unobstructed.",
+  },
   preload: {
     label: "Media preloading",
     help: "Choose whether to preload nothing, metadata only, or media data. The browser makes the final loading decision.",

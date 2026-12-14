@@ -40,6 +40,35 @@ export type R3FObject = Object3D & {
     };
   };
 };
+
+/** Three.js still raycasts children of a hidden parent. Gaze must not. */
+export function isGazeObjectVisible(object: Object3D): boolean {
+  let current: Object3D | null = object;
+  while (current) {
+    if (!current.visible) return false;
+    current = current.parent;
+  }
+  return true;
+}
+
+function isGazeInteractive(object: Object3D): boolean {
+  const handlers = (object as R3FObject).__r3f?.handlers;
+  return Boolean(object.userData.panoGazeResolve || (handlers?.onClick && handlers.onPointerOver));
+}
+
+/** Collect hotspot and spatial roots so gaze skips panorama, tile, and video spheres. */
+export function collectGazeTargets(root: Object3D, targets: Object3D[] = []): Object3D[] {
+  const visit = (object: Object3D) => {
+    if (!object.visible) return;
+    if (isGazeInteractive(object)) {
+      targets.push(object);
+      return;
+    }
+    for (const child of object.children) visit(child);
+  };
+  for (const child of root.children) visit(child);
+  return targets;
+}
 export type GazeTarget = { eventObject: Object3D; intersection: Intersection };
 export type GazeRoute =
   | { channel: "spatial"; action: GazeAction | null }
@@ -48,7 +77,7 @@ export function resolveGazeTarget(
   hits: Intersection[],
   { modalOpen, panelsOpen }: { modalOpen: boolean; panelsOpen: boolean }
 ): GazeRoute {
-  hits = [...hits].sort((a, b) =>
+  hits = hits.filter((hit) => isGazeObjectVisible(hit.object)).sort((a, b) =>
     ((b.object as Object3D & { pointerEventsOrder?: number }).pointerEventsOrder ?? 0) -
     ((a.object as Object3D & { pointerEventsOrder?: number }).pointerEventsOrder ?? 0) || a.distance - b.distance);
   if (modalOpen || panelsOpen || hits.some(hit => hit.object.userData.panoGazeResolve)) {

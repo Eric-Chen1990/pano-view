@@ -35,6 +35,7 @@ export function PanoramaXROrigin({ headView, audioPose }: {
     if (viewSession.current !== currentSession) {
       viewSession.current = currentSession;
       headView.projectionScaleY = null;
+      headView.poseValid = false;
       headView.tileEyes.length = 0;
       audioPose.valid = false;
       audioPose.recenter();
@@ -53,7 +54,8 @@ export function PanoramaXROrigin({ headView, audioPose }: {
     }
     const pose = frame && referenceSpace ? frame.getViewerPose(referenceSpace) : null;
     if (!pose) {
-      headView.tileEyes.length = 0;
+      // Keep the last valid eyes so tile LOD does not fall back to the desktop camera.
+      headView.poseValid = false;
       return;
     }
     // XR poses are local to the reference space, independent of the prior origin.
@@ -69,9 +71,11 @@ export function PanoramaXROrigin({ headView, audioPose }: {
     }
     matrices.length = pose.views.length;
     if (!setWebVRHotspotProjection(headView, renderCamera, matrices)) {
+      headView.poseValid = false;
       headView.tileEyes.length = 0;
       return;
     }
+    headView.poseValid = true;
     // Three updates the real XR eye viewports before invoking the frame callback.
     const eyes = gl.xr.getCamera().cameras;
     headView.renderHeight = eyes.reduce(

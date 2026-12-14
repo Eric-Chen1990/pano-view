@@ -143,6 +143,7 @@ export const hotspotDefinitions = {
       hotspot("video", {
         src: nonblank, ...mediaPlacement, poster: string, ...playback,
         playsInline: boolean, preload: choice("none", "metadata", "auto"),
+        showPlaybackIcon: boolean,
       }, ["src"]),
       hotspot("audio", {
         src: { anyOf: [nonblank, array(nonblank, { minItems: 1 })] }, format: strings, ...playback,

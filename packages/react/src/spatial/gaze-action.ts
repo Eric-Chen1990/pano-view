@@ -21,12 +21,7 @@ export function createActionUpdateState() {
   return {
     reset,
     tick(action: GazeAction, seconds: number) {
-      if (
-        !Number.isFinite(seconds) ||
-        seconds < 0 ||
-        seconds > 0.25 ||
-        action.enabled?.() === false
-      ) {
+      if (gazeFrameInterrupted(seconds) || action.enabled?.() === false) {
         reset();
         return;
       }
@@ -72,9 +67,7 @@ export function createGazeActionState() {
     stop,
     tick(target: GazeAction | null, seconds: number, dwellMs: number) {
       if (
-        !Number.isFinite(seconds) ||
-        seconds > 0.25 ||
-        seconds < 0 ||
+        gazeFrameInterrupted(seconds) ||
         dwellMs <= 0 ||
         target?.enabled?.() === false
       ) {
@@ -99,6 +92,11 @@ export function createGazeActionState() {
       return active ? 0 : Math.min(1, elapsed / dwellMs);
     },
   };
+}
+
+/** Long, inverted, or non-finite frames cancel dwell instead of catching up. */
+export function gazeFrameInterrupted(seconds: number): boolean {
+  return !Number.isFinite(seconds) || seconds < 0 || seconds > 0.25;
 }
 
 /** Immersive session visibility takes precedence over the companion DOM page. */

@@ -22,6 +22,7 @@ export const SEQUENCE_SPRITE = "/fixtures/hotspots/sequence-sprite.svg";
 
 const SPACE_WALK_PATH = "/fixtures/360video/space-walk-v1";
 export const SPACE_WALK_MP4 = `${SPACE_WALK_PATH}/video-960x512.mp4`;
+export const SPACE_WALK_POSTER = `${SPACE_WALK_PATH}/poster.jpg`;
 
 export const SPACE_WALK_VARIANTS: readonly PanoVideoVariant[] = [
   {
@@ -29,7 +30,7 @@ export const SPACE_WALK_VARIANTS: readonly PanoVideoVariant[] = [
     label: "960 × 512",
     width: 960,
     height: 512,
-    poster: `${SPACE_WALK_PATH}/poster.jpg`,
+    poster: SPACE_WALK_POSTER,
     sources: [
       { src: SPACE_WALK_MP4, type: "video/mp4" },
       { src: `${SPACE_WALK_PATH}/video-960x512.webm`, type: "video/webm" },
@@ -40,7 +41,7 @@ export const SPACE_WALK_VARIANTS: readonly PanoVideoVariant[] = [
     label: "1920 × 1024",
     width: 1920,
     height: 1024,
-    poster: `${SPACE_WALK_PATH}/poster.jpg`,
+    poster: SPACE_WALK_POSTER,
     sources: [
       { src: `${SPACE_WALK_PATH}/video-1920x1024.mp4`, type: "video/mp4" },
       { src: `${SPACE_WALK_PATH}/video-1920x1024.webm`, type: "video/webm" },

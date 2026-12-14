@@ -11,13 +11,15 @@ export function createTileEye() {
 export type WebVRHotspotView = {
   camera: PerspectiveCamera;
   projectionScaleY: number | null;
+  /** False while an immersive frame has no current viewer pose. */
+  poseValid: boolean;
   commonWidthPerHeight: number;
   renderHeight: number;
   tileEyes: ReturnType<typeof createTileEye>[];
 };
 
 export function createWebVRHotspotView(): WebVRHotspotView {
-  return { camera: new PerspectiveCamera(), projectionScaleY: null, commonWidthPerHeight: 0, renderHeight: 0, tileEyes: [] };
+  return { camera: new PerspectiveCamera(), projectionScaleY: null, poseValid: false, commonWidthPerHeight: 0, renderHeight: 0, tileEyes: [] };
 }
 
 /** The center camera is for layout only. Each eye keeps its render projection. */
@@ -54,6 +56,7 @@ export function setWebVRHotspotProjection(
   );
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   view.projectionScaleY = y;
+  view.poseValid = true;
   view.commonWidthPerHeight = halfWidth * y;
   return true;
 }

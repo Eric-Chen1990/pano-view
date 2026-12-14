@@ -1,3 +1,4 @@
+import { isMobileVRWaitingForLandscape } from "./host";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   useContext,
@@ -12,7 +13,6 @@ import type { Root } from "react-dom/client";
 import { Group, Matrix4, Vector3 } from "three";
 import { CompareHostContext, useCompareSplitView, type PanoCompareSide } from "../compare/view";
 import { subscribeWebVRHost, WebVRRuntimeContext } from "./host";
-import { usePortraitOrientation } from "./orientation";
 import {
   isFallbackStereoMode,
   type WebVRStereoEye,
@@ -157,16 +157,15 @@ function ProjectedHtml({
 export function PanoHtml(props: PanoHtmlProps) {
   const runtime = useContext(WebVRRuntimeContext);
   const host = runtime?.host ?? null;
-  const mode = useSyncExternalStore(
+  const waitingForLandscape = useSyncExternalStore(
     (onStoreChange) =>
       host ? subscribeWebVRHost(host, onStoreChange) : () => undefined,
-    () => host?.snapshot.mode ?? null,
-    () => null,
+    () => host !== null && isMobileVRWaitingForLandscape(host.snapshot),
+    () => false,
   );
-  const portrait = usePortraitOrientation();
   const stereoView = useFallbackStereoView();
   const splitView = useCompareSplitView();
-  if (mode === "mobilevr" && portrait) {
+  if (waitingForLandscape) {
     return null;
   }
   if (splitView) {

@@ -39,11 +39,13 @@ export function getScreenOrientationAngle(): number {
 
   const angle = window.screen.orientation?.angle;
   if (Number.isFinite(angle)) {
-    return angle;
+    return (angle % 360 + 360) % 360;
   }
 
   const legacyAngle = (window as Window & { orientation?: number }).orientation;
-  return Number.isFinite(legacyAngle) ? legacyAngle! : 0;
+  return typeof legacyAngle === "number" && Number.isFinite(legacyAngle)
+    ? (legacyAngle % 360 + 360) % 360
+    : 0;
 }
 
 export function normalizeGyroYaw(value: number): number {
@@ -189,11 +191,26 @@ export function reclaimGyroOffsets(
   };
 }
 
-export function gyroPoseAngleDelta(from: GyroPose, to: GyroPose): number {
+export function applyGyroPoseOffset(
+  pose: GyroPose,
+  offset: Pick<GyroPose, "yaw" | "pitch">,
+): GyroPose {
+  return {
+    yaw: pose.yaw + offset.yaw,
+    pitch: pose.pitch + offset.pitch,
+    roll: pose.roll,
+  };
+}
+
+export function gyroPoseAngleDelta(
+  from: GyroPose,
+  to: GyroPose,
+  includeRoll = true,
+): number {
   return Math.max(
     Math.abs(shortestGyroYawDelta(from.yaw, to.yaw)),
     Math.abs(to.pitch - from.pitch),
-    Math.abs(shortestGyroYawDelta(from.roll, to.roll)),
+    includeRoll ? Math.abs(shortestGyroYawDelta(from.roll, to.roll)) : 0,
   );
 }
 
@@ -212,6 +229,76 @@ export function shouldReanchorGyro(
   );
 }
 
+/** Device-orientation time, or the frame clock when the event has no timestamp. */
+export function gyroSensorTimestamp(timeStamp: number, now: number): number {
+  return Number.isFinite(timeStamp) && timeStamp > 0 ? timeStamp : now;
+}
+
+/**
+ * Seconds between accepted sensor samples. A repeated timestamp is not a new
+ * sample, and render-frame spacing must not stand in for the sensor clock.
+ */
+export function gyroSensorIntervalSeconds(
+  previousSampleAt: number | null,
+  sampleAt: number | null,
+): number | null {
+  if (
+    previousSampleAt === null ||
+    sampleAt === null ||
+    !(sampleAt > previousSampleAt)
+  ) {
+    return null;
+  }
+  return (sampleAt - previousSampleAt) / 1000;
+}
+
+/**
+ * Pose used to rebuild the sensor calibration after a spike.
+ * The visible view already includes touch offset, so anchoring to it would
+ * apply that offset a second time on the next pose.
+ */
+export function selectGyroReanchorView(
+  sensorPose: Pick<GyroPose, "yaw" | "pitch">,
+): { yaw: number; pitch: number } {
+  return { yaw: sensorPose.yaw, pitch: sensorPose.pitch };
+}
+
+/** Reset clears touch offset so the requested yaw and pitch are what is shown. */
+export function resolveGyroResetView(
+  yaw: number,
+  pitch: number,
+): { yaw: number; pitch: number; touchYaw: number; touchPitch: number } {
+  return { yaw, pitch, touchYaw: 0, touchPitch: 0 };
+}
+
+/** A screen-angle change remaps the device basis. It is not a sensor spike. */
+export function gyroScreenAngleChanged(
+  previousAngle: number,
+  nextAngle: number,
+): boolean {
+  return previousAngle !== nextAngle;
+}
+
+/** Demand rendering keeps frames only while soft-start or smoothing is unfinished. */
+export function gyroFrameShouldContinue(
+  filtered: GyroPose,
+  target: GyroPose,
+  softstartActive: boolean,
+): boolean {
+  return softstartActive || !posesNearlyEqual(filtered, target);
+}
+
+const SENSOR_WAKE_RADIANS = MathUtils.degToRad(GYRO_POSE_EPSILON);
+
+/** Wake a demand-mode frame only for the first sample or a real pose change. */
+export function gyroSampleShouldWake(
+  previous: Quaternion | null,
+  next: Quaternion,
+): boolean {
+  if (!previous) return true;
+  return previous.angleTo(next) > SENSOR_WAKE_RADIANS;
+}
+
 export function posesNearlyEqual(
   a: GyroPose,
   b: GyroPose,
@@ -220,6 +307,6 @@ export function posesNearlyEqual(
   return (
     Math.abs(shortestGyroYawDelta(a.yaw, b.yaw)) < epsilon &&
     Math.abs(a.pitch - b.pitch) < epsilon &&
-    Math.abs(a.roll - b.roll) < epsilon
+    Math.abs(shortestGyroYawDelta(a.roll, b.roll)) < epsilon
   );
 }

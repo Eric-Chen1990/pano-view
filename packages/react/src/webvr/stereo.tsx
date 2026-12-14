@@ -6,6 +6,7 @@ import { renderSpatialEye } from "../spatial/render-layer";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
+  MathUtils,
   Matrix4,
   Mesh,
   OrthographicCamera,
@@ -112,28 +113,103 @@ function createDistortionResources(samples: number): DistortionResources {
   };
 }
 
-function applyEyeViewOffset(
-  eyeCamera: PerspectiveCamera,
-  eye: StereoEyeViewportLike,
-  center: StereoLensCenter,
-): void {
-  // setViewOffset shifts the projection frustum so the optical axis lands on
-  // the lens center instead of the half-screen center.
-  const fullWidth = eye.width;
-  const fullHeight = eye.height;
-  const offsetX = ((center.x + 1) / 2 - 0.5) * fullWidth;
-  const offsetY = (0.5 - (center.y + 1) / 2) * fullHeight;
-  eyeCamera.setViewOffset(
-    fullWidth,
-    fullHeight,
-    offsetX,
-    offsetY,
-    fullWidth,
-    fullHeight,
-  );
+type StereoSyncResult = {
+  layout: StereoLayout;
+  centers: ReturnType<typeof computeStereoLensCenters>;
+};
+
+const stereoSyncCache = new WeakMap<WebVRStereoView, { key: string; result: StereoSyncResult }>();
+
+function stereoSyncKey(
+  camera: PerspectiveCamera,
+  profile: WebVRProfile,
+  screensize: number | "auto",
+  oversampling: number,
+  size: Vector2,
+  pixelRatio: number,
+): string {
+  return [
+    size.x,
+    size.y,
+    pixelRatio,
+    oversampling,
+    screensize,
+    profile.id ?? "",
+    profile.fov,
+    profile.ipdMm,
+    profile.screenToLensMm ?? "",
+    profile.trayDistanceMm ?? "",
+    profile.k1,
+    profile.k2,
+    camera.aspect,
+    camera.near,
+    camera.far,
+    camera.zoom,
+    camera.focus,
+    camera.coordinateSystem,
+    (camera as PerspectiveCamera & { reversedDepth?: boolean }).reversedDepth ? 1 : 0,
+    camera.matrixWorld.elements.join(","),
+  ].join("|");
 }
 
-type StereoEyeViewportLike = StereoLayout["left"];
+/**
+ * Shift the principal point onto the lens center without rebuilding the
+ * frustum. setViewOffset() would replace the stereo projection with the eye
+ * camera's default 50° frustum and point the axis the wrong way.
+ */
+function writeStereoEyeProjection(
+  eye: PerspectiveCamera,
+  camera: PerspectiveCamera,
+  xmin: number,
+  xmax: number,
+  center: StereoLensCenter,
+  aspect: number,
+): void {
+  if (eye.view) eye.view.enabled = false;
+  eye.fov = camera.fov;
+  eye.zoom = camera.zoom;
+  eye.near = camera.near;
+  eye.far = camera.far;
+  eye.focus = camera.focus;
+  eye.aspect = aspect;
+  eye.projectionMatrix.copy(camera.projectionMatrix);
+  const width = xmax - xmin;
+  const elements = eye.projectionMatrix.elements;
+  elements[0] = (2 * camera.near) / width;
+  // Positive lens-center axes point right and up. Subtracting them moves the
+  // optical axis toward that edge while keeping the off-axis stereo term.
+  elements[8] = (xmax + xmin) / width - center.x;
+  elements[9] -= center.y;
+  eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+}
+
+function writeStereoEyeProjections(
+  stereo: StereoCamera,
+  camera: PerspectiveCamera,
+  left: StereoLensCenter,
+  right: StereoLensCenter,
+): void {
+  const near = camera.near;
+  const ymax = (near * Math.tan(MathUtils.DEG2RAD * camera.fov * 0.5)) / camera.zoom;
+  const eyeSepOnProjection = (stereo.eyeSep / 2) * near / camera.focus;
+  const aspect = camera.aspect * stereo.aspect;
+  writeStereoEyeProjection(
+    stereo.cameraL,
+    camera,
+    -ymax * aspect + eyeSepOnProjection,
+    ymax * aspect + eyeSepOnProjection,
+    left,
+    aspect,
+  );
+  writeStereoEyeProjection(
+    stereo.cameraR,
+    camera,
+    -ymax * aspect - eyeSepOnProjection,
+    ymax * aspect - eyeSepOnProjection,
+    right,
+    aspect,
+  );
+}
 
 export function syncStereoCameras(
   stereoView: WebVRStereoView,
@@ -143,7 +219,7 @@ export function syncStereoCameras(
   oversampling: number,
   size: Vector2,
   gl: Pick<WebGLRenderer | WebGPURenderer, "getSize" | "getPixelRatio">,
-): { layout: StereoLayout; centers: ReturnType<typeof computeStereoLensCenters> } {
+): StereoSyncResult {
   gl.getSize(size);
   const pixelRatio = gl.getPixelRatio();
   const layout = computeStereoLayout(
@@ -157,6 +233,9 @@ export function syncStereoCameras(
   camera.fov = fov;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+  const key = stereoSyncKey(camera, profile, screensize, oversampling, size, pixelRatio);
+  const cached = stereoSyncCache.get(stereoView);
+  if (cached?.key === key) return cached.result;
   const { stereo } = stereoView;
   stereo.aspect = layout.stereoAspect;
   // Toe-in applies to the whole view. Eye separation adds distance-dependent
@@ -173,8 +252,7 @@ export function syncStereoCameras(
   stereo.cameraR.matrix.multiply(TOE_IN);
   stereo.cameraR.matrixWorldNeedsUpdate = true;
 
-  applyEyeViewOffset(stereo.cameraL, layout.left, centers.left);
-  applyEyeViewOffset(stereo.cameraR, layout.right, centers.right);
+  writeStereoEyeProjections(stereo, camera, centers.left, centers.right);
   const { hotspotView } = stereoView;
   if (setWebVRHotspotProjection(hotspotView, camera, [
     stereo.cameraL.projectionMatrix, stereo.cameraR.projectionMatrix,
@@ -200,7 +278,9 @@ export function syncStereoCameras(
     sample.width = distorted ? layout.renderTargetWidth : (i === 0 ? layout.left.width : layout.right.width) * pixelRatio;
     sample.height = distorted ? layout.renderTargetHeight : layout.fullHeight * pixelRatio;
   }
-  return { layout, centers };
+  const result = { layout, centers };
+  stereoSyncCache.set(stereoView, { key, result });
+  return result;
 }
 
 type StereoProps = {
@@ -225,6 +305,7 @@ export function WebVRStereoRenderer(props: StereoProps) {
     return () => {
       runtime.stereoView.active = false;
       runtime.stereoView.hotspotView.projectionScaleY = null;
+      runtime.stereoView.hotspotView.poseValid = false;
       camera.fov = fov;
       camera.updateProjectionMatrix();
     };
@@ -387,7 +468,10 @@ function WebGLStereo({
     stereoActiveRef.current = fallback;
     if (runtime) {
       runtime.stereoView.active = fallback;
-      if (!fallback) runtime.stereoView.hotspotView.projectionScaleY = null;
+      if (!fallback) {
+        runtime.stereoView.hotspotView.projectionScaleY = null;
+        runtime.stereoView.hotspotView.poseValid = false;
+      }
     }
     if (fallback && camera instanceof PerspectiveCamera) {
       originalFovRef.current ??= camera.fov;

@@ -3667,6 +3667,9 @@ so mobile browsers keep it in the page. `muted` defaults to `false`, `loop` to
 `false`, `preload` to `"metadata"` (also `"none"` | `"auto"`), and `volume` to
 `1` (0–1). Omitted size defaults to `16×9`. Cross-origin media may set
 `crossOrigin` (`""` | `"anonymous"` | `"use-credentials"`).
+`showPlaybackIcon` defaults to `true` and draws a centered play icon while the
+video is paused. Playing video hides the icon. Pass `showPlaybackIcon={false}`
+to keep the frame unobstructed. Project video hotspots accept the same field.
 
 ```tsx
 import { VideoHotspot } from "@ericchen1990/pano-view";
