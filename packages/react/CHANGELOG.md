@@ -1,5 +1,18 @@
 # @ericchen1990/pano-view
 
+## 5.42.0
+
+### Minor Changes
+
+- e306eaa: Show a centered play icon on paused `VideoHotspot` frames by default, and hide it with `showPlaybackIcon={false}`. Project video hotspots accept the same field.
+
+### Patch Changes
+
+- fe5f338: Keep WebXR sessions across a WebGL canvas handoff, reset ordinary gyroscope tracking after a screen rotation, and stop gaze from switching input modes or selecting hidden hotspots. Fallback VR also drops a cancelled fullscreen request, and a lost headset pose pauses gaze while tile selection keeps the last valid eyes.
+- a38c7f0: Show a consistent rotate-and-exit prompt when a phone is upright in VR. Resume side-by-side stereo when the landscape viewport settles, without forcing the browser to lock its orientation.
+- e7287c7: Fix MobileVR camera tilt and incorrect gyroscope steering when entering VR or rotating the screen on mobile devices.
+- de4c063: Fix fallback VR eye projection, gyroscope touch offsets, and VR session cleanup. Each eye keeps its calibrated field of view and lens-center direction, sensor recalibration no longer applies a touch offset twice, and leaving VR drops in-flight permission, wake-lock, and presentation work.
+
 ## 5.41.0
 
 ### Minor Changes
