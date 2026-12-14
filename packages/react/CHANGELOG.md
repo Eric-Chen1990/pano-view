@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 5.42.1
+
+### Patch Changes
+
+- Keep WebVR panel button fills readable while focus is a separate ring, hold the gaze reticle full briefly after a one-shot activation, and draw the current scene's selection and focus rings together.
+
 ## 5.42.0
 
 ### Minor Changes
