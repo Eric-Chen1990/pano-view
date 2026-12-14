@@ -7,11 +7,11 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
+  isMobileVRWaitingForLandscape,
   subscribeWebVRHost,
   type WebVRHost,
 } from "./host";
 import { DEFAULT_WEBVR_CHROME_APPEARANCE } from "./appearance";
-import { usePortraitOrientation } from "./orientation";
 import { cycleWebVRProfileId } from "./profiles";
 import type { WebVRChromeAppearance, WebVRSettings } from "./types";
 
@@ -262,12 +262,13 @@ function RotatePhoneIcon() {
   );
 }
 
-function PortraitPrompt() {
+export function RotatePhonePrompt({ children }: { children?: ReactNode }) {
   const t = usePanoUiTranslation();
   return (
-    <div className="pano-webvr-portrait-prompt" role="status">
+    <div className="pano-webvr-portrait-prompt">
       <RotatePhoneIcon />
-      <p className="pano-webvr-portrait-text">{t("Rotate your phone to landscape")}</p>
+      <p className="pano-webvr-portrait-text" role="status">{t("Rotate your phone to landscape")}</p>
+      {children}
     </div>
   );
 }
@@ -293,37 +294,34 @@ export function WebVRChromeBridge({ host }: { host: WebVRHost }) {
     () => host.revision,
     () => host.revision,
   );
-  const portrait = usePortraitOrientation();
   const {
     chrome,
     detectedScreensize,
     mode,
+    mobileOrientation,
     settings,
     setupOpen,
     pointerLocked,
   } = host.snapshot;
-  const [mounted, setMounted] = useState(false);
+  const waitingForLandscape = isMobileVRWaitingForLandscape(host.snapshot);
+  const desktopSimulation = mode === "fake" && mobileOrientation === null;
   const [viewer, setViewer] = useState<Element | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
     const node =
       toolbarRef.current?.closest("[data-pano-viewer]") ?? null;
     setViewer(node);
-  }, [mode]);
+  }, [mode, waitingForLandscape]);
 
-  useEffect(() => { setHovered(false); setFocused(false); }, [mode]);
+  useEffect(() => { setHovered(false); setFocused(false); }, [mode, waitingForLandscape]);
 
   const sessionActive = mode !== null;
   const chromeVisible = useSessionChromeVisibility(
     sessionActive,
-    setupOpen || hovered || focused || (mode === "fake" && !pointerLocked),
+    setupOpen || hovered || focused || (desktopSimulation && !pointerLocked),
     viewer,
   );
 
@@ -331,10 +329,14 @@ export function WebVRChromeBridge({ host }: { host: WebVRHost }) {
     return null;
   }
   const appearance = resolveAppearance(chrome);
-  const showPortraitPrompt = mode === "mobilevr" && mounted && portrait;
-
-  if (showPortraitPrompt) {
-    return <PortraitPrompt />;
+  if (waitingForLandscape) {
+    return (
+      <RotatePhonePrompt>
+        <ChromeButton appearance={appearance} onClick={() => void host.controller?.exitVR()}>
+          {t("Exit VR")}
+        </ChromeButton>
+      </RotatePhonePrompt>
+    );
   }
 
   if (!mode) {
@@ -355,7 +357,7 @@ export function WebVRChromeBridge({ host }: { host: WebVRHost }) {
           visible={chromeVisible}
         />
       </div>
-      {mode === "fake" && chromeVisible ? (
+      {desktopSimulation && chromeVisible ? (
         <p className="pano-webvr-hint" style={{ color: appearance.color }}>
           {t("Simulated VR Mode · Move the mouse to look around. Right-click to release the mouse; left-click the view to lock it again.")}
         </p>

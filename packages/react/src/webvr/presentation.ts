@@ -97,34 +97,6 @@ function unlockScroll(snapshot: ScrollLockSnapshot): void {
   document.body.style.overflow = snapshot.bodyOverflow;
 }
 
-async function tryLockLandscape(): Promise<void> {
-  const orientation = window.screen?.orientation as
-    | (ScreenOrientation & {
-        lock?: (orientation: string) => Promise<void>;
-      })
-    | undefined;
-  if (typeof orientation?.lock !== "function") {
-    return;
-  }
-  try {
-    await orientation.lock("landscape");
-  } catch {
-    // Orientation lock is best-effort; portrait prompt covers the rest.
-  }
-}
-
-function tryUnlockOrientation(): void {
-  const orientation = window.screen?.orientation;
-  if (typeof orientation?.unlock !== "function") {
-    return;
-  }
-  try {
-    orientation.unlock();
-  } catch {
-    // Best-effort.
-  }
-}
-
 /**
  * Pins the viewer to the viewport so MobileVR / simulated VR fills the screen
  * even when the Fullscreen API is unavailable (iOS Safari, WeChat, etc.).
@@ -139,8 +111,7 @@ export async function enterWebVRPresentation(
     return;
   }
 
-  if (activePresentation?.element === element) {
-    void tryLockLandscape();
+  if (activePresentation?.element === element || scrollPresentationElement === element) {
     return;
   }
   if (activePresentation || (scrollPresentationElement && scrollPresentationElement !== element)) {
@@ -158,8 +129,7 @@ export async function enterWebVRPresentation(
     }
     if (getFullscreenElement() !== element && acquireIphoneLandscapeFullscreen(element, "vr", mobile)) {
       scrollPresentationElement = element;
-      void tryLockLandscape();
-      return;
+        return;
     }
   }
 
@@ -181,7 +151,6 @@ export async function enterWebVRPresentation(
       // Keep the fixed-position fallback when the API is denied.
     }
   }
-  void tryLockLandscape();
 }
 
 export function leaveWebVRPresentation(): void {
@@ -189,7 +158,6 @@ export function leaveWebVRPresentation(): void {
     const element = scrollPresentationElement;
     scrollPresentationElement = null;
     releaseIphoneLandscapeFullscreen(element, "vr");
-    tryUnlockOrientation();
   }
 
   const presentation = activePresentation;
@@ -199,7 +167,6 @@ export function leaveWebVRPresentation(): void {
   activePresentation = null;
   restorePresentationStyle(presentation.element, presentation.style);
   unlockScroll(presentation.scroll);
-  tryUnlockOrientation();
   const fullscreen = getFullscreenElement();
   if (
     fullscreen &&

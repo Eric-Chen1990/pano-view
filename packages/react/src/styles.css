@@ -301,6 +301,11 @@
   visibility: visible !important;
 }
 
+[data-pano-vr-waiting-for-landscape] > [data-pano-background] > .pano-render-surface {
+  pointer-events: none;
+  visibility: hidden;
+}
+
 .pano-webvr-portrait-prompt {
   align-items: center;
   background: #000;
@@ -310,7 +315,8 @@
   gap: 0.75rem;
   inset: 0;
   justify-content: center;
-  padding: 1.5rem;
+  padding: max(1.5rem, var(--pano-safe-top)) max(1.5rem, var(--pano-safe-right))
+    max(1.5rem, var(--pano-safe-bottom)) max(1.5rem, var(--pano-safe-left));
   pointer-events: auto;
   position: absolute;
   text-align: center;
@@ -320,6 +326,22 @@
 .pano-webvr-portrait-icon {
   display: block;
   flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pano-webvr-portrait-icon {
+    animation: pano-webvr-rotate-phone 2.5s ease-in-out infinite;
+  }
+}
+
+@keyframes pano-webvr-rotate-phone {
+  0%, 20%, 100% { transform: rotate(0); }
+  55%, 75% { transform: rotate(-90deg); }
+}
+
+.pano-webvr-portrait-prompt .pano-webvr-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }
 
 .pano-webvr-portrait-text {

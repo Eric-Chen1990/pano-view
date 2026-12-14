@@ -156,6 +156,7 @@ import { PanoVideoVR } from "./video/pano-video-vr";
 import { WebVRChromeBridge } from "./webvr/chrome";
 import {
   createWebVRHost,
+  isMobileVRWaitingForLandscape,
   subscribeWebVRHost,
   WebVRRuntimeContext,
 } from "./webvr/host";
@@ -399,6 +400,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => null,
     );
     const vrActive = vrMode !== null;
+    const waitingForVRLandscape = useSyncExternalStore(
+      (listener) => subscribeWebVRHost(webVRHost, listener),
+      () => isMobileVRWaitingForLandscape(webVRHost.snapshot),
+      () => false,
+    );
     const scenesHost = useMemo(() => createScenesHost(), []);
     const sceneLoadProgress = useMemo(createSceneLoadProgressStore, []);
     const performanceHost = useMemo(createPanoPerformanceHost, []);
@@ -1022,6 +1028,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         {...divProps}
         className={cn("pano-viewer", divProps.className)}
         data-pano-viewer=""
+        data-pano-vr-waiting-for-landscape={waitingForVRLandscape ? "" : undefined}
         data-pano-renderer={rendererRuntime.backend ?? undefined}
         ref={rootRef}
         aria-label={ariaLabel}

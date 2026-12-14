@@ -1,5 +1,6 @@
 import { NATIVE_IFRAME_SUPPORT, SPATIAL_IFRAME_SUPPORT } from "../types";
 import { DEFAULT_WEBVR_SETTINGS } from "./profiles";
+import type { MobileVROrientation } from "./orientation";
 import type { XRStore } from "@react-three/xr";
 import { createContext } from "react";
 import type { WebVRHotspotView, WebVRStereoView } from "./stereo-view";
@@ -33,6 +34,7 @@ export type WebVRHostSnapshot = {
   entering: boolean;
   chrome: WebVRChrome;
   mode: WebVRMode | null;
+  mobileOrientation: MobileVROrientation | null;
   setupOpen: boolean;
   settings: WebVRSettings;
   /** Detected diagonal inches when settings.screensize is `"auto"`. */
@@ -94,6 +96,7 @@ export function createWebVRHost(): WebVRHost {
       entering: false,
       chrome: true,
       mode: null,
+      mobileOrientation: null,
       setupOpen: false,
       settings: { ...DEFAULT_WEBVR_SETTINGS },
       pointerLocked: false,
@@ -152,4 +155,8 @@ export function getWebVRIframeSupport(host: WebVRHost) {
   return host.snapshot.mode === null
     ? NATIVE_IFRAME_SUPPORT
     : SPATIAL_IFRAME_SUPPORT;
+}
+
+export function isMobileVRWaitingForLandscape(snapshot: WebVRHostSnapshot): boolean {
+  return snapshot.mobileOrientation !== null && snapshot.mobileOrientation !== "landscape";
 }

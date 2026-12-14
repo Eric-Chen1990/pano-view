@@ -1,4 +1,5 @@
 import { isFullscreenEnabled } from "./fullscreen";
+import { readMobileVROrientation } from "./webvr/orientation";
 
 export type IphoneFullscreenHolder = "viewer" | "vr";
 
@@ -215,12 +216,14 @@ function removeViewportProbes(win: Window = window): void {
 
 export function readIphoneFullscreenViewport(
   win: Window = window,
+  vr = false,
 ): IphoneFullscreenViewport {
   const visual = win.visualViewport;
   const landscape =
-    typeof win.matchMedia === "function"
-      ? win.matchMedia("(orientation: landscape)").matches
-      : win.innerWidth > win.innerHeight;
+    vr ? readMobileVROrientation(win) === "landscape"
+      : typeof win.matchMedia === "function"
+        ? win.matchMedia("(orientation: landscape)").matches
+        : win.innerWidth > win.innerHeight;
   let inIframe = false;
   try {
     inIframe = win.self !== win.top;
@@ -477,7 +480,8 @@ function syncSessionLayout(
   session: ActiveSession,
   options?: { followUp?: boolean },
 ): void {
-  let viewport = readIphoneFullscreenViewport();
+  const vr = session.holders.has("vr");
+  let viewport = readIphoneFullscreenViewport(window, vr);
   const startedLandscape = viewport.landscape && session.extentsLandscape !== true;
   rememberViewport(session, viewport);
   applyCoverStyle(session.element);
@@ -486,22 +490,21 @@ function syncSessionLayout(
     lockDocumentScroll();
     restoreElementOverflow(session);
     publishSnapshot(session, viewport, 0);
-    return;
+  } else {
+    setDocumentScrollable(viewport.largeViewportHeight);
+    if (startedLandscape && viewport.scrollY > 0 && resolveState(session, viewport) !== 0) {
+      window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+    }
+    viewport = readIphoneFullscreenViewport(window, vr);
+    rememberViewport(session, viewport);
+    const state = resolveState(session, viewport);
+    applyCoverStyle(session.element);
+    if (state !== 0) session.element.style.setProperty("overflow", "clip");
+    else restoreElementOverflow(session);
+    publishSnapshot(session, viewport, state);
   }
 
-  setDocumentScrollable(viewport.largeViewportHeight);
-  if (startedLandscape && viewport.scrollY > 0 && resolveState(session, viewport) !== 0) {
-    window.scrollTo({ left: 0, top: 0, behavior: "instant" });
-  }
-  viewport = readIphoneFullscreenViewport();
-  rememberViewport(session, viewport);
-  const state = resolveState(session, viewport);
-  applyCoverStyle(session.element);
-  if (state !== 0) session.element.style.setProperty("overflow", "clip");
-  else restoreElementOverflow(session);
-  publishSnapshot(session, viewport, state);
-
-  if (options?.followUp) {
+  if (options?.followUp || (!vr && (!viewport.landscape || viewport.inIframe))) {
     return;
   }
   window.clearTimeout(session.remeasureTimer);
@@ -540,12 +543,15 @@ function attachSessionListeners(session: ActiveSession): void {
     syncSessionLayout(session);
   };
   window.addEventListener("resize", onChange);
+  const orientation = window.screen.orientation;
+  orientation?.addEventListener?.("change", onChange);
   window.addEventListener("orientationchange", onChange);
   window.addEventListener("scroll", onChange, { passive: true });
   window.visualViewport?.addEventListener("resize", onChange);
   window.visualViewport?.addEventListener("scroll", onChange);
   session.orientationCleanup = () => {
     window.removeEventListener("resize", onChange);
+    orientation?.removeEventListener?.("change", onChange);
     window.removeEventListener("orientationchange", onChange);
     window.removeEventListener("scroll", onChange);
     window.visualViewport?.removeEventListener("resize", onChange);
