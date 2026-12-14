@@ -4,6 +4,7 @@ import {
   canRunSpatialGaze,
   createGazeActionState,
   createActionUpdateState,
+  GAZE_CONFIRM_MS,
   gazeFrameInterrupted,
 } from "../src/spatial/gaze-action";
 
@@ -53,6 +54,28 @@ test("target changes, disabled actions and frame interruptions cancel without ca
   assert.equal(moved, before);
   state.tick(action, 0.02, 0);
   assert.equal(moved, before);
+});
+
+test("one-shot gaze keeps a full reticle briefly, continuous actions drop it immediately", () => {
+  const state = createGazeActionState();
+  let clicks = 0;
+  const click = { id: "play", activate: () => clicks++ };
+  state.tick(click, 0.02, 40);
+  state.tick(click, 0.02, 40);
+  assert.equal(state.tick(click, 0.02, 40), 1);
+  assert.equal(clicks, 1);
+  for (let elapsed = 20; elapsed < GAZE_CONFIRM_MS; elapsed += 48)
+    assert.equal(state.tick(click, 0.048, 40), 1);
+  assert.equal(state.tick(click, 0.048, 40), 0);
+  assert.equal(clicks, 1);
+
+  const hold = createGazeActionState();
+  let updates = 0;
+  const scroll = { id: "scroll", update: () => updates++ };
+  hold.tick(scroll, 0.02, 40);
+  hold.tick(scroll, 0.02, 40);
+  assert.equal(hold.tick(scroll, 0.02, 40), 0);
+  assert.equal(updates, 1);
 });
 
 test("long or invalid frames interrupt gaze instead of finishing leftover dwell", () => {

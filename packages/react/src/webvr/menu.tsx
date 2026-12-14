@@ -1,6 +1,7 @@
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { LookDownPanel, useLookDownPanelAvailable } from "./look-down-panel";
 import { layoutVRMenu, VR_MENU_WIDTH } from "./menu-layout";
+import { vrPanelButtonAppearance } from "./panel-button";
 
 export type WebVRMenuProps = {
   "aria-label": string;
@@ -84,12 +85,23 @@ function MenuContent({ children, label }: { children: ReactNode; label: string }
             ctx.fillText(props.children, x, y + height / 2, width);
             continue;
           }
-          const active = focused === id && !props.disabled;
-          ctx.fillStyle = active ? "#7dd3fc" : props.pressed ? "#315063" : "#243240";
+          const appearance = vrPanelButtonAppearance({
+            pressed: props.pressed,
+            disabled: props.disabled,
+            focused: focused === id,
+          });
+          ctx.fillStyle = appearance.fill;
           ctx.beginPath();
           ctx.roundRect(x, y, width, height, 12);
           ctx.fill();
-          ctx.fillStyle = props.disabled ? "#8c9cab" : active ? "#091119" : "#ffffff";
+          if (appearance.stroke) {
+            ctx.strokeStyle = appearance.stroke;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(x + 2, y + 2, width - 4, height - 4, 10);
+            ctx.stroke();
+          }
+          ctx.fillStyle = appearance.label;
           ctx.font = "600 34px system-ui, sans-serif";
           ctx.textAlign = "center";
           ctx.fillText(props.children, x + width / 2, y + height / 2, width - 20);

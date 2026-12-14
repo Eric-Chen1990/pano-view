@@ -50,17 +50,22 @@ export function createActionUpdateState() {
   };
 }
 
+/** One-shot gaze activation keeps a full reticle this long so the click is visible. */
+export const GAZE_CONFIRM_MS = 200;
+
 /** One timer per logical target, independent of frame rate and DOM repainting. */
 export function createGazeActionState() {
   const updates = createActionUpdateState();
   let current: GazeAction | null = null;
   let elapsed = 0;
+  let confirmMs = 0;
   let active = false;
   const stop = () => {
     updates.reset();
     if (active) current?.end?.();
     current = null;
     elapsed = 0;
+    confirmMs = 0;
     active = false;
   };
   return {
@@ -85,11 +90,17 @@ export function createGazeActionState() {
         elapsed += Math.min(seconds, 0.048) * 1000;
         if (elapsed >= dwellMs) {
           active = true;
+          confirmMs = 0;
           current.activate?.();
         }
       }
       if (active) updates.tick(current, seconds);
-      return active ? 0 : Math.min(1, elapsed / dwellMs);
+      if (!active) return Math.min(1, elapsed / dwellMs);
+      // Held updates such as scroll keep the ring empty so dwell feedback does not linger.
+      if (current.update) return 0;
+      const progress = confirmMs < GAZE_CONFIRM_MS ? 1 : 0;
+      confirmMs += Math.min(seconds, 0.048) * 1000;
+      return progress;
     },
   };
 }

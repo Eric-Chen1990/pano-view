@@ -7,7 +7,7 @@ import { ExampleCode } from "../ExampleCode";
 import { VRBasicsExample, VR_BASICS_MENU } from "./vr-basics-example";
 import source from "./vr-basics-example.tsx?raw";
 
-function minimalCode(menu: { title: string; marker: string; reset: string }) {
+function minimalCode(menu: { title: string; marker: string; hide: string; reset: string; tooltip: string }) {
   return `import { useState } from "react";
 import { PanoViewer, Tile, GraphicHotspot, WebVR, WebVRMenu, WebVRMenuLabel, WebVRMenuButton, usePanoViewer } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
@@ -25,13 +25,13 @@ ${cubeTileJsx()}
         <WebVRMenuLabel>{${JSON.stringify(menu.title)}}</WebVRMenuLabel>
         <WebVRMenuLabel>{\`Marker activations: \${count}\`}</WebVRMenuLabel>
         <WebVRMenuButton pressed={showMarker} onClick={() => setShowMarker(visible => !visible)}>
-          {${JSON.stringify(menu.marker)}}
+          {showMarker ? ${JSON.stringify(menu.hide)} : ${JSON.stringify(menu.marker)}}
         </WebVRMenuButton>
         <WebVRMenuButton disabled={count === 0} onClick={() => setCount(0)}>
           {${JSON.stringify(menu.reset)}}
         </WebVRMenuButton>
       </WebVRMenu>
-      {showMarker && <GraphicHotspot id="gaze-target" ariaLabel="Activate marker" position={{ yaw: 0, pitch: 0 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} tooltip="Look here until the reticle fills" onClick={() => setCount(value => value + 1)} />}
+      {showMarker && <GraphicHotspot id="gaze-target" ariaLabel="Activate marker" position={{ yaw: 0, pitch: 0 }} width={8} height={8} graphic={{ kind: "circle", fill: "#df6b42" }} tooltip={\`${menu.tooltip.replaceAll("`", "")} (\${count})\`} onClick={() => setCount(value => value + 1)} />}
     </PanoViewer>
   </>;
 }`;
@@ -54,7 +54,11 @@ export function WebVRPage() {
           label: t("VR basics: minimal setup"),
           blurb: t("WebVR supplies immersive presentation and gaze activation. The complete example adds a host Enter VR button and a marker counter in the session menu."),
           code: minimalCode({
-            title: t(VR_BASICS_MENU.title), marker: t(VR_BASICS_MENU.marker), reset: t(VR_BASICS_MENU.reset),
+            title: t(VR_BASICS_MENU.title),
+            marker: t(VR_BASICS_MENU.marker),
+            hide: t(VR_BASICS_MENU.hide),
+            reset: t(VR_BASICS_MENU.reset),
+            tooltip: t("Look here until the reticle fills"),
           }),
         }}
       />

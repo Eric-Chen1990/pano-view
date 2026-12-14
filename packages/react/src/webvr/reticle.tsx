@@ -4,7 +4,7 @@ import { collectGazeTargets, dispatchGazeHotspotClick, GAZE_POINTER_ID, resolveG
 import { SPATIAL_UI_LAYER } from "../spatial/render-layer";
 import { controlBindings } from "../controls/components";
 import { SpatialHostContext, type SpatialSurface } from "../spatial/host";
-import { canRunSpatialGaze, createGazeActionState, gazeFrameInterrupted } from "../spatial/gaze-action";
+import { canRunSpatialGaze, createGazeActionState, GAZE_CONFIRM_MS, gazeFrameInterrupted } from "../spatial/gaze-action";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
@@ -123,6 +123,7 @@ export function WebVRReticle({
   const hoveredRef = useRef<GazeTarget | null>(null);
   const dwellRef = useRef(0);
   const clickedRef = useRef(false);
+  const confirmRemainingRef = useRef(0);
   const { camera, gl, scene } = useThree();
   const resetHotspotGaze = useCallback(() => {
     spatialGaze.current.stop();
@@ -138,6 +139,7 @@ export function WebVRReticle({
     }
     dwellRef.current = 0;
     clickedRef.current = false;
+    confirmRemainingRef.current = 0;
   }, [camera]);
   useEffect(() => {
     const stop = () => resetHotspotGaze();
@@ -232,11 +234,13 @@ export function WebVRReticle({
       emitHandler(previous, camera, raycaster.ray, "onPointerOut", "pointerout");
       dwellRef.current = 0;
       clickedRef.current = false;
+      confirmRemainingRef.current = 0;
     }
     if (acquiredNewTarget && target) {
       emitHandler(target, camera, raycaster.ray, "onPointerOver", "pointerover");
       dwellRef.current = 0;
       clickedRef.current = false;
+      confirmRemainingRef.current = 0;
     }
     hoveredRef.current = target;
 
@@ -249,18 +253,28 @@ export function WebVRReticle({
       if (dwellRef.current >= resolvedDwellMs) {
         clickedRef.current = true;
         dwellRef.current = 0;
+        confirmRemainingRef.current = GAZE_CONFIRM_MS;
         emitHandler(target, camera, raycaster.ray, "onClick", "click", spatial?.mode ? spatial.surfaces : []);
       }
     } else if (!target) {
       dwellRef.current = 0;
+      confirmRemainingRef.current = 0;
     }
 
     const progress = spatialOpen ? spatialProgress :
-      target && !clickedRef.current
+      target && clickedRef.current && confirmRemainingRef.current > 0
+        ? 1
+        : target && !clickedRef.current
         ? resolvedDwellMs > 0
           ? Math.min(dwellRef.current / resolvedDwellMs, 1)
           : 1
         : 0;
+    if (!spatialOpen && clickedRef.current && confirmRemainingRef.current > 0) {
+      confirmRemainingRef.current = Math.max(
+        0,
+        confirmRemainingRef.current - Math.min(deltaSeconds * 1_000, MAX_DWELL_DELTA_MS),
+      );
+    }
     if (ringBackdropRef.current) ringBackdropRef.current.visible = progress > 0.001;
     if (ringMesh) {
       const segments = Math.max(0, Math.ceil(progress * rings.progress.index!.count / RING_INDICES_PER_SEGMENT));

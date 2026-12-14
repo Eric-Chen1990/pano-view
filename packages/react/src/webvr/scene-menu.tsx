@@ -808,7 +808,13 @@ function MenuSurface({
       };
       for (const t of targets) {
         const focused = t.id === s.focus;
-        const outlineMargin = Math.max(5, a.selectionWidth);
+        const item = open ? visibleByTarget.get(t.id) : undefined;
+        const selected =
+          item !== undefined && (item.id === activeId || item.id === s.selected);
+        const outlineMargin = Math.max(
+          5,
+          a.selectionWidth * (focused && selected ? 2 : 1),
+        );
         if (
           t.x + t.w + outlineMargin < atlasX ||
           t.x - outlineMargin > atlasX + atlasWidth ||
@@ -816,7 +822,6 @@ function MenuSurface({
           t.y - outlineMargin > atlasY + atlasHeight
         )
           continue;
-        const item = open ? visibleByTarget.get(t.id) : undefined;
         const visited = item !== undefined && visitedSceneIds.has(item.id);
         ctx.save();
         ctx.globalAlpha = t.disabled
@@ -918,26 +923,26 @@ function MenuSurface({
           ctx.strokeRect(t.x + 2, t.y + 2, t.w - 4, t.h - 4);
         }
         ctx.restore();
-        if (
-          item &&
-          a.selectionWidth > 0 &&
-          (focused || item.id === activeId || item.id === s.selected)
-        ) {
+        if (item && a.selectionWidth > 0 && (focused || selected)) {
           // The inner stroke edge meets the thumbnail without covering it.
           const halfWidth = a.selectionWidth / 2;
-          ctx.save();
-          ctx.beginPath();
-          ctx.roundRect(
-            t.x - halfWidth,
-            t.y - halfWidth,
-            t.w + a.selectionWidth,
-            t.h + a.selectionWidth,
-            a.borderRadius + halfWidth
-          );
-          ctx.strokeStyle = focused ? a.focusColor : a.selectionColor;
-          ctx.lineWidth = a.selectionWidth;
-          ctx.stroke();
-          ctx.restore();
+          const drawRing = (offset: number, color: string) => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(
+              t.x - halfWidth - offset,
+              t.y - halfWidth - offset,
+              t.w + a.selectionWidth + offset * 2,
+              t.h + a.selectionWidth + offset * 2,
+              a.borderRadius + halfWidth + offset
+            );
+            ctx.strokeStyle = color;
+            ctx.lineWidth = a.selectionWidth;
+            ctx.stroke();
+            ctx.restore();
+          };
+          if (selected) drawRing(0, a.selectionColor);
+          if (focused) drawRing(selected ? a.selectionWidth : 0, a.focusColor);
         }
       }
       if (controls.pageLabel) {
