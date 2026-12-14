@@ -15,10 +15,16 @@ import {
   createRelativeCalibration,
   deviceOrientationToQuaternion,
   getScreenOrientationAngle,
+  gyroFrameShouldContinue,
   gyroPoseAngleDelta,
+  gyroSampleShouldWake,
+  gyroSensorIntervalSeconds,
+  gyroSensorTimestamp,
   posesNearlyEqual,
   quaternionToGyroPose,
   reclaimGyroOffsets,
+  resolveGyroResetView,
+  selectGyroReanchorView,
   shouldReanchorGyro,
   shortestGyroYawDelta,
 } from "./gyro-orientation";
@@ -123,7 +129,9 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
 ) {
   const controlsRef = useContext(PanoramaViewContext);
   const eventBus = useContext(PanoEventBusContext);
-  const { gl } = useThree();
+  const { gl, invalidate } = useThree();
+  const invalidateRef = useRef(invalidate);
+  invalidateRef.current = invalidate;
   const [internallyDisabled, setInternallyDisabled] = useState(false);
   const [available, setAvailableState] = useState(false);
   const availableRef = useRef(false);
@@ -132,7 +140,9 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
   const permissionRef = useRef(deviceOrientationPermissionState);
   const absoluteEventSourceRef = useRef<"standard" | "absolute" | null>(null);
   const rawQuaternionRef = useRef(new Quaternion());
+  const scratchQuaternionRef = useRef(new Quaternion());
   const hasRawQuaternionRef = useRef(false);
+  const latestSensorAtRef = useRef<number | null>(null);
   const calibrationRef = useRef(new Quaternion());
   const calibratedQuaternionRef = useRef(new Quaternion());
   const poseOffsetRef = useRef({ yaw: 0, pitch: 0 });
@@ -260,6 +270,7 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
       emit("gyrodisable");
     }
     hasRawQuaternionRef.current = false;
+    latestSensorAtRef.current = null;
     absoluteEventSourceRef.current = null;
     filteredPoseRef.current = null;
     lastAppliedPoseRef.current = null;
@@ -314,10 +325,12 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
       const view = controlsRef.current?.getTargetView();
       const targetYaw = finiteOr(yaw, view?.yaw ?? 0);
       const targetPitch = finiteOr(pitch, view?.pitch ?? 0);
-      anchorToView(targetYaw, targetPitch);
+      const reset = resolveGyroResetView(targetYaw, targetPitch);
+      anchorToView(reset.yaw, reset.pitch);
+      controlsRef.current?.resetGyroView(reset.yaw, reset.pitch);
       startPoseRef.current = {
-        yaw: targetYaw,
-        pitch: targetPitch,
+        yaw: reset.yaw,
+        pitch: reset.pitch,
         roll: 0,
       };
       enabledAtRef.current = performance.now();
@@ -436,9 +449,16 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
       deviceOrientationToQuaternion(
         sample,
         screenAngleRef.current,
-        rawQuaternionRef.current,
+        scratchQuaternionRef.current,
       );
+      const wake = gyroSampleShouldWake(
+        hasRawQuaternionRef.current ? rawQuaternionRef.current : null,
+        scratchQuaternionRef.current,
+      );
+      rawQuaternionRef.current.copy(scratchQuaternionRef.current);
+      latestSensorAtRef.current = gyroSensorTimestamp(event.timeStamp, performance.now());
       hasRawQuaternionRef.current = true;
+      if (wake) invalidateRef.current();
       if (!activeRef.current) {
         const view = controlsRef.current?.getTargetView() ?? {
           yaw: 0,
@@ -529,44 +549,39 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
     if (!activeRef.current || !hasRawQuaternionRef.current) {
       return;
     }
-    state.invalidate();
 
     let targetPose = readTargetPose();
     if (!camroll) {
       targetPose.roll = 0;
     }
 
-    const sampleAt = performance.now();
+    const sampleAt = latestSensorAtRef.current;
     const previousSample = lastSamplePoseRef.current;
-    const previousSampleAt = lastSampleAtRef.current;
-    if (previousSample && previousSampleAt !== null) {
-      // MobileVR calibration only anchors yaw and pitch.
+    const sampleInterval = gyroSensorIntervalSeconds(lastSampleAtRef.current, sampleAt);
+    if (previousSample && sampleInterval !== null) {
+      // MobileVR calibration only anchors yaw and pitch. Touch offset stays
+      // in the view runtime so a spike cannot add it a second time.
       const angleDelta = gyroPoseAngleDelta(previousSample, targetPose, !webVR);
-      const sampleDeltaSeconds = Math.max(
-        (sampleAt - previousSampleAt) / 1000,
-        deltaSeconds,
-      );
-      if (shouldReanchorGyro(angleDelta, sampleDeltaSeconds)) {
-        // The viewer adds touch offsets separately. Keep them out of the sensor anchor.
-        const view = webVR
-          ? previousSample
-          : controlsRef.current?.getTargetView() ?? targetPose;
-        anchorToView(view.yaw, view.pitch);
+      if (shouldReanchorGyro(angleDelta, sampleInterval)) {
+        const anchor = selectGyroReanchorView(previousSample);
+        anchorToView(anchor.yaw, anchor.pitch);
         targetPose = readTargetPose();
         if (!camroll) {
           targetPose.roll = 0;
         }
         if (!webVR) {
           filteredPoseRef.current = {
-            yaw: view.yaw,
-            pitch: view.pitch,
+            yaw: anchor.yaw,
+            pitch: anchor.pitch,
             roll: targetPose.roll,
           };
         }
       }
     }
-    lastSamplePoseRef.current = { ...targetPose };
-    lastSampleAtRef.current = sampleAt;
+    if (sampleAt !== null && (lastSampleAtRef.current === null || sampleInterval !== null)) {
+      lastSamplePoseRef.current = { ...targetPose };
+      lastSampleAtRef.current = sampleAt;
+    }
 
     const softstartMs = resolveSoftstart(softstart) * 1000;
     const startPose = startPoseRef.current;
@@ -606,13 +621,17 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
       : targetPose;
     filteredPoseRef.current = filteredPose;
 
-    if (controlsRef.current?.isInteractionLocked()) {
-      return;
+    if (!controlsRef.current?.isInteractionLocked()) {
+      const lastApplied = lastAppliedPoseRef.current;
+      if (!lastApplied || !posesNearlyEqual(lastApplied, filteredPose)) {
+        lastAppliedPoseRef.current = { ...filteredPose };
+        controlsRef.current?.setGyroPose(filteredPose);
+      }
     }
-    const lastApplied = lastAppliedPoseRef.current;
-    if (!lastApplied || !posesNearlyEqual(lastApplied, filteredPose)) {
-      lastAppliedPoseRef.current = { ...filteredPose };
-      controlsRef.current?.setGyroPose(filteredPose);
+    const softstartActive =
+      startPoseRef.current !== null && resolveSoftstart(softstart) > 0;
+    if (gyroFrameShouldContinue(filteredPose, targetPose, softstartActive)) {
+      state.invalidate();
     }
   }, -1);
 

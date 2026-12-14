@@ -10,6 +10,7 @@ type NavigatorWithWakeLock = Navigator & {
 
 type WakeLockSession = {
   acquiring: Promise<void> | null;
+  acquiringGeneration: number | null;
   sentinel: WakeLockSentinel | null;
   video: HTMLVideoElement | null;
   videoSrc: string | null;
@@ -17,10 +18,13 @@ type WakeLockSession = {
 
 const session: WakeLockSession = {
   acquiring: null,
+  acquiringGeneration: null,
   sentinel: null,
   video: null,
   videoSrc: null,
 };
+
+let generation = 0;
 
 function hasWakeLockApi(): boolean {
   return Boolean((navigator as NavigatorWithWakeLock).wakeLock?.request);
@@ -80,29 +84,29 @@ async function playFallbackVideo(): Promise<void> {
   await session.video.play();
 }
 
-async function requestNativeWakeLock(): Promise<boolean> {
+async function requestNativeWakeLock(): Promise<WakeLockSentinel | null> {
   if (!hasWakeLockApi()) {
-    return false;
+    return null;
   }
   try {
-    const sentinel = await (navigator as NavigatorWithWakeLock).wakeLock!.request(
-      "screen",
-    );
-    session.sentinel = sentinel;
-    sentinel.addEventListener(
-      "release",
-      () => {
-        if (session.sentinel === sentinel) {
-          session.sentinel = null;
-        }
-      },
-      { once: true },
-    );
-    stopFallbackVideo();
-    return true;
+    return await (navigator as NavigatorWithWakeLock).wakeLock!.request("screen");
   } catch {
-    return false;
+    return null;
   }
+}
+
+function holdSentinel(sentinel: WakeLockSentinel): void {
+  session.sentinel = sentinel;
+  sentinel.addEventListener(
+    "release",
+    () => {
+      if (session.sentinel === sentinel) {
+        session.sentinel = null;
+      }
+    },
+    { once: true },
+  );
+  stopFallbackVideo();
 }
 
 /**
@@ -116,36 +120,54 @@ export async function acquireWebVRWakeLock(): Promise<void> {
   if (document.visibilityState !== "visible") {
     return;
   }
+  const requestGeneration = generation;
   if (session.sentinel && !session.sentinel.released) {
     return;
   }
   if (session.video && !session.video.paused) {
     return;
   }
-  if (session.acquiring) {
+  if (session.acquiring && session.acquiringGeneration === requestGeneration) {
     await session.acquiring;
     return;
   }
 
-  session.acquiring = (async () => {
-    if (await requestNativeWakeLock()) {
+  const acquire = async () => {
+    if (generation !== requestGeneration) return;
+    const sentinel = await requestNativeWakeLock();
+    if (sentinel) {
+      if (generation !== requestGeneration) {
+        await sentinel.release();
+        return;
+      }
+      holdSentinel(sentinel);
       return;
     }
+    // A cancelled session must not start the hidden looping video.
+    if (generation !== requestGeneration) return;
     try {
       await playFallbackVideo();
     } catch {
       // Autoplay / wake lock can be denied; a later user gesture may retry.
     }
-  })();
+    if (generation !== requestGeneration) stopFallbackVideo();
+  };
 
+  session.acquiringGeneration = requestGeneration;
+  const pending = acquire();
+  session.acquiring = pending;
   try {
-    await session.acquiring;
+    await pending;
   } finally {
-    session.acquiring = null;
+    if (session.acquiring === pending) {
+      session.acquiring = null;
+      session.acquiringGeneration = null;
+    }
   }
 }
 
 export function releaseWebVRWakeLock(): void {
+  generation += 1;
   const sentinel = session.sentinel;
   session.sentinel = null;
   if (sentinel) {

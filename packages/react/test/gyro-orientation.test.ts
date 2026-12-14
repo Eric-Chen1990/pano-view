@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Euler, MathUtils, Quaternion } from "three";
+import { Euler, MathUtils, Quaternion, Vector3 } from "three";
 import {
   applyGyroCalibration,
   applyGyroPoseOffset,
   createRelativeCalibration,
   deviceOrientationToQuaternion,
   getScreenOrientationAngle,
+  gyroFrameShouldContinue,
   gyroPoseAngleDelta,
+  gyroSampleShouldWake,
+  gyroSensorIntervalSeconds,
+  gyroSensorTimestamp,
   posesNearlyEqual,
   quaternionToGyroPose,
   quaternionToGyroPoseEuler,
   reclaimGyroOffsets,
   reduceGyroPitchOffset,
+  resolveGyroResetView,
+  selectGyroReanchorView,
   shouldReanchorGyro,
   shortestGyroYawDelta,
 } from "../src/gyro-orientation";
@@ -185,6 +191,67 @@ test("MobileVR only re-anchors yaw and pitch discontinuities", () => {
   assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, rolled), 1 / 60), true);
   assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, rolled, false), 1 / 60), false);
   assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, { ...rolled, yaw: 50 }, false), 1 / 60), true);
+});
+
+test("a sensor spike keeps an existing touch offset applied once", () => {
+  const sensor = { yaw: 2, pitch: 0, roll: 0 };
+  const touch = { yaw: 15, pitch: 0 };
+  const anchor = selectGyroReanchorView(sensor);
+  const visible = applyGyroPoseOffset({ ...sensor, yaw: anchor.yaw, pitch: anchor.pitch }, touch);
+  assert.equal(visible.yaw, 17);
+  const doubled = applyGyroPoseOffset(
+    { yaw: sensor.yaw + touch.yaw, pitch: sensor.pitch, roll: 0 },
+    touch,
+  );
+  assert.equal(doubled.yaw, 32);
+});
+
+test("reset drops the touch offset and lands on the requested view", () => {
+  const reset = resolveGyroResetView(10, -3);
+  const visible = applyGyroPoseOffset(
+    { yaw: reset.yaw, pitch: reset.pitch, roll: 0 },
+    { yaw: reset.touchYaw, pitch: reset.touchPitch },
+  );
+  assert.deepEqual(visible, { yaw: 10, pitch: -3, roll: 0 });
+  assert.equal(reset.touchYaw, 0);
+  assert.equal(reset.touchPitch, 0);
+});
+
+test("discontinuity timing follows the sensor clock instead of the frame clock", () => {
+  const sensorInterval = gyroSensorIntervalSeconds(0, 1000 / 60);
+  assert.ok(sensorInterval);
+  assert.equal(shouldReanchorGyro(16, sensorInterval), false);
+  assert.equal(shouldReanchorGyro(16, 1 / 120), true);
+  assert.equal(gyroSensorIntervalSeconds(40, 40), null);
+  assert.equal(gyroSensorTimestamp(0, 12), 12);
+  assert.equal(gyroSensorTimestamp(18, 12), 18);
+});
+
+test("settled gyroscope frames do not request another frame", () => {
+  const pose = { yaw: 1, pitch: 2, roll: 0 };
+  let requests = 0;
+  for (let frame = 0; frame < 60; frame += 1) {
+    if (gyroFrameShouldContinue(pose, pose, false)) requests += 1;
+  }
+  assert.equal(requests, 0);
+  assert.equal(gyroFrameShouldContinue(pose, { ...pose, yaw: 4 }, false), true);
+  assert.equal(gyroFrameShouldContinue(pose, pose, true), true);
+});
+
+test("unchanged sensor samples do not wake demand rendering", () => {
+  const still = new Quaternion();
+  assert.equal(gyroSampleShouldWake(null, still), true);
+  assert.equal(gyroSampleShouldWake(still, still.clone()), false);
+  const turned = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 1, 0),
+    MathUtils.degToRad(2),
+  );
+  assert.equal(gyroSampleShouldWake(still, turned), true);
+  const noise = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 1, 0),
+    MathUtils.degToRad(0.001),
+  );
+  assert.equal(gyroSampleShouldWake(still, noise), false);
 });
 
 test("pose equality uses the shared gyro epsilon", () => {

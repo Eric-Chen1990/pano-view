@@ -29,6 +29,7 @@ import { Euler, MathUtils, PerspectiveCamera } from "three";
 import {
   reclaimGyroOffsets,
   reduceGyroPitchOffset,
+  resolveGyroResetView,
 } from "./gyro-orientation";
 import type { GyroPose, GyroTouchMode } from "./gyro-types";
 import { GYRO_POSE_EPSILON } from "./gyro-types";
@@ -166,6 +167,8 @@ export type PanoramaViewRuntimeHandle = {
   setGyroActive: (active: boolean) => void;
   /** Updates the latest device-orientation pose. */
   setGyroPose: (pose: GyroPose) => void;
+  /** Drops touch offset and shows the requested yaw and pitch. */
+  resetGyroView: (yaw: number, pitch: number) => void;
   /** Configures how pointer deltas combine with the gyro pose. */
   setGyroTouchMode: (mode: GyroTouchMode) => void;
   setWebVRTouchMode: (mode: GyroTouchMode | null) => void;
@@ -1023,6 +1026,29 @@ export const PanoramaViewRuntime = forwardRef<
         gyroOffsetRef.current.pitch = reclaimed.pitch;
         cameraRollRef.current = pose.roll;
         // Roll-only updates still need a frame (stereo / camera roll).
+        markDirty();
+      },
+      resetGyroView: (yaw: number, pitch: number) => {
+        const reset = resolveGyroResetView(yaw, pitch);
+        if (!Number.isFinite(reset.yaw) || !Number.isFinite(reset.pitch)) return;
+        gyroPoseRef.current = { yaw: reset.yaw, pitch: reset.pitch, roll: 0 };
+        gyroOffsetRef.current = { yaw: reset.touchYaw, pitch: reset.touchPitch };
+        if (!gyroActiveRef.current) return;
+        const constrained = hardConstrainView({
+          yaw: reset.yaw + reset.touchYaw,
+          pitch: reset.pitch + reset.touchPitch,
+        });
+        targetViewRef.current = constrained;
+        const reclaimed = reclaimGyroOffsets(
+          reset.yaw,
+          reset.pitch,
+          constrained.yaw,
+          constrained.pitch,
+        );
+        gyroOffsetRef.current.yaw = reclaimed.yaw;
+        gyroOffsetRef.current.pitch = reclaimed.pitch;
+        cameraRollRef.current = 0;
+        gyroPoseDrivingRef.current = true;
         markDirty();
       },
       setGyroTouchMode: (mode: GyroTouchMode) => {

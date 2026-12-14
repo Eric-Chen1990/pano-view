@@ -20,6 +20,7 @@ import type { GyroHandle } from "../gyro";
 import { PanoEventBusContext } from "../pano-event-bus";
 import { PanoramaViewContext } from "../panorama-view-runtime";
 import { detectWebVRCapabilities } from "./detect";
+import { createVREnterGate, shouldForwardGyroDenied } from "./enter-gate";
 import type { WebVRCapabilities } from "./detect";
 import {
   resolveScreensizeFromDpdb,
@@ -116,6 +117,9 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   const gpu = useContext(WebGPURuntimeContext);
   const store = useStore();
   const mounted = useRef(false);
+  const enterGateRef = useRef(createVREnterGate());
+  const enterRequestRef = useRef(0);
+  const enterOwnsPermissionRef = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -175,6 +179,8 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   }
 
   const { host, xrStore } = runtime;
+  const hostRef = useRef(host);
+  hostRef.current = host;
   const setupOpen = useSyncExternalStore(
     (listener) => subscribeWebVRHost(host, listener),
     () => host.snapshot.setupOpen,
@@ -337,7 +343,21 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     })();
   }, [activateXR, gl.xr, gpu, host, reportDenied]);
 
+  const releaseFallbackSession = useCallback(() => {
+    releaseWebVRWakeLock();
+    exitWebVRPointerLock(gl.domElement);
+    leaveWebVRPresentation();
+  }, [gl.domElement]);
+
   const startVR = useCallback(async (): Promise<boolean> => {
+    const requestId = enterGateRef.current.begin();
+    enterRequestRef.current = requestId;
+    const finish = (granted: boolean) =>
+      enterGateRef.current.outcome(requestId, granted, mounted.current);
+    const abandonSession = async (session: XRSession | null) => {
+      if (!session || host.pendingXR?.session === session) return;
+      await endWebXRSession(session).catch(() => {});
+    };
     const capabilities = capabilitiesRef.current;
     host.hotspotReferenceHeight = Math.max(1, store.getState().size.height);
     if (capabilities.webxr) {
@@ -348,12 +368,16 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
           session = (await xrStore.enterVR()) ?? null;
         } else {
           session = await requestWebVRSession(gpu.nativeXR);
-          if (!mounted.current) {
-            await endWebXRSession(session);
+          if (finish(true) !== "enter") {
+            await abandonSession(session);
             return false;
           }
           if (!gpu.nativeXR) return await handOffWebXRSession(host, session, gpu.fallback);
           await connectWebGPUXR(gpu.passes.renderer, session, store.getState);
+        }
+        if (finish(Boolean(session)) !== "enter") {
+          await abandonSession(session);
+          return false;
         }
         if (!session) throw new Error("The WebXR session did not start.");
         activateXR(session);
@@ -361,7 +385,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       } catch (error) {
         const installed = gl.xr.getSession();
         if (installed && (!session || installed === session)) await endWebXRSession(installed).catch(() => {});
-        if (!mounted.current) return false;
+        if (finish(false) !== "deny") return false;
         if (gpu?.nativeXR && (session || (error instanceof DOMException && error.name === "NotSupportedError"))) {
           reportDenied(Object.assign(new Error("WebGPU XR could not start. Select Enter VR again to use WebGL."), { cause: error }));
           gpu.fallback();
@@ -380,13 +404,19 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       }
       const viewer = getViewerElement(gl.domElement);
       // Ask while the activation gesture is still available, before fullscreen can consume it.
-      const permission = requestPermission();
-      await enterWebVRPresentation(viewer, capabilities.mobile);
-      const granted = await permission;
-      if (!mounted.current || !granted) {
-        releaseWebVRWakeLock();
-        leaveWebVRPresentation();
-        if (mounted.current) reportDenied();
+      enterOwnsPermissionRef.current = true;
+      let granted = false;
+      try {
+        const permission = requestPermission();
+        await enterWebVRPresentation(viewer, capabilities.mobile);
+        granted = await permission;
+      } finally {
+        enterOwnsPermissionRef.current = false;
+      }
+      const outcome = finish(granted);
+      if (outcome !== "enter") {
+        releaseFallbackSession();
+        if (outcome === "deny") reportDenied();
         return false;
       }
       activate("mobilevr", capabilities.mobile);
@@ -404,9 +434,8 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
         void requestWebVRPointerLock(gl.domElement);
       }
       await enterWebVRPresentation(getViewerElement(gl.domElement), capabilities.mobile);
-      if (!mounted.current) {
-        releaseWebVRWakeLock();
-        leaveWebVRPresentation();
+      if (finish(true) !== "enter") {
+        releaseFallbackSession();
         return false;
       }
       activate("fake", capabilities.mobile);
@@ -428,6 +457,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     host,
     mobileVr,
     mousePointerLock,
+    releaseFallbackSession,
     reportDenied,
     requestPermission,
     resolveAutoScreensize,
@@ -443,14 +473,19 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     try {
       return await startVR();
     } catch (error) {
-      if (mounted.current) reportDenied(error);
+      releaseFallbackSession();
+      if (enterGateRef.current.outcome(enterRequestRef.current, false, mounted.current) === "deny") {
+        reportDenied(error);
+      }
       return false;
     } finally {
       updateWebVRHost(host, { entering: false });
     }
-  }, [host, reportDenied, startVR]);
+  }, [host, releaseFallbackSession, reportDenied, startVR]);
 
   const exitVR = useCallback(async (): Promise<void> => {
+    enterGateRef.current.invalidate();
+    enterOwnsPermissionRef.current = false;
     if (modeRef.current === "webxr") {
       const session =
         webXRSessionRef.current ?? xrStore.getState().session ?? null;
@@ -462,8 +497,8 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       return;
     }
     deactivate();
-    leaveWebVRPresentation();
-  }, [deactivate, xrStore]);
+    releaseFallbackSession();
+  }, [deactivate, releaseFallbackSession, xrStore]);
 
   const toggleVR = useCallback(async (): Promise<boolean> => {
     if (modeRef.current) {
@@ -639,8 +674,11 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
 
   useEffect(
     () => () => {
+      enterGateRef.current.invalidate();
+      enterOwnsPermissionRef.current = false;
+      releaseWebVRWakeLock();
       const session = webXRSessionRef.current;
-      if (session) {
+      if (session && hostRef.current.pendingXR?.session !== session) {
         void endWebXRSession(session).catch(() => {});
       }
       if (modeRef.current === "fake") {
@@ -712,6 +750,11 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
         friction={friction}
         north={north}
         onDenied={() => {
+          if (!mounted.current) return;
+          if (!shouldForwardGyroDenied(
+            enterOwnsPermissionRef.current,
+            modeRef.current === "mobilevr",
+          )) return;
           reportDenied();
           deactivate("mobilevr");
         }}
