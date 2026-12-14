@@ -11,6 +11,7 @@ import {
   gyroPoseAngleDelta,
   gyroSampleShouldWake,
   gyroSensorIntervalSeconds,
+  gyroScreenAngleChanged,
   gyroSensorTimestamp,
   posesNearlyEqual,
   quaternionToGyroPose,
@@ -94,6 +95,90 @@ for (const { screen, firstTilt, landscapeTilt } of [
     assert.ok(Math.abs(tilted.roll + landscapeTilt * 0.2) < 1);
   });
 }
+
+function ordinaryDevice(screenAngle: number, tilt: number, yaw = 0) {
+  const left = screenAngle !== 270;
+  return deviceOrientationToQuaternion({
+    alpha: ((left ? 90 : 270) - yaw + 360) % 360,
+    beta: 90 - Math.abs(tilt),
+    gamma: left ? -89.99 : 89.99,
+  }, screenAngle, new Quaternion());
+}
+
+function replayScreenRotation(nextScreen: number, resetHistory: boolean) {
+  const calibration = createRelativeCalibration(
+    ordinaryDevice(0, 0),
+    0,
+    0,
+    new Quaternion(),
+  );
+  const previous = applyGyroCalibration(
+    ordinaryDevice(0, 60),
+    calibration,
+    new Quaternion(),
+  );
+  const rotated = ordinaryDevice(nextScreen, 61);
+  const remapped = applyGyroCalibration(rotated, calibration, new Quaternion());
+  const delta = gyroPoseAngleDelta(previous, remapped);
+  const reanchor = shouldReanchorGyro(delta, 1 / 60);
+  const nextCalibration = !resetHistory && reanchor
+    ? createRelativeCalibration(rotated, previous.yaw, previous.pitch, new Quaternion())
+    : calibration;
+  const levelDevice = ordinaryDevice(nextScreen, 90);
+  const turnedDevice = ordinaryDevice(nextScreen, 90, 20);
+  return {
+    delta,
+    reanchor: resetHistory ? false : reanchor,
+    level: applyGyroCalibration(levelDevice, nextCalibration, new Quaternion()),
+    turned: applyGyroCalibration(turnedDevice, nextCalibration, new Quaternion()),
+  };
+}
+
+test("ordinary Gyro keeps calibration across a landscape screen change", () => {
+  assert.equal(gyroScreenAngleChanged(0, 90), true);
+  assert.equal(gyroScreenAngleChanged(90, 90), false);
+  for (const screen of [90, 270]) {
+    const stale = replayScreenRotation(screen, false);
+    const reset = replayScreenRotation(screen, true);
+    assert.equal(stale.reanchor, true);
+    assert.ok(Math.abs(stale.level.roll) > 20, `stale roll ${stale.level.roll}`);
+    assert.ok(Math.abs(stale.turned.pitch) > 5, `stale pitch ${stale.turned.pitch}`);
+    assert.equal(reset.reanchor, false);
+    assert.ok(Math.abs(reset.level.roll) < 1, `reset roll ${reset.level.roll}`);
+    assert.ok(Math.abs(shortestGyroYawDelta(reset.level.yaw, 0)) < 1);
+    assert.ok(Math.abs(reset.level.pitch) < 1);
+    assert.ok(Math.abs(shortestGyroYawDelta(reset.level.yaw, reset.turned.yaw) - 20) < 1);
+    assert.ok(Math.abs(reset.turned.pitch - reset.level.pitch) < 1);
+  }
+});
+
+test("returning to portrait after landscape keeps the ordinary calibration", () => {
+  const calibration = createRelativeCalibration(
+    ordinaryDevice(90, 90),
+    12,
+    -4,
+    new Quaternion(),
+  );
+  const portrait = applyGyroCalibration(
+    ordinaryDevice(0, 0),
+    calibration,
+    new Quaternion(),
+  );
+  const turned = applyGyroCalibration(
+    ordinaryDevice(0, 0, 20),
+    calibration,
+    new Quaternion(),
+  );
+  assert.ok(Math.abs(portrait.roll) < 1);
+  assert.ok(Math.abs(shortestGyroYawDelta(portrait.yaw, turned.yaw) - 20) < 1);
+  assert.ok(Math.abs(turned.pitch - portrait.pitch) < 1);
+});
+
+test("a sensor spike after a screen change can still reanchor", () => {
+  const settled = { yaw: 4, pitch: -2, roll: 0 };
+  const spike = { yaw: 40, pitch: -2, roll: 0 };
+  assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(settled, spike), 1 / 60), true);
+});
 
 test("screen angles normalize equivalent values and retain the legacy fallback", () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");

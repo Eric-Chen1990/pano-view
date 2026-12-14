@@ -305,6 +305,7 @@ export function WebVRStereoRenderer(props: StereoProps) {
     return () => {
       runtime.stereoView.active = false;
       runtime.stereoView.hotspotView.projectionScaleY = null;
+      runtime.stereoView.hotspotView.poseValid = false;
       camera.fov = fov;
       camera.updateProjectionMatrix();
     };
@@ -467,7 +468,10 @@ function WebGLStereo({
     stereoActiveRef.current = fallback;
     if (runtime) {
       runtime.stereoView.active = fallback;
-      if (!fallback) runtime.stereoView.hotspotView.projectionScaleY = null;
+      if (!fallback) {
+        runtime.stereoView.hotspotView.projectionScaleY = null;
+        runtime.stereoView.hotspotView.poseValid = false;
+      }
     }
     if (fallback && camera instanceof PerspectiveCamera) {
       originalFovRef.current ??= camera.fov;

@@ -203,6 +203,8 @@ test("stereo tile selection uses either eye and only counts actual eye render pi
   });
   const view = createStereoTileView();
   assert.notEqual(stereoTileSignature(head), "");
+  head.poseValid = false;
+  assert.notEqual(stereoTileSignature(head), "");
   view.update(head, null, 8);
   const at = (yaw: number) => {
     const theta = yaw * Math.PI / 180;

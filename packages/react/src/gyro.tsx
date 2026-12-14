@@ -19,6 +19,7 @@ import {
   gyroPoseAngleDelta,
   gyroSampleShouldWake,
   gyroSensorIntervalSeconds,
+  gyroScreenAngleChanged,
   gyroSensorTimestamp,
   posesNearlyEqual,
   quaternionToGyroPose,
@@ -447,15 +448,13 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
             ? compassEvent.webkitCompassHeading
             : undefined,
       };
-      if (webVR) {
-        const screenAngle = getScreenOrientationAngle();
-        if (screenAngle !== screenAngleRef.current) {
-          // Screen rotation changes the camera's roll in a single sample.
-          screenAngleRef.current = screenAngle;
-          lastSamplePoseRef.current = null;
-          lastSampleAtRef.current = null;
-          filteredPoseRef.current = null;
-        }
+      const screenAngle = getScreenOrientationAngle();
+      if (gyroScreenAngleChanged(screenAngleRef.current, screenAngle)) {
+        // Screen rotation changes the camera basis in a single sample.
+        screenAngleRef.current = screenAngle;
+        lastSamplePoseRef.current = null;
+        lastSampleAtRef.current = null;
+        filteredPoseRef.current = null;
       }
       deviceOrientationToQuaternion(
         sample,
@@ -490,7 +489,16 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
       }
     };
     const onScreenOrientation = () => {
-      screenAngleRef.current = getScreenOrientationAngle();
+      const screenAngle = getScreenOrientationAngle();
+      if (!gyroScreenAngleChanged(screenAngleRef.current, screenAngle)) {
+        return;
+      }
+      // Ordinary Gyro updates the angle before the next sensor sample, so the
+      // discontinuity check must drop the previous basis here.
+      screenAngleRef.current = screenAngle;
+      lastSamplePoseRef.current = null;
+      lastSampleAtRef.current = null;
+      filteredPoseRef.current = null;
     };
 
     onScreenOrientation();

@@ -6,7 +6,9 @@ import {
   cancelPendingWebXRSession,
   connectWebGPUXR,
   handOffWebXRSession,
+  releaseWebVRCanvas,
 } from "../src/webvr/webgpu-xr";
+import type { WebVRController } from "../src/webvr/host";
 
 class TestSession extends EventTarget {
   ends = 0;
@@ -53,6 +55,50 @@ test("exit cancels a pending canvas handoff even if connect is still waiting", a
   pending?.finish(true);
   assert.equal(await entered, false);
   assert.equal(host.pendingXR, null);
+  assert.equal(session.ends, 1);
+});
+
+test("an old canvas unmount keeps a pending handoff for the replacement controller", async () => {
+  const host = createWebVRHost();
+  const session = new TestSession();
+  const previous = {} as WebVRController;
+  const next = {} as WebVRController;
+  host.controller = previous;
+  const entered = handOffWebXRSession(host, session as unknown as XRSession, () => {});
+  const pending = host.pendingXR;
+  releaseWebVRCanvas(host, previous);
+  host.controller = next;
+  await Promise.resolve();
+  assert.equal(host.pendingXR, pending);
+  assert.equal(session.ends, 0);
+  pending?.finish(true);
+  assert.equal(await entered, true);
+  assert.equal(host.pendingXR, null);
+  assert.equal(session.ends, 0);
+});
+
+test("an old canvas cleanup does not clear a controller the replacement already claimed", async () => {
+  const host = createWebVRHost();
+  const previous = {} as WebVRController;
+  const next = {} as WebVRController;
+  host.controller = next;
+  releaseWebVRCanvas(host, previous);
+  await Promise.resolve();
+  assert.equal(host.controller, next);
+});
+
+test("unmount without a replacement cancels the pending handoff once", async () => {
+  const host = createWebVRHost();
+  const session = new TestSession();
+  const controller = {} as WebVRController;
+  host.controller = controller;
+  const entered = handOffWebXRSession(host, session as unknown as XRSession, () => {});
+  releaseWebVRCanvas(host, controller);
+  releaseWebVRCanvas(host, controller);
+  await Promise.resolve();
+  assert.equal(await entered, false);
+  assert.equal(host.pendingXR, null);
+  assert.equal(host.controller, null);
   assert.equal(session.ends, 1);
 });
 

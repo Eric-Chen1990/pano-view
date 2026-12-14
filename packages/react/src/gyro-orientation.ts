@@ -271,6 +271,14 @@ export function resolveGyroResetView(
   return { yaw, pitch, touchYaw: 0, touchPitch: 0 };
 }
 
+/** A screen-angle change remaps the device basis. It is not a sensor spike. */
+export function gyroScreenAngleChanged(
+  previousAngle: number,
+  nextAngle: number,
+): boolean {
+  return previousAngle !== nextAngle;
+}
+
 /** Demand rendering keeps frames only while soft-start or smoothing is unfinished. */
 export function gyroFrameShouldContinue(
   filtered: GyroPose,

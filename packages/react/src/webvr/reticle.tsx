@@ -1,6 +1,6 @@
 import { createReticleRing } from "./reticle-geometry";
 import { WebVRRuntimeContext } from "./host";
-import { dispatchGazeHotspotClick, GAZE_POINTER_ID, resolveGazeTarget, type GazeTarget, type R3FObject } from "./gaze-target";
+import { collectGazeTargets, dispatchGazeHotspotClick, GAZE_POINTER_ID, resolveGazeTarget, type GazeTarget, type R3FObject } from "./gaze-target";
 import { SPATIAL_UI_LAYER } from "../spatial/render-layer";
 import { controlBindings } from "../controls/components";
 import { SpatialHostContext, type SpatialSurface } from "../spatial/host";
@@ -162,6 +162,8 @@ export function WebVRReticle({
   useEffect(() => () => { Object.values(rings).forEach(geometry => geometry.dispose()); }, [rings]);
   const directionRef = useRef(new Vector3());
   const raycasterRef = useRef(new Raycaster());
+  const gazeTargetsRef = useRef<Object3D[]>([]);
+  const gazeHitsRef = useRef<Intersection[]>([]);
 
   useFrame((_, deltaSeconds) => {
     const group = groupRef.current;
@@ -171,7 +173,8 @@ export function WebVRReticle({
       !group ||
       spatial?.input.getSnapshot().mode !== "gaze" ||
       !canRunSpatialGaze(document.hidden, gl.xr.getSession()?.visibilityState, 0, performance.now()) ||
-      gazeFrameInterrupted(deltaSeconds)
+      gazeFrameInterrupted(deltaSeconds) ||
+      (gl.xr.isPresenting && xrHeadView != null && !xrHeadView.poseValid)
     ) {
       if (spatial?.action?.id instanceof HTMLElement) delete spatial.action.id.dataset.panoGazeActive;
       if (spatial && spatial.input.getSnapshot().mode !== "pointer") spatial.action = null;
@@ -196,7 +199,12 @@ export function WebVRReticle({
     activeCamera.getWorldPosition(raycaster.ray.origin);
     raycaster.ray.direction.copy(directionRef.current);
     scene.updateMatrixWorld();
-    const hits = raycaster.intersectObjects(scene.children, true);
+    const targets = gazeTargetsRef.current;
+    targets.length = 0;
+    collectGazeTargets(scene, targets);
+    const hits = gazeHitsRef.current;
+    hits.length = 0;
+    raycaster.intersectObjects(targets, true, hits);
     const route = resolveGazeTarget(hits, {
       modalOpen: Boolean(spatial?.mode && spatial.surfaces.size),
       panelsOpen: Boolean(spatial?.mode && spatial.panels.size),

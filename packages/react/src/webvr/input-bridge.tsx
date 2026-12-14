@@ -76,12 +76,19 @@ export function WebVRInputBridge({ mode, policy, chrome, gazeEnabled }: {
       anchored.current = true;
     }
     const state = input.getSnapshot();
+    const headView = runtime.xrHeadView;
+    const poseMissing = gl.xr.isPresenting && !headView.poseValid;
     let progress = 0;
-    if (gazeEnabled && input.canSwitch && state.mode !== 'gaze') {
+    let lookingAtSwitch = false;
+    if (!poseMissing && input.canSwitch) {
       cam.getWorldPosition(ray.ray.origin); cam.getWorldDirection(direction); ray.ray.direction.copy(direction);
       group.current.updateWorldMatrix(true, true);
       const hit = ray.intersectObject(mesh.current)[0];
-      progress = gaze.current.tick(hit?.uv && hit.uv.x < .72 ? action : null, dt, 1500);
+      lookingAtSwitch = Boolean(hit?.uv && hit.uv.x < .72);
+      if (!lookingAtSwitch) input.armGazeSwitch();
+    }
+    if (!poseMissing && gazeEnabled && input.canGazeSwitch && state.mode !== 'gaze') {
+      progress = gaze.current.tick(lookingAtSwitch ? action : null, dt, 1500);
     } else gaze.current.stop();
     const paintKey = `${state.mode}:${input.canSwitch}:${gazeEnabled}:${Math.round(progress * 100)}:${background}:${color}:${accent}:${radius}:${fontSize}:${fontFamily}`;
     if (painted.current === paintKey) return;
@@ -105,7 +112,11 @@ export function WebVRInputBridge({ mode, policy, chrome, gazeEnabled }: {
         e.stopPropagation(); if (!input.accept(pointerInput(e), 'click')) return;
         if ((e.uv?.x ?? 0) >= .72) void runtime.host.controller?.exitVR();
         else if (input.canSwitch) { if (input.getSnapshot().mode === 'gaze') input.enablePointer(); else if (gazeEnabled) input.enableGaze(); }
-      }} userData={{ panoGazeResolve: (uv: { x: number }) => ({ id: uv.x >= .72 ? runtime : input, activate: () => { if (uv.x >= .72) void runtime.host.controller?.exitVR(); else input.enablePointer(); } }) }}>
+      }} userData={{ panoGazeResolve: (uv: { x: number }) => {
+        if (uv.x >= .72) return { id: runtime, activate: () => { void runtime.host.controller?.exitVR(); } };
+        if (!input.canGazeSwitch) return null;
+        return { id: input, activate: () => input.enablePointer() };
+      } }}>
       <planeGeometry args={[1.25, .208]} /><meshBasicMaterial map={texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
   </group>;

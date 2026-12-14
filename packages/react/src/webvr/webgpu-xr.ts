@@ -1,6 +1,6 @@
 import { advance, type RootState } from "@react-three/fiber";
 import type { WebGPURenderer } from "three/webgpu";
-import type { WebVRHost } from "./host";
+import type { WebVRController, WebVRHost } from "./host";
 
 export function hasWebGPUXRBinding() {
   return typeof (globalThis as { XRGPUBinding?: unknown }).XRGPUBinding === "function";
@@ -57,6 +57,24 @@ export async function connectWebGPUXR(
 /** Drop a canvas handoff. Safe to call when nothing is pending. */
 export function cancelPendingWebXRSession(host: WebVRHost): void {
   host.pendingXR?.finish(false);
+}
+
+/**
+ * Release one canvas instance. A renderer fallback remounts WebVR on the same
+ * host, so a pending handoff stays alive until the replacement controller
+ * appears or this turn ends with nobody to adopt it.
+ */
+export function releaseWebVRCanvas(host: WebVRHost, controller: WebVRController | null): void {
+  if (controller && host.controller === controller) {
+    host.controller = null;
+  }
+  const pending = host.pendingXR;
+  if (!pending) return;
+  queueMicrotask(() => {
+    if (host.pendingXR === pending && host.controller === null) {
+      pending.finish(false);
+    }
+  });
 }
 
 /** Keep the user-activated session alive while the viewer replaces the canvas. */

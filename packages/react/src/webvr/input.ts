@@ -12,6 +12,7 @@ export function createVRInput() {
   let xr = false;
   let active: InputSource | null = null;
   let stick = false;
+  let gazeSwitchArmed = true;
   let state: WebVRInputState = { mode: null, source: null };
   const listeners = new Set<() => void>();
   const cancellations = new Set<() => void>();
@@ -32,11 +33,14 @@ export function createVRInput() {
     cancel,
     configure(mode: string | null, nextPolicy: WebVRInteractionMode) {
       cancel(); xr = mode === 'webxr'; policy = nextPolicy; active = null; consumed.clear();
+      gazeSwitchArmed = true;
       publish(mode === null ? null : policy === 'gaze' || (policy === 'auto' && !xr) ? 'gaze' : 'pointer', null);
     },
-    enableGaze() { if (policy === 'auto') { active = null; publish('gaze', 'head'); } },
-    enablePointer() { if (policy === 'auto') { active = null; publish('pointer', null); } },
+    enableGaze() { if (policy === 'auto') { active = null; gazeSwitchArmed = false; publish('gaze', 'head'); } },
+    enablePointer() { if (policy === 'auto') { active = null; gazeSwitchArmed = false; publish('pointer', null); } },
+    armGazeSwitch() { gazeSwitchArmed = true; },
     get canSwitch() { return policy === 'auto'; },
+    get canGazeSwitch() { return policy === 'auto' && gazeSwitchArmed; },
     get hasStick() { return state.mode === 'pointer' && stick; },
     get canDrag() { return state.mode === 'pointer' && state.source === 'controller'; },
     get activeSource() { return active; },

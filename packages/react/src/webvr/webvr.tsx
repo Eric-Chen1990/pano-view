@@ -1,5 +1,5 @@
 import { WebGPURuntimeContext } from "../pano-renderer";
-import { cancelPendingWebXRSession, connectWebGPUXR, endWebXRSession, handOffWebXRSession, requestWebVRSession } from "./webgpu-xr";
+import { cancelPendingWebXRSession, connectWebGPUXR, endWebXRSession, handOffWebXRSession, releaseWebVRCanvas, requestWebVRSession } from "./webgpu-xr";
 import { WebVRInputBridge } from "./input-bridge";
 import { bindEmulatedXRViewport } from "./emulated-viewport";
 import { useStore, useThree } from "@react-three/fiber";
@@ -120,6 +120,8 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   const enterGateRef = useRef(createVREnterGate());
   const enterRequestRef = useRef(0);
   const enterOwnsPermissionRef = useRef(false);
+  const presentationHeldRef = useRef(false);
+  const controllerRef = useRef<WebVRController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -411,6 +413,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       const viewer = getViewerElement(gl.domElement);
       // Ask while the activation gesture is still available, before fullscreen can consume it.
       enterOwnsPermissionRef.current = true;
+      presentationHeldRef.current = true;
       let granted = false;
       try {
         const permission = requestPermission();
@@ -421,6 +424,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       }
       const outcome = finish(granted);
       if (outcome !== "enter") {
+        presentationHeldRef.current = false;
         releaseFallbackSession();
         if (outcome === "deny") reportDenied();
         return false;
@@ -439,8 +443,10 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       if (mousePointerLock && !capabilities.mobile) {
         void requestWebVRPointerLock(gl.domElement);
       }
+      presentationHeldRef.current = true;
       await enterWebVRPresentation(getViewerElement(gl.domElement), capabilities.mobile);
       if (finish(true) !== "enter") {
+        presentationHeldRef.current = false;
         releaseFallbackSession();
         return false;
       }
@@ -479,6 +485,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     try {
       return await startVR();
     } catch (error) {
+      presentationHeldRef.current = false;
       releaseFallbackSession();
       if (enterGateRef.current.outcome(enterRequestRef.current, false, mounted.current) === "deny") {
         reportDenied(error);
@@ -504,6 +511,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       return;
     }
     deactivate();
+    presentationHeldRef.current = false;
     releaseFallbackSession();
   }, [deactivate, host, releaseFallbackSession, xrStore]);
 
@@ -630,14 +638,20 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     };
   }, [desktopSupport, eventBus, fakeSupport, host, mobileVr]);
 
+  controllerRef.current = controller;
   useEffect(() => {
     host.controller = controller;
+    return () => {
+      if (host.controller === controller) host.controller = null;
+    };
   }, [controller, host]);
 
   useEffect(() => () => {
-    host.controller = null;
+    releaseWebVRCanvas(host, controllerRef.current);
     dpdbRequestIdRef.current += 1;
-    updateWebVRHost(host, { available: false, detectedScreensize: null, screensizeStatus: "idle", pointerLocked: false, mode: null, mobileOrientation: null, setupOpen: false });
+    if (host.controller === null) {
+      updateWebVRHost(host, { available: false, detectedScreensize: null, screensizeStatus: "idle", pointerLocked: false, mode: null, mobileOrientation: null, setupOpen: false });
+    }
   }, [host]);
 
   useEffect(() => {
@@ -683,7 +697,6 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     () => () => {
       enterGateRef.current.invalidate();
       enterOwnsPermissionRef.current = false;
-      cancelPendingWebXRSession(hostRef.current);
       releaseWebVRWakeLock();
       const session = webXRSessionRef.current;
       if (session && hostRef.current.pendingXR?.session !== session) {
@@ -692,7 +705,12 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       if (modeRef.current === "fake") {
         controlsRef.current?.setGyroActive(false, "vr");
       }
-      if (modeRef.current === "mobilevr" || modeRef.current === "fake") {
+      if (
+        presentationHeldRef.current ||
+        modeRef.current === "mobilevr" ||
+        modeRef.current === "fake"
+      ) {
+        presentationHeldRef.current = false;
         leaveWebVRPresentation();
       }
     },
