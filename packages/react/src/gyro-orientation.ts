@@ -39,11 +39,13 @@ export function getScreenOrientationAngle(): number {
 
   const angle = window.screen.orientation?.angle;
   if (Number.isFinite(angle)) {
-    return angle;
+    return (angle % 360 + 360) % 360;
   }
 
   const legacyAngle = (window as Window & { orientation?: number }).orientation;
-  return Number.isFinite(legacyAngle) ? legacyAngle! : 0;
+  return typeof legacyAngle === "number" && Number.isFinite(legacyAngle)
+    ? (legacyAngle % 360 + 360) % 360
+    : 0;
 }
 
 export function normalizeGyroYaw(value: number): number {
@@ -189,11 +191,26 @@ export function reclaimGyroOffsets(
   };
 }
 
-export function gyroPoseAngleDelta(from: GyroPose, to: GyroPose): number {
+export function applyGyroPoseOffset(
+  pose: GyroPose,
+  offset: Pick<GyroPose, "yaw" | "pitch">,
+): GyroPose {
+  return {
+    yaw: pose.yaw + offset.yaw,
+    pitch: pose.pitch + offset.pitch,
+    roll: pose.roll,
+  };
+}
+
+export function gyroPoseAngleDelta(
+  from: GyroPose,
+  to: GyroPose,
+  includeRoll = true,
+): number {
   return Math.max(
     Math.abs(shortestGyroYawDelta(from.yaw, to.yaw)),
     Math.abs(to.pitch - from.pitch),
-    Math.abs(shortestGyroYawDelta(from.roll, to.roll)),
+    includeRoll ? Math.abs(shortestGyroYawDelta(from.roll, to.roll)) : 0,
   );
 }
 

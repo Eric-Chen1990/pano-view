@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { Euler, MathUtils, Quaternion } from "three";
 import {
   applyGyroCalibration,
+  applyGyroPoseOffset,
   createRelativeCalibration,
+  deviceOrientationToQuaternion,
+  getScreenOrientationAngle,
   gyroPoseAngleDelta,
   posesNearlyEqual,
   quaternionToGyroPose,
@@ -49,6 +52,61 @@ test("relative calibration restores the activation yaw and pitch", () => {
   );
   assert.ok(Math.abs(shortestGyroYawDelta(pose.yaw, -25)) < 1e-6);
   assert.ok(Math.abs(pose.pitch - 8) < 1e-6);
+});
+
+function mobileSensorPose(screenAngle: number, tilt: number, yaw = 0) {
+  // Simulate a phone rotating about the camera's line of sight, then turning
+  // around gravity. Keep gamma just inside the device event's angle range.
+  const left = tilt >= 0;
+  return quaternionToGyroPose(deviceOrientationToQuaternion({
+    alpha: ((left ? 90 : 270) - yaw + 360) % 360,
+    beta: 90 - Math.abs(tilt),
+    gamma: left ? -89.99 : 89.99,
+  }, screenAngle, new Quaternion()));
+}
+
+for (const { screen, firstTilt, landscapeTilt } of [
+  { screen: 0, firstTilt: 0, landscapeTilt: 90 },
+  { screen: 90, firstTilt: 0, landscapeTilt: 90 },
+  { screen: 90, firstTilt: 45, landscapeTilt: 90 },
+  { screen: 90, firstTilt: 90, landscapeTilt: 90 },
+  { screen: 270, firstTilt: -45, landscapeTilt: -90 },
+]) {
+  test(`MobileVR tracks yaw after opening at screen angle ${screen}° and device tilt ${firstTilt}°`, () => {
+    const activated = mobileSensorPose(screen, firstTilt);
+    const offset = reclaimGyroOffsets(activated.yaw, activated.pitch, 175, 10);
+    const landscapeAngle = landscapeTilt > 0 ? 90 : 270;
+    const level = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt), offset);
+    const turned = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt, 20), offset);
+    const tilted = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt * 0.8), offset);
+
+    assert.ok(Math.abs(shortestGyroYawDelta(175, level.yaw)) < 1);
+    assert.ok(Math.abs(level.pitch - 10) < 1);
+    assert.ok(Math.abs(level.roll) < 1);
+    assert.ok(Math.abs(shortestGyroYawDelta(level.yaw, turned.yaw) - 20) < 1);
+    assert.ok(Math.abs(turned.pitch - level.pitch) < 1);
+    assert.ok(Math.abs(tilted.roll + landscapeTilt * 0.2) < 1);
+  });
+}
+
+test("screen angles normalize equivalent values and retain the legacy fallback", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const orientation = { angle: 0 };
+  const fakeWindow = { screen: { orientation }, orientation: -90 };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: fakeWindow });
+  try {
+    for (const [angle, expected] of [[0, 0], [90, 90], [180, 180], [270, 270], [-90, 270], [360, 0]]) {
+      orientation.angle = angle;
+      assert.equal(getScreenOrientationAngle(), expected);
+    }
+    orientation.angle = NaN;
+    assert.equal(getScreenOrientationAngle(), 270);
+    fakeWindow.orientation = NaN;
+    assert.equal(getScreenOrientationAngle(), 0);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("look-vector pose matches YXZ euler away from the zenith", () => {
@@ -119,6 +177,14 @@ test("discontinuity reanchor needs both a large jump and high angular speed", ()
     false,
   );
   assert.equal(shouldReanchorGyro(20, 0), false);
+});
+
+test("MobileVR only re-anchors yaw and pitch discontinuities", () => {
+  const level = { yaw: 0, pitch: 0, roll: 0 };
+  const rolled = { ...level, roll: 90 };
+  assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, rolled), 1 / 60), true);
+  assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, rolled, false), 1 / 60), false);
+  assert.equal(shouldReanchorGyro(gyroPoseAngleDelta(level, { ...rolled, yaw: 50 }, false), 1 / 60), true);
 });
 
 test("pose equality uses the shared gyro epsilon", () => {
