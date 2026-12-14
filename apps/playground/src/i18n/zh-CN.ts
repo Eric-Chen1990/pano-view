@@ -925,6 +925,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Muted": "静音",
   "Pause when tab hidden": "标签页隐藏时暂停",
   "Show marker": "显示标记",
+  "Hide marker": "隐藏标记",
   "Graphic type": "图形类型",
   "Circle": "圆形",
   "Triangle": "三角形",

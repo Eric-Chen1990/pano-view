@@ -16,6 +16,7 @@ import { pageControlsClassName, playgroundViewerHeight, segmentedButtonClassName
 export const VR_BASICS_MENU = {
   title: "Tour actions",
   marker: "Show marker",
+  hide: "Hide marker",
   reset: "Reset marker count",
 } as const;
 
@@ -54,7 +55,7 @@ export function VRBasicsExample() {
           <WebVRMenuLabel>{t(VR_BASICS_MENU.title)}</WebVRMenuLabel>
           <WebVRMenuLabel>{t("Marker activations:") + " " + String(count)}</WebVRMenuLabel>
           <WebVRMenuButton pressed={showMarker} onClick={() => setShowMarker((visible) => !visible)}>
-            {t(VR_BASICS_MENU.marker)}
+            {t(showMarker ? VR_BASICS_MENU.hide : VR_BASICS_MENU.marker)}
           </WebVRMenuButton>
           <WebVRMenuButton disabled={count === 0} onClick={() => setCount(0)}>
             {t(VR_BASICS_MENU.reset)}
@@ -68,7 +69,7 @@ export function VRBasicsExample() {
             graphic={{ kind: "circle", fill: "#df6b42" }}
             width={8}
             height={8}
-            tooltip={t("Look here until the reticle fills")}
+            tooltip={`${t("Look here until the reticle fills")} (${count})`}
             onClick={() => setCount((value) => value + 1)}
           />
         )}

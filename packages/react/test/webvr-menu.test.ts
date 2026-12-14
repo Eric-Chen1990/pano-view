@@ -3,6 +3,7 @@ import test from "node:test";
 import { Euler, Vector3 } from "three";
 import { captureLookDownPanelPose, lookDownPanelSize } from "../src/webvr/look-down-layout";
 import { layoutVRMenu, VR_MENU_WIDTH } from "../src/webvr/menu-layout";
+import { VR_PANEL_BUTTON_PRESSED_FILL, vrPanelButtonAppearance } from "../src/webvr/panel-button";
 import { bindPanelGrip, hasPanelController } from "../src/webvr/panel-grip";
 
 test("menu layout keeps labels in full rows and places at most three buttons per row", () => {
@@ -17,6 +18,15 @@ test("menu layout keeps labels in full rows and places at most three buttons per
   assert.ok(fourth.y > third.y && nextLabel.y > fourth.y && last.y > nextLabel.y);
   assert.equal(last.width, label.width);
   assert.equal(height, last.y + last.height + 24);
+});
+
+test("focused menu buttons keep pressed fill and muted disabled labels", () => {
+  const pressed = vrPanelButtonAppearance({ pressed: true, focused: true });
+  assert.equal(pressed.fill, VR_PANEL_BUTTON_PRESSED_FILL);
+  assert.equal(pressed.stroke, "#7dd3fc");
+  const disabled = vrPanelButtonAppearance({ disabled: true, focused: true });
+  assert.equal(disabled.label, "#8c9cab");
+  assert.equal(disabled.stroke, null);
 });
 
 test("the same panel can fit narrow eye bounds and re-anchor to a new head direction", () => {

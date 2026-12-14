@@ -5,6 +5,7 @@ import { cssFontFamily } from "../css-font-family";
 import { usePanoUiTranslation } from "../ui-translation";
 import { subscribeWebVRHost, WebVRRuntimeContext } from "../webvr/host";
 import { LOOK_DOWN_DISTANCE } from "../webvr/look-down-layout";
+import { vrPanelButtonAppearance } from "../webvr/panel-button";
 import {
   LookDownPanel, spatialPanelLayer, useLookDownPanelAvailable, useVRPanelTexture, useVRPanelView,
 } from "../webvr/look-down-panel";
@@ -275,10 +276,20 @@ function PanoVideoVRControls({ controller, options }: {
     context.textAlign = "center";
     context.textBaseline = "middle";
     for (const button of buttons) {
-      const active = button.id === focused;
-      rect(button.x, button.y, button.width, button.height,
-        active ? accent : button.selected ? "rgba(125, 211, 252, 0.27)" : "#243240");
-      context.fillStyle = active ? "#091119" : color;
+      const appearance = vrPanelButtonAppearance({
+        selected: button.selected,
+        focused: button.id === focused,
+        label: color,
+      });
+      rect(button.x, button.y, button.width, button.height, appearance.fill);
+      if (appearance.stroke) {
+        context.strokeStyle = appearance.stroke;
+        context.lineWidth = 4;
+        context.beginPath();
+        context.roundRect(button.x + 2, button.y + 2, button.width - 4, button.height - 4, 10);
+        context.stroke();
+      }
+      context.fillStyle = appearance.label;
       const x = button.x + button.width / 2;
       const y = button.y + button.height / 2;
       if (button.icon === "previous" || button.icon === "next") {
