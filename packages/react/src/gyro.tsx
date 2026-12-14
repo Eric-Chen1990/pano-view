@@ -30,8 +30,10 @@ import {
 } from "./gyro-orientation";
 import type { DeviceOrientationSample } from "./gyro-orientation";
 import type { GyroPose, GyroTouchMode } from "./gyro-types";
+import { ordinaryGyroShouldDrive } from "./gyro-control";
 import { PanoEventBusContext } from "./pano-event-bus";
 import { PanoramaViewContext } from "./panorama-view-runtime";
+import { WebVRRuntimeContext } from "./webvr/host";
 
 export type { GyroTouchMode } from "./gyro-types";
 
@@ -129,6 +131,8 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
 ) {
   const controlsRef = useContext(PanoramaViewContext);
   const eventBus = useContext(PanoEventBusContext);
+  const vrMode = useContext(WebVRRuntimeContext)?.mode ?? null;
+  const pausedForVR = !webVR && !ordinaryGyroShouldDrive(vrMode);
   const { gl, invalidate } = useThree();
   const invalidateRef = useRef(invalidate);
   invalidateRef.current = invalidate;
@@ -153,7 +157,13 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
   const lastAppliedPoseRef = useRef<GyroPose | null>(null);
   const lastSamplePoseRef = useRef<GyroPose | null>(null);
   const lastSampleAtRef = useRef<number | null>(null);
+  const lastWakeQuaternionRef = useRef(new Quaternion());
+  const hasWakeQuaternionRef = useRef(false);
   const previousYawRef = useRef<number | undefined>(undefined);
+  const pausedForVRRef = useRef(pausedForVR);
+  pausedForVRRef.current = pausedForVR;
+  const wasPausedForVRRef = useRef(false);
+  const gyroOwner = webVR ? "vr" : "ordinary";
   const absoluteRef = useRef(absolute);
   const northRef = useRef(north);
   absoluteRef.current = absolute;
@@ -266,7 +276,7 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
   const deactivate = useCallback(() => {
     if (activeRef.current) {
       activeRef.current = false;
-      controlsRef.current?.setGyroActive(false);
+      controlsRef.current?.setGyroActive(false, gyroOwner);
       emit("gyrodisable");
     }
     hasRawQuaternionRef.current = false;
@@ -276,8 +286,9 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
     lastAppliedPoseRef.current = null;
     lastSamplePoseRef.current = null;
     lastSampleAtRef.current = null;
+    hasWakeQuaternionRef.current = false;
     previousYawRef.current = undefined;
-  }, [controlsRef, emit]);
+  }, [controlsRef, emit, gyroOwner]);
 
   const readDevicePose = useCallback(() => {
     const pose = quaternionToGyroPose(
@@ -452,13 +463,17 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
         scratchQuaternionRef.current,
       );
       const wake = gyroSampleShouldWake(
-        hasRawQuaternionRef.current ? rawQuaternionRef.current : null,
+        hasWakeQuaternionRef.current ? lastWakeQuaternionRef.current : null,
         scratchQuaternionRef.current,
       );
       rawQuaternionRef.current.copy(scratchQuaternionRef.current);
       latestSensorAtRef.current = gyroSensorTimestamp(event.timeStamp, performance.now());
       hasRawQuaternionRef.current = true;
-      if (wake) invalidateRef.current();
+      if (wake) {
+        lastWakeQuaternionRef.current.copy(scratchQuaternionRef.current);
+        hasWakeQuaternionRef.current = true;
+        if (!pausedForVRRef.current) invalidateRef.current();
+      }
       if (!activeRef.current) {
         const view = controlsRef.current?.getTargetView() ?? {
           yaw: 0,
@@ -470,7 +485,7 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
         startPoseRef.current = { ...view, roll: 0 };
         enabledAtRef.current = performance.now();
         activeRef.current = true;
-        controlsRef.current?.setGyroActive(true);
+        controlsRef.current?.setGyroActive(true, gyroOwner);
         emit("gyroenable");
       }
     };
@@ -527,9 +542,21 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
     emit,
     enabled,
     internallyDisabled,
+    gyroOwner,
     requestPermission,
     webVR,
   ]);
+
+  useEffect(() => {
+    const wasPaused = wasPausedForVRRef.current;
+    wasPausedForVRRef.current = pausedForVR;
+    if (webVR || !wasPaused || pausedForVR || !activeRef.current) {
+      return;
+    }
+    resetSensor();
+    controlsRef.current?.setGyroActive(true, "ordinary");
+    invalidateRef.current();
+  }, [controlsRef, pausedForVR, resetSensor, webVR]);
 
   const readTargetPose = (): GyroPose => {
     if (webVR || absolute) {
@@ -546,7 +573,7 @@ const GyroRuntime = forwardRef<GyroHandle, GyroProps & { webVR?: boolean }>(func
   };
 
   useFrame((state, deltaSeconds) => {
-    if (!activeRef.current || !hasRawQuaternionRef.current) {
+    if (pausedForVRRef.current || !activeRef.current || !hasRawQuaternionRef.current) {
       return;
     }
 

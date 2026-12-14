@@ -299,6 +299,6 @@ export function posesNearlyEqual(
   return (
     Math.abs(shortestGyroYawDelta(a.yaw, b.yaw)) < epsilon &&
     Math.abs(a.pitch - b.pitch) < epsilon &&
-    Math.abs(a.roll - b.roll) < epsilon
+    Math.abs(shortestGyroYawDelta(a.roll, b.roll)) < epsilon
   );
 }

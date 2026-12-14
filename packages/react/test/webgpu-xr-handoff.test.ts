@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebGPURenderer } from "three/webgpu";
 import { createWebVRHost } from "../src/webvr/host";
-import { connectWebGPUXR, handOffWebXRSession } from "../src/webvr/webgpu-xr";
+import {
+  cancelPendingWebXRSession,
+  connectWebGPUXR,
+  handOffWebXRSession,
+} from "../src/webvr/webgpu-xr";
 
 class TestSession extends EventTarget {
   ends = 0;
@@ -32,6 +36,20 @@ test("cancelling a canvas handoff clears and closes the pending session once", a
   const entered = handOffWebXRSession(host, session as unknown as XRSession, () => {});
   const pending = host.pendingXR;
   pending?.finish(false);
+  pending?.finish(true);
+  assert.equal(await entered, false);
+  assert.equal(host.pendingXR, null);
+  assert.equal(session.ends, 1);
+});
+
+test("exit cancels a pending canvas handoff even if connect is still waiting", async () => {
+  const host = createWebVRHost();
+  const session = new TestSession();
+  const entered = handOffWebXRSession(host, session as unknown as XRSession, () => {});
+  const pending = host.pendingXR;
+  pending!.connecting = true;
+  cancelPendingWebXRSession(host);
+  cancelPendingWebXRSession(host);
   pending?.finish(true);
   assert.equal(await entered, false);
   assert.equal(host.pendingXR, null);

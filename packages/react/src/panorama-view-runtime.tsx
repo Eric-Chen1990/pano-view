@@ -31,6 +31,12 @@ import {
   reduceGyroPitchOffset,
   resolveGyroResetView,
 } from "./gyro-orientation";
+import {
+  createGyroControlClaims,
+  gyroViewIsControlled,
+  setGyroControlClaim,
+  type GyroControlOwner,
+} from "./gyro-control";
 import type { GyroPose, GyroTouchMode } from "./gyro-types";
 import { GYRO_POSE_EPSILON } from "./gyro-types";
 import type { PanoEventBus } from "./pano-event-bus";
@@ -163,8 +169,8 @@ export type PanoramaViewRuntimeHandle = {
   markUserInteraction: () => void;
   /** Latest AutoRotate hold caused by user input or a completed navigation. */
   getRotationHold: () => AutoRotateHold | null;
-  /** Enables or disables device-orientation control. */
-  setGyroActive: (active: boolean) => void;
+  /** Enables or disables device-orientation control for one owner. */
+  setGyroActive: (active: boolean, owner?: GyroControlOwner) => void;
   /** Updates the latest device-orientation pose. */
   setGyroPose: (pose: GyroPose) => void;
   /** Drops touch offset and shows the requested yaw and pitch. */
@@ -301,6 +307,7 @@ export const PanoramaViewRuntime = forwardRef<
   const consumedPortalGesture = useRef<object | null>(null);
   const endedPinch = useRef<object | null>(null);
   const keyboardActiveRef = useRef(false);
+  const gyroClaimsRef = useRef(createGyroControlClaims());
   const gyroActiveRef = useRef(false);
   /** True only after a real device pose was applied; fake VR stays on rotateDamping. */
   const gyroPoseDrivingRef = useRef(false);
@@ -965,18 +972,25 @@ export const PanoramaViewRuntime = forwardRef<
       markUserInteraction,
       getRotationHold: () =>
         rotationHoldRef.current ? { ...rotationHoldRef.current } : null,
-      setGyroActive: (active: boolean) => {
-        if (gyroActiveRef.current !== active) pointerRevisionRef.current += 1;
-        if (active) {
+      setGyroActive: (active: boolean, owner: GyroControlOwner = "ordinary") => {
+        const { effectiveChanged, wasActive } = setGyroControlClaim(
+          gyroClaimsRef.current,
+          owner,
+          active,
+        );
+        const nextActive = gyroViewIsControlled(gyroClaimsRef.current);
+        if (effectiveChanged) pointerRevisionRef.current += 1;
+        if (active && (!wasActive || owner === "vr")) {
           cancelNavigation();
+          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+          stopVelocity();
         }
-        gyroActiveRef.current = active;
-        gyroOffsetRef.current = { yaw: 0, pitch: 0 };
-        stopVelocity();
-        if (!active) {
+        gyroActiveRef.current = nextActive;
+        if (!nextActive && wasActive) {
           markUserInteraction();
           gyroPoseDrivingRef.current = false;
           cameraRollRef.current = 0;
+          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
           markDirty();
         }
       },

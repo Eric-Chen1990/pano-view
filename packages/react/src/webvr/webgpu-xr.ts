@@ -54,6 +54,11 @@ export async function connectWebGPUXR(
   }
 }
 
+/** Drop a canvas handoff. Safe to call when nothing is pending. */
+export function cancelPendingWebXRSession(host: WebVRHost): void {
+  host.pendingXR?.finish(false);
+}
+
 /** Keep the user-activated session alive while the viewer replaces the canvas. */
 export function handOffWebXRSession(host: WebVRHost, session: XRSession, fallback: () => void) {
   return new Promise<boolean>((resolve) => {

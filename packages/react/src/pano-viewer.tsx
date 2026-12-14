@@ -2,6 +2,7 @@ import { PanoFilterCompareChrome } from "./pano-filter/compare-chrome";
 import { AnnotationCameraBridge, AnnotationContext, createAnnotationHost } from "./annotations/host";
 import { usePanoUiTranslation } from "./ui-translation";
 import { getWebVRIframeSupport } from "./webvr/host";
+import { cancelPendingWebXRSession } from "./webvr/webgpu-xr";
 import { SpatialHostContext, createSpatialHost } from "./spatial/host";
 import { SpatialPanels } from "./spatial/panel";
 import { SpatialMediaControls } from "./spatial/media-controls";
@@ -945,8 +946,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         // -- WebVR --
         enterVR: () =>
           webVRHost.controller?.enterVR() ?? Promise.resolve(false),
-        exitVR: () =>
-          webVRHost.controller?.exitVR() ?? Promise.resolve(),
+        exitVR: () => {
+          cancelPendingWebXRSession(webVRHost);
+          return webVRHost.controller?.exitVR() ?? Promise.resolve();
+        },
         toggleVR: () =>
           webVRHost.controller?.toggleVR() ?? Promise.resolve(false),
         isVRAvailable: () => webVRHost.snapshot.available,

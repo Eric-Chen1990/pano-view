@@ -274,3 +274,52 @@ test("pose equality uses the shared gyro epsilon", () => {
   );
   assert.ok(gyroPoseAngleDelta(base, { yaw: 20, pitch: 5, roll: -2 }) === 20);
 });
+
+test("roll wrapping across ±180° is treated as the same pose", () => {
+  assert.equal(
+    posesNearlyEqual(
+      { yaw: 0, pitch: 0, roll: 181 },
+      { yaw: 0, pitch: 0, roll: -179 },
+    ),
+    true,
+  );
+  assert.equal(
+    posesNearlyEqual(
+      { yaw: 0, pitch: 0, roll: -181 },
+      { yaw: 0, pitch: 0, roll: 179 },
+    ),
+    true,
+  );
+  let roll = 179;
+  for (let frame = 0; frame < 120; frame += 1) {
+    roll += shortestGyroYawDelta(roll, -179) * 0.5;
+  }
+  const filtered = { yaw: 0, pitch: 0, roll };
+  const target = { yaw: 0, pitch: 0, roll: -179 };
+  assert.equal(posesNearlyEqual(filtered, target), true);
+  assert.equal(gyroFrameShouldContinue(filtered, target, false), false);
+});
+
+test("slow rotation wakes once cumulative motion exceeds the epsilon", () => {
+  const pose = (degrees: number) =>
+    new Quaternion().setFromAxisAngle(
+      new Vector3(0, 1, 0),
+      MathUtils.degToRad(degrees),
+    );
+  let wakeBaseline = pose(0);
+  let lastSampleWakes = 0;
+  let cumulativeWakes = 0;
+  let previousSample = pose(0);
+  for (let step = 1; step <= 100; step += 1) {
+    const next = pose(step * 0.01);
+    if (gyroSampleShouldWake(previousSample, next)) lastSampleWakes += 1;
+    previousSample = next;
+    if (gyroSampleShouldWake(wakeBaseline, next)) {
+      cumulativeWakes += 1;
+      wakeBaseline = next;
+    }
+  }
+  assert.equal(lastSampleWakes, 0);
+  assert.ok(cumulativeWakes >= 1);
+  assert.equal(gyroSampleShouldWake(wakeBaseline, wakeBaseline.clone()), false);
+});

@@ -24,6 +24,8 @@ const session: WakeLockSession = {
   videoSrc: null,
 };
 
+const fallbackVideoSrc = new WeakMap<HTMLVideoElement, string>();
+
 let generation = 0;
 
 function hasWakeLockApi(): boolean {
@@ -56,32 +58,40 @@ function createFallbackVideo(): HTMLVideoElement {
       type: "video/mp4",
     }),
   );
+  fallbackVideoSrc.set(video, src);
   session.videoSrc = src;
   video.src = src;
   return video;
 }
 
-function stopFallbackVideo(): void {
-  const video = session.video;
-  if (video) {
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    video.remove();
+function disposeFallbackVideo(video: HTMLVideoElement): void {
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  video.remove();
+  const src = fallbackVideoSrc.get(video);
+  if (src) {
+    URL.revokeObjectURL(src);
+    fallbackVideoSrc.delete(video);
+  }
+  if (session.video === video) {
     session.video = null;
   }
-  if (session.videoSrc) {
-    URL.revokeObjectURL(session.videoSrc);
+  if (session.videoSrc === src) {
     session.videoSrc = null;
   }
 }
 
-async function playFallbackVideo(): Promise<void> {
-  if (!session.video) {
-    session.video = createFallbackVideo();
-    document.body.appendChild(session.video);
+function stopFallbackVideo(owned?: HTMLVideoElement): void {
+  const video = owned ?? session.video;
+  if (!video) {
+    return;
   }
-  await session.video.play();
+  if (owned && session.video !== owned) {
+    disposeFallbackVideo(owned);
+    return;
+  }
+  disposeFallbackVideo(video);
 }
 
 async function requestNativeWakeLock(): Promise<WakeLockSentinel | null> {
@@ -145,12 +155,19 @@ export async function acquireWebVRWakeLock(): Promise<void> {
     }
     // A cancelled session must not start the hidden looping video.
     if (generation !== requestGeneration) return;
+    if (!session.video) {
+      session.video = createFallbackVideo();
+      document.body.appendChild(session.video);
+    }
+    const ownedVideo = session.video;
     try {
-      await playFallbackVideo();
+      await ownedVideo.play();
     } catch {
       // Autoplay / wake lock can be denied; a later user gesture may retry.
     }
-    if (generation !== requestGeneration) stopFallbackVideo();
+    if (generation !== requestGeneration) {
+      stopFallbackVideo(ownedVideo);
+    }
   };
 
   session.acquiringGeneration = requestGeneration;

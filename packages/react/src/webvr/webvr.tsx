@@ -1,5 +1,5 @@
 import { WebGPURuntimeContext } from "../pano-renderer";
-import { connectWebGPUXR, endWebXRSession, handOffWebXRSession, requestWebVRSession } from "./webgpu-xr";
+import { cancelPendingWebXRSession, connectWebGPUXR, endWebXRSession, handOffWebXRSession, requestWebVRSession } from "./webgpu-xr";
 import { WebVRInputBridge } from "./input-bridge";
 import { bindEmulatedXRViewport } from "./emulated-viewport";
 import { useStore, useThree } from "@react-three/fiber";
@@ -281,7 +281,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       setMode(nextMode);
       updateWebVRHost(host, { mode: nextMode, mobileOrientation: handheld ? "transitioning" : null });
       if (nextMode === "fake") {
-        controlsRef.current?.setGyroActive(true);
+        controlsRef.current?.setGyroActive(true, "vr");
       }
       eventBus.emit("vrenter", { mode: nextMode });
       callbacksRef.current.onEnterVR?.(nextMode);
@@ -300,7 +300,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       clearDetectedScreensize();
       updateWebVRHost(host, { mode: null, mobileOrientation: null, setupOpen: false, pointerLocked: false });
       if (previousMode === "fake") {
-        controlsRef.current?.setGyroActive(false);
+        controlsRef.current?.setGyroActive(false, "vr");
       }
       exitWebVRPointerLock(gl.domElement);
       eventBus.emit("vrexit", { mode: previousMode });
@@ -333,12 +333,18 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       try {
         gl.xr.setFramebufferScaleFactor(oversamplingRef.current);
         await gl.xr.setSession(pending.session);
-        if (host.pendingXR !== pending) return;
+        if (host.pendingXR !== pending) {
+          if (gl.xr.getSession() === pending.session) {
+            await endWebXRSession(pending.session).catch(() => {});
+          }
+          return;
+        }
         activateXR(pending.session);
         pending.finish(true);
       } catch (error) {
+        const cancelled = host.pendingXR !== pending;
         pending.finish(false);
-        if (mounted.current) reportDenied(error);
+        if (!cancelled && mounted.current) reportDenied(error);
       }
     })();
   }, [activateXR, gl.xr, gpu, host, reportDenied]);
@@ -486,6 +492,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   const exitVR = useCallback(async (): Promise<void> => {
     enterGateRef.current.invalidate();
     enterOwnsPermissionRef.current = false;
+    cancelPendingWebXRSession(host);
     if (modeRef.current === "webxr") {
       const session =
         webXRSessionRef.current ?? xrStore.getState().session ?? null;
@@ -498,7 +505,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     }
     deactivate();
     releaseFallbackSession();
-  }, [deactivate, releaseFallbackSession, xrStore]);
+  }, [deactivate, host, releaseFallbackSession, xrStore]);
 
   const toggleVR = useCallback(async (): Promise<boolean> => {
     if (modeRef.current) {
@@ -676,13 +683,14 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
     () => () => {
       enterGateRef.current.invalidate();
       enterOwnsPermissionRef.current = false;
+      cancelPendingWebXRSession(hostRef.current);
       releaseWebVRWakeLock();
       const session = webXRSessionRef.current;
       if (session && hostRef.current.pendingXR?.session !== session) {
         void endWebXRSession(session).catch(() => {});
       }
       if (modeRef.current === "fake") {
-        controlsRef.current?.setGyroActive(false);
+        controlsRef.current?.setGyroActive(false, "vr");
       }
       if (modeRef.current === "mobilevr" || modeRef.current === "fake") {
         leaveWebVRPresentation();
