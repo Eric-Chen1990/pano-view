@@ -20,7 +20,7 @@ import {
   viewerChromeButtonClassName,
 } from "../../ui";
 import { HostModelExample } from "./host-model-example";
-import { SceneMovie, SceneMovieControls } from "./media-examples";
+import { SCENE_MOVIE_PITCH, SCENE_MOVIE_YAW, SceneMovie, SceneMovieControls } from "./media-examples";
 
 export type SpatialExampleKind = "scene-video" | "model" | "scroll";
 
@@ -102,10 +102,15 @@ export function SpatialExample({ kind }: { kind: SpatialExampleKind }) {
       </div>
       <PlaygroundVRViewer
         viewer={viewer}
+        renderer={
+          new URLSearchParams(window.location.search).get("renderer") === "webgl"
+            ? "webgl"
+            : "auto"
+        }
         aria-label={t("Spatial controls viewer")}
         initialView={{
-          yaw: kind === "scene-video" ? 145 : 0,
-          pitch: 0,
+          yaw: kind === "scene-video" ? SCENE_MOVIE_YAW : 0,
+          pitch: kind === "scene-video" ? SCENE_MOVIE_PITCH : 0,
           fov: 75,
         }}
         style={{ height: playgroundViewerHeight }}
@@ -113,7 +118,7 @@ export function SpatialExample({ kind }: { kind: SpatialExampleKind }) {
         <WebVR />
         <Tile {...cubeTileProps()} />
         {kind === "scene-video" ? (
-          <SceneMovie onController={setController} />
+          <SceneMovie mode="surface" showPlayback onController={setController} />
         ) : null}
         {dialog ? (
           <TextHotspot
@@ -126,7 +131,7 @@ export function SpatialExample({ kind }: { kind: SpatialExampleKind }) {
         ) : null}
         <PanoOverlay>
           {kind === "scene-video" ? (
-            <SceneMovieControls controller={controller} />
+            <SceneMovieControls mode="surface" controller={controller} />
           ) : null}
           {dialog ? (
             <>

@@ -378,7 +378,7 @@ const booleans = (...names: string[]): FieldSpec[] =>
   names.map((name) => ({
     name,
     type: "boolean",
-    defaultValue: ["playsInline", "marker", "pauseWhenHidden"].includes(name),
+    defaultValue: ["playsInline", "showPlaybackIcon", "marker", "pauseWhenHidden"].includes(name),
   }));
 const numbers = (...names: string[]): FieldSpec[] =>
   names.map((name) => ({ name, type: "number" }));
@@ -413,7 +413,7 @@ export const contentFields: Record<string, FieldSpec[]> = {
   video: [
     source,
     { name: "poster", asset: true },
-    ...booleans("playing", "loop", "muted", "playsInline"),
+    ...booleans("playing", "loop", "muted", "playsInline", "showPlaybackIcon"),
     ...numbers("volume"),
     { name: "preload", options: ["none", "metadata", "auto"] },
     { name: "crossOrigin", options: ["anonymous", "use-credentials"] },

@@ -1,5 +1,6 @@
 import { usePlaygroundLanguage } from "../../i18n/language";
-import { cubeTileJsx, SPACE_WALK_MP4 } from "../../constants";
+import { cubeTileJsx, SPACE_WALK_MP4, SPACE_WALK_POSTER } from "../../constants";
+import { hotspotSurfaceDistance } from "@ericchen1990/pano-view";
 import { useState } from "react";
 import { cn } from "../../cn";
 import {
@@ -21,6 +22,12 @@ import {
 import source from "./spatial-example.tsx?raw";
 import mediaSource from "./media-examples.tsx?raw";
 import modelSource from "./host-model-example.tsx?raw";
+import {
+  SCENE_MOVIE_HEIGHT,
+  SCENE_MOVIE_POSITION,
+  SCENE_MOVIE_WIDTH,
+  sceneMovieControlAnchor,
+} from "./media-examples";
 
 const examples = [
   { id: "scene-video", label: "Scene video" },
@@ -57,17 +64,34 @@ const modelPreview = `function ModelPreview() {
 
 `;
 
+const sceneMovieAnchor = sceneMovieControlAnchor("surface");
+const sceneMovieDistance = hotspotSurfaceDistance(SCENE_MOVIE_WIDTH, SCENE_MOVIE_HEIGHT);
+
 const snippets = {
   "scene-video": {
     hooks: "useState",
-    imports: "Tile, VideoHotspot, PanoSpatialControls, PanoMediaControls, type PanoMediaController",
+    imports: "Tile, VideoHotspot, ImageHotspot, PanoSpatialControls, PanoMediaControls, type PanoMediaController",
     state: `  const [controller, setController] = useState<PanoMediaController | null>(null);
-  const [playing, setPlaying] = useState(false);`,
+  const [playing, setPlaying] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [playback, setPlayback] = useState("paused");
+  const actionLabel = playing ? "Pause scene video" : playback === "ended" ? "Replay scene video" : "Play scene video";`,
     scene: `${panorama}
-        <VideoHotspot ref={setController} id="movie" src="${SPACE_WALK_MP4}" position={{ yaw: 0, pitch: 0 }}
-          width={28} height={16} playing={playing} onClick={() => setPlaying((value) => !value)}
-          onPlaybackStateChange={(state) => setPlaying(state === "playing")} />`,
-    controls: `<PanoSpatialControls position={{ yaw: 0, pitch: -12 }} width={28}>
+        <VideoHotspot ref={setController} id="movie" src="${SPACE_WALK_MP4}" poster="${SPACE_WALK_POSTER}"
+          position={${JSON.stringify(SCENE_MOVIE_POSITION)}} width={${SCENE_MOVIE_WIDTH}} height={${SCENE_MOVIE_HEIGHT}}
+          mode="surface" preload="none" playing={playing} showPlaybackIcon renderOrder={0} ariaLabel={actionLabel}
+          tooltip={playback === "blocked" ? "Playback was blocked. Click to try again." : undefined}
+          onClick={() => setPlaying((value) => !value)}
+          onPlaybackStateChange={(state) => {
+            setPlayback(state);
+            setPlaying(state === "playing");
+            if (state === "playing") setStarted(true);
+          }} />
+        {!started ? (
+          <ImageHotspot id="movie-poster" src="${SPACE_WALK_POSTER}" position={${JSON.stringify(SCENE_MOVIE_POSITION)}}
+            width={${SCENE_MOVIE_WIDTH}} height={${SCENE_MOVIE_HEIGHT}} mode="surface" interactive={false} renderOrder={1} />
+        ) : null}`,
+    controls: `<PanoSpatialControls position={${JSON.stringify(sceneMovieAnchor.position)}} width={${sceneMovieAnchor.width}} distance={${sceneMovieDistance}}>
             <PanoMediaControls controller={controller} />
           </PanoSpatialControls>`,
   },
@@ -109,7 +133,7 @@ ${state}
   return (
     <>
       <button type="button" onClick={() => void viewer.toggleVR().catch(console.error)}>Toggle VR</button>
-      <PanoViewer ref={viewer.ref} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+      <PanoViewer ref={viewer.ref}${kind === "scene-video" ? ` initialView={{ yaw: ${SCENE_MOVIE_POSITION.yaw}, pitch: ${SCENE_MOVIE_POSITION.pitch}, fov: 75 }}` : ""} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
         <WebVR />
 ${scene}
         <PanoOverlay>
@@ -155,7 +179,7 @@ export function SpatialControlsPage() {
       <SpatialExample key={kind} kind={kind} />
       <p className="px-6 text-sm text-muted-2">{kind === "model" || kind === "scroll"
         ? t("In VR, select the hotspot with gaze or your controller. To move the dialog, aim at its header and hold the controller trigger, then release it to place the dialog.")
-        : t("Icon groups appear only in VR. Outside VR, click the scene video.")}</p>
+        : t("The scene video stays on the panorama. Click it to play or pause. Icon groups appear only in VR.")}</p>
       <ExampleCode react={{
         label: examples.find(({ id }) => id === kind)!.label,
         blurb: t("Connect the selected target to its controls inside the viewer."),
@@ -171,7 +195,7 @@ export function SpatialControlsPage() {
       {kind === "scene-video" ? (
         <CodeSnippet
           label={t("Media controllers")}
-          blurb={t("VideoHotspot supplies a controller ref that feeds PanoMediaControls inside PanoSpatialControls.")}
+          blurb={t("VideoHotspot supplies a controller ref that feeds PanoMediaControls. A centered play icon appears while the video is paused; pass showPlaybackIcon={false} to hide it.")}
           code={mediaSource}
         />
       ) : null}

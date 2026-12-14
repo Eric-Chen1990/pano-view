@@ -108,6 +108,8 @@ export type VideoHotspotDefinition = PointHotspotDefinitionBase & {
   playsInline?: boolean;
   preload?: "none" | "metadata" | "auto";
   crossOrigin?: "" | "anonymous" | "use-credentials";
+  /** Show a centered play icon while paused. Defaults to true. */
+  showPlaybackIcon?: boolean;
 };
 
 export type AudioHotspotDefinition = PointHotspotDefinitionBase & {

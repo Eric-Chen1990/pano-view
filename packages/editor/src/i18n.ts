@@ -453,6 +453,8 @@ const zh: Record<string, string> = {
   "Volume (0–1)": "音量（0–1）",
   "Playback volume from 0 (silent) to 1 (full volume).": "播放音量范围为 0（无声）到 1（最大音量）。",
   "Play video inline": "在热点内播放视频",
+  "Show paused play icon": "暂停时显示播放图标",
+  "Shows a centered play icon while the video is paused. Hide it to leave the frame unobstructed.": "视频暂停时在画面中央显示播放图标。关闭后画面保持无遮挡。",
   "Requests video playback inside the hotspot instead of a separate fullscreen player on supported mobile browsers.": "在支持的移动浏览器中，尝试将视频保留在热点内播放，而不打开独立全屏播放器。",
   "Media preloading": "媒体预加载",
   "Choose whether to preload nothing, metadata only, or media data. The browser makes the final loading decision.": "选择不预加载、仅预加载元数据，或预加载媒体内容；最终加载行为由浏览器决定。",

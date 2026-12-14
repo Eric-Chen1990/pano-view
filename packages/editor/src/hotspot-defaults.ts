@@ -55,6 +55,7 @@ const content: Record<
     muted: false,
     volume: 1,
     playsInline: true,
+    showPlaybackIcon: true,
     preload: "metadata",
   },
   audio: {

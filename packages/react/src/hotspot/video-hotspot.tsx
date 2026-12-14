@@ -6,6 +6,7 @@ import type { PanoMediaController } from "../controls/actions";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
+  CanvasTexture,
   ClampToEdgeWrapping,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -48,6 +49,11 @@ export type VideoHotspotProps = HotspotCommonProps & HotspotCornerProps & {
   playsInline?: boolean;
   preload?: "none" | "metadata" | "auto";
   crossOrigin?: "" | "anonymous" | "use-credentials";
+  /**
+   * Show a centered play icon while the video is paused. Defaults to true.
+   * Playing video hides the icon. Pass false to keep the frame unobstructed.
+   */
+  showPlaybackIcon?: boolean;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
   onPlaybackError?: (error: unknown) => void;
   onEnded?: () => void;
@@ -65,6 +71,64 @@ function clampVolume(volume: number | undefined): number {
     return 1;
   }
   return Math.max(0, Math.min(volume!, 1));
+}
+
+function createPlaybackIconTexture(width: number, height: number): CanvasTexture {
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 16;
+  const safeHeight = Number.isFinite(height) && height > 0 ? height : 9;
+  const canvasHeight = 512;
+  const canvasWidth = Math.max(1, Math.round(canvasHeight * (safeWidth / safeHeight)));
+  const canvas = document.createElement("canvas");
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const centerX = canvasWidth / 2;
+    const centerY = canvasHeight / 2;
+    const radius = Math.min(canvasWidth, canvasHeight) * 0.14;
+    context.fillStyle = "rgba(8, 25, 29, 0.72)";
+    context.beginPath();
+    context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#ffffff";
+    context.beginPath();
+    context.moveTo(centerX - radius * 0.38, centerY - radius * 0.52);
+    context.lineTo(centerX + radius * 0.58, centerY);
+    context.lineTo(centerX - radius * 0.38, centerY + radius * 0.52);
+    context.closePath();
+    context.fill();
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function usePlaybackIconTexture(
+  enabled: boolean,
+  width: number,
+  height: number,
+) {
+  const [texture, setTexture] = useState<CanvasTexture | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      setTexture(null);
+      return;
+    }
+    const nextTexture = createPlaybackIconTexture(width, height);
+    setTexture(nextTexture);
+    return () => {
+      nextTexture.dispose();
+    };
+  }, [enabled, height, width]);
+
+  return texture;
 }
 
 function usePosterTexture(
@@ -263,6 +327,7 @@ export function VideoHotspot({
   playsInline = true,
   preload = "metadata",
   crossOrigin,
+  showPlaybackIcon = true,
   width = 16,
   height = 9,
   opacity,
@@ -304,10 +369,29 @@ export function VideoHotspot({
     };
   }, [exposedController, video]);
   const posterTexture = usePosterTexture(id, poster, onError);
+  const playbackIconTexture = usePlaybackIconTexture(showPlaybackIcon, width, height);
+  const [mediaPlaying, setMediaPlaying] = useState(false);
   const onPlaybackErrorRef = useRef(onPlaybackError);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   onPlaybackErrorRef.current = onPlaybackError;
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
+
+  useEffect(() => {
+    if (!video) {
+      setMediaPlaying(false);
+      return;
+    }
+    const syncPlaying = () => setMediaPlaying(!video.paused && !video.ended);
+    syncPlaying();
+    video.addEventListener("play", syncPlaying);
+    video.addEventListener("pause", syncPlaying);
+    video.addEventListener("ended", syncPlaying);
+    return () => {
+      video.removeEventListener("play", syncPlaying);
+      video.removeEventListener("pause", syncPlaying);
+      video.removeEventListener("ended", syncPlaying);
+    };
+  }, [video]);
 
   useLayoutEffect(() => {
     if (!video) {
@@ -355,8 +439,37 @@ export function VideoHotspot({
   useVideoFrameRender(video ?? null, resource?.ready ? resource.texture : null, anchorProps.visible !== false);
 
   const activeTexture = resource?.ready ? resource.texture : posterTexture;
+  const showIcon = showPlaybackIcon && !mediaPlaying && playbackIconTexture !== null;
+  const {
+    onClick: _onClick,
+    onHoverChange: _onHoverChange,
+    onDragStart: _onDragStart,
+    onPositionChange: _onPositionChange,
+    onDragEnd: _onDragEnd,
+    onCornersChange: _onCornersChange,
+    ariaLabel: _ariaLabel,
+    tooltip: _tooltip,
+    selected: _selected,
+    draggable: _draggable,
+    cursor: _cursor,
+    ...overlayAnchorProps
+  } = anchorProps;
 
   return (
-    <HotspotMediaPlane {...anchorProps} id={id} height={height} width={width} map={activeTexture} opacity={opacity} chromaKey={chromaKey} />
+    <>
+      <HotspotMediaPlane {...anchorProps} id={id} height={height} width={width} map={activeTexture} opacity={opacity} chromaKey={chromaKey} />
+      {showIcon ? (
+        <HotspotMediaPlane
+          {...overlayAnchorProps}
+          id={`${id}-playback-icon`}
+          height={height}
+          width={width}
+          map={playbackIconTexture}
+          interactive={false}
+          pointerEvents="none"
+          renderOrder={(anchorProps.renderOrder ?? 0) + 2}
+        />
+      ) : null}
+    </>
   );
 }

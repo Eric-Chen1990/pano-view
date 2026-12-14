@@ -112,6 +112,7 @@ const fields = {
     "playsInline",
     "preload",
     "crossOrigin",
+    "showPlaybackIcon",
   ],
   audio: [
     "src",
@@ -194,6 +195,7 @@ const booleanFields = new Set([
   "loop",
   "muted",
   "playsInline",
+  "showPlaybackIcon",
   "pauseWhenHidden",
   "marker",
   "spatialAudio",
