@@ -1,5 +1,6 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
-import type { GyroPose } from "./gyro-types";
+import type { GyroExitMode, GyroPose } from "./gyro-types";
+import type { PanoViewerState } from "./types";
 import {
   GYRO_DISCONTINUITY_ANGLE_DEG,
   GYRO_DISCONTINUITY_SPEED_DEG_PER_S,
@@ -24,6 +25,28 @@ const scratchExpectedUp = new Vector3();
 
 /** Pitch magnitude (degrees) at which yaw is taken from the previous sample. */
 const ZENITH_PITCH_DEG = 89;
+
+/** Heading is ambiguous when the camera points straight up or down. */
+export function gyroHeadingIsReliable(pitch: number): boolean {
+  return Math.abs(pitch) < ZENITH_PITCH_DEG;
+}
+
+export function gravityGyroYawOffset(
+  deviceYaw: number,
+  openingYaw: number,
+  followCompass: boolean,
+): number {
+  return followCompass ? 0 : shortestGyroYawDelta(deviceYaw, openingYaw);
+}
+
+export function resolveGyroExitView(
+  mode: GyroExitMode,
+  current: PanoViewerState,
+  beforeEnable: PanoViewerState,
+): PanoViewerState {
+  if (mode === "restore") return beforeEnable;
+  return mode === "level" ? { ...current, pitch: 0 } : current;
+}
 
 export type DeviceOrientationSample = {
   alpha: number;
@@ -93,7 +116,7 @@ export function quaternionToGyroPose(
   scratchForward.copy(LOOK_LOCAL).applyQuaternion(quaternion);
   const pitchRad = Math.asin(MathUtils.clamp(scratchForward.y, -1, 1));
   const pitch = MathUtils.radToDeg(pitchRad);
-  const nearZenith = Math.abs(pitch) >= ZENITH_PITCH_DEG;
+  const nearZenith = !gyroHeadingIsReliable(pitch);
   const yaw =
     nearZenith && previousYaw !== undefined
       ? previousYaw

@@ -2711,10 +2711,12 @@ For a sound attached to a point in the panorama that pans with the view, use
 ## Gyro
 
 `Gyro` is an opt-in device-orientation control and is disabled by default.
-Render it inside `PanoViewer` and control its `enabled` prop. Relative mode
-(the default) treats the view at activation time as the starting direction.
-Set `absolute` to follow compass-oriented headings and use `north` to identify
-the panorama yaw that points North.
+Render it inside `PanoViewer` and control its `enabled` prop. In the default
+`mode="gravity"`, device tilt determines pitch, and yaw starts at the
+currently displayed direction. Set `mode="relative"` to use the opening device
+pose and view as the baseline. In either mode, `absolute` requests compass
+heading, and `north` identifies the panorama yaw for North. Compass mode
+requires a compatible absolute orientation signal.
 
 ```tsx
 import { useRef, useState } from "react";
@@ -2774,6 +2776,14 @@ API without a physical sensor.
   toward the physical orientation as the device moves.
 - `disablegyro` disables the active gyro session on the next touch.
 
+On disable, `exitMode="level"` returns pitch to the horizon and levels roll
+while preserving yaw and zoom. Use `"keep"` to also retain pitch or
+`"restore"` to return to the view captured when the sensor first activated.
+All three remove camera roll. `softstop` controls the transition in seconds
+and defaults to `0.5`. A value of `0` or the system reduced-motion setting
+applies the result immediately. VR pauses ordinary gyro control and uses its
+own entry and exit behavior.
+
 The `GyroHandle` exposes `resetSensor(yaw?, pitch?)`, `isAvailable()`,
 `isEnabled()`, and `requestPermission()`. Gyro activity pauses `AutoRotate`
 and counts as viewer interaction for idle tracking. Sensor APIs generally
@@ -2785,11 +2795,14 @@ example with `allow="gyroscope; accelerometer"` and a compatible
 
 - `enabled` — default `false`. On iOS, call `requestPermission()` inside a user gesture before setting `true`.
 - `camroll` — default `true`.
-- `absolute` — default `false` (relative mode); `true` follows the compass.
+- `mode` — `"gravity"` by default. Use `"relative"` for opening-pose calibration.
+- `absolute` — default `false`. Set to `true` for compass yaw.
 - `north` — panorama yaw that represents North, in degrees, default `0`.
 - `friction` — `0`–`0.99`, default `0`.
 - `touchMode` — default `"full"`; see values above.
 - `softstart` — blend seconds when enabling, default `0.5`.
+- `exitMode` — `"level"` (default), `"keep"`, or `"restore"`.
+- `softstop` — return duration in seconds, default `0.5`.
 - `desktopSupport` — default `false`.
 - `onAvailable` / `onUnavailable` — when sensor capability detection changes.
 - `onEnable` / `onDisable` — when a session actually starts / stops.
@@ -2882,7 +2895,7 @@ respond to the configured gaze or controller input.
 - `screensize` — `"auto"` (factory / omitted storage default) or inches; numbers are clamped to **3–20** with one decimal place.
 - `databaseUrl` — Cardboard DPDB URL for `"auto"` screensize. Default `https://storage.googleapis.com/cardboard-dpdb/dpdb.json`. Pass `""` or `null` to disable the online lookup.
 - `profile` — omitted values use stored settings; factory default is `"none"`. Also accepts `"none"`, `"cardboard-v2"`, `"gear-vr"`, `"daydream"`, or a custom `{ fov, ipdMm, k1, k2, screenToLensMm?, trayDistanceMm?, label?, id? }`. `trayDistanceMm` is millimetres from the headset tray bottom to the lens center; `0` / omitted keeps the vertical optical axis at screen center.
-- `absolute` — default `false`. Compass-oriented MobileVR heading (no effect in WebXR).
+- `absolute` — default `false`. MobileVR pitch follows gravity, and yaw starts at the panorama direction shown when entering VR. Set `absolute` for compass yaw. WebXR tracks the headset pose directly.
 - `north` — default `0`. Panorama yaw that represents North when `absolute` is enabled.
 - `friction` — default `0` (range `0–0.99`). MobileVR gyro smoothing; keep `0` for normal viewing.
 - `touchSupport` — defaults to `true` on mobile devices and `false` for desktop sensor simulation. A one-finger drag adjusts MobileVR yaw and pitch while the gyro continues to track the device. Set `false` to avoid accidental camera movement from headset tray touches.

@@ -12,6 +12,7 @@ import {
   navigationSpeedPresets,
   type AutoRotateResumeDelay,
   type ControlExampleKind,
+  type GyroSettings,
   type NavigationSpeedPreset,
   type UserInputSettings,
 } from "./controls-example";
@@ -113,7 +114,7 @@ ${cubeTileJsx(undefined, "        ")}
 }`;
 }
 
-function gyroCode(inputProps: string) {
+function gyroCode(inputProps: string, settings: GyroSettings) {
   return `import { useRef, useState } from "react";
 import { Gyro, PanoViewer, Tile, type GyroHandle } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
@@ -134,7 +135,15 @@ export function DeviceOrientation() {
         style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
       >
 ${cubeTileJsx(undefined, "        ")}
-        <Gyro ref={gyro} enabled={enabled} onDenied={() => setEnabled(false)} />
+        <Gyro
+          ref={gyro}
+          enabled={enabled}
+          mode=${JSON.stringify(settings.mode)}
+          absolute={${settings.absolute}}
+          exitMode=${JSON.stringify(settings.exitMode)}
+          softstop={${settings.softstop}}
+          onDenied={() => setEnabled(false)}
+        />
       </PanoViewer>
     </>
   );
@@ -156,6 +165,12 @@ export function ControlsPage() {
     navigationSpeedPresets[1],
   );
   const [flyOut, setFlyOut] = useState(false);
+  const [gyroSettings, setGyroSettings] = useState<GyroSettings>({
+    mode: "gravity",
+    absolute: false,
+    exitMode: "level",
+    softstop: 0.5,
+  });
   const inputProps = `controls={{ mouse: ${userInput.mouse}, keyboard: ${userInput.keyboard}, touch: ${userInput.touch} }} contextMenu={${userInput.mouse}}`;
   const reactExample =
     example === "automatic"
@@ -181,7 +196,7 @@ export function ControlsPage() {
         : {
             label: "Gyro",
             blurb: "Request device motion permission from a button on an HTTPS page.",
-            code: gyroCode(inputProps),
+            code: gyroCode(inputProps, gyroSettings),
           };
   return (
     <ExamplePage
@@ -205,6 +220,8 @@ export function ControlsPage() {
         onNavigationPresetChange={setNavigationPreset}
         flyOut={flyOut}
         onFlyOutChange={setFlyOut}
+        gyroSettings={gyroSettings}
+        onGyroSettingsChange={setGyroSettings}
       />
       <ExampleCode react={reactExample} />
       <details className="border-t border-line p-5">

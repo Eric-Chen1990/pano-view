@@ -12,6 +12,7 @@ import {
   usePanoOverlay,
   usePanoViewer,
   type GyroHandle,
+  type GyroProps,
 } from "@ericchen1990/pano-view";
 import { cn } from "../../cn";
 import {
@@ -71,6 +72,7 @@ function FullscreenButton({ toggle }: { toggle: () => void }) {
 }
 
 export type ControlExampleKind = "navigation" | "automatic" | "gyro";
+export type GyroSettings = Required<Pick<GyroProps, "mode" | "absolute" | "exitMode" | "softstop">>;
 
 const inputChannels = [
   ["mouse", "Mouse and wheel"],
@@ -106,9 +108,13 @@ export function ControlsExample({
   onNavigationPresetChange,
   flyOut,
   onFlyOutChange,
+  gyroSettings,
+  onGyroSettingsChange,
 }: {
   example: ControlExampleKind;
   onExampleChange: (example: ControlExampleKind) => void;
+  gyroSettings: GyroSettings;
+  onGyroSettingsChange: (settings: GyroSettings) => void;
   userInput: UserInputSettings;
   onUserInputChange: (channel: keyof UserInputSettings, enabled: boolean) => void;
   rotateSpeed: number;
@@ -403,6 +409,58 @@ export function ControlsExample({
         ) : null}
         {example === "gyro" ? (
           <>
+            <label className={controlLabelClassName}>
+              {t("Gyro mode")}
+              <select
+                className={controlInputClassName}
+                value={gyroSettings.mode}
+                onChange={(event) => onGyroSettingsChange({
+                  ...gyroSettings,
+                  mode: event.currentTarget.value === "relative" ? "relative" : "gravity",
+                })}
+              >
+                <option value="gravity">{t("Gravity")}</option>
+                <option value="relative">{t("Relative to opening view")}</option>
+              </select>
+            </label>
+            <label className={controlLabelClassName}>
+              {t("Follow compass")}
+              <input
+                type="checkbox"
+                checked={gyroSettings.absolute}
+                onChange={(event) => onGyroSettingsChange({ ...gyroSettings, absolute: event.currentTarget.checked })}
+              />
+            </label>
+            <label className={controlLabelClassName}>
+              {t("When gyro stops")}
+              <select
+                className={controlInputClassName}
+                value={gyroSettings.exitMode}
+                onChange={(event) => {
+                  const mode = event.currentTarget.value;
+                  onGyroSettingsChange({
+                    ...gyroSettings,
+                    exitMode: mode === "keep" || mode === "restore" ? mode : "level",
+                  });
+                }}
+              >
+                <option value="level">{t("Level the view")}</option>
+                <option value="keep">{t("Keep current view")}</option>
+                <option value="restore">{t("Restore opening view")}</option>
+              </select>
+            </label>
+            <label className={controlLabelClassName}>
+              <span>{t("Return duration")} {gyroSettings.softstop.toFixed(1)} s</span>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                className={cn(controlInputClassName, "w-44 p-0")}
+                value={gyroSettings.softstop}
+                onChange={(event) => onGyroSettingsChange({ ...gyroSettings, softstop: event.currentTarget.valueAsNumber })}
+              />
+            </label>
             <div className={controlLabelClassName}>
               {t("Gyro")}
               <button
@@ -487,6 +545,7 @@ export function ControlsExample({
         <Gyro
           ref={gyro}
           enabled={gyroEnabled}
+          {...gyroSettings}
           onAvailable={() =>
             setGyroStatus("Sensor available; enable to request permission")
           }

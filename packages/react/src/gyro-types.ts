@@ -4,6 +4,9 @@ export type GyroTouchMode =
   | "full"
   | "disablegyro";
 
+export type GyroMode = "gravity" | "relative";
+export type GyroExitMode = "level" | "keep" | "restore";
+
 export type GyroPose = {
   yaw: number;
   pitch: number;

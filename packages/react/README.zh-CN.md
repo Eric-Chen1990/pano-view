@@ -2434,7 +2434,7 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 
 ## Gyro
 
-`Gyro` 为可选的设备方向控制，默认关闭。在 `PanoViewer` 内渲染并通过 `enabled` 控制。相对模式（默认）将启用时的视图作为起始方向。设 `absolute` 可跟随罗盘朝向，用 `north` 指定指向北方的全景 yaw。
+`Gyro` 为可选的设备方向控制，默认关闭。在 `PanoViewer` 内渲染并通过 `enabled` 控制。默认 `mode="gravity"` 的俯仰跟随设备的实际倾斜，水平朝向从当前画面开始。若要以开启时的设备姿态和画面为基准，设 `mode="relative"`。两种模式都可以通过 `absolute` 请求罗盘航向，并用 `north` 设置正北对应的全景 yaw。罗盘模式需要设备浏览器提供绝对方向数据。
 
 ```tsx
 import { useRef, useState } from "react";
@@ -2489,17 +2489,22 @@ export function GyroExample() {
 - `full` 加水平与垂直偏移；设备移动时垂直偏移会回到物理朝向。
 - `disablegyro` 在下一次触控时关闭当前陀螺仪会话。
 
+关闭时默认使用 `exitMode="level"`，保持水平朝向和缩放，将俯仰回到水平并消除侧倾。选择 `"keep"` 可同时保留关闭时的俯仰，选择 `"restore"` 可回到收到第一笔有效传感器数据时的视角。三种方式都消除侧倾。`softstop` 默认 `0.5` 秒，设为 `0` 或系统已开启减少动态效果时会立即应用。进入 VR 时普通陀螺仪暂停，VR 独立处理进入和退出。
+
 `GyroHandle` 暴露 `resetSensor(yaw?, pitch?)`、`isAvailable()`、`isEnabled()` 与 `requestPermission()`。陀螺仪活动会暂停 `AutoRotate`，并计为查看器交互以用于空闲追踪。传感器 API 通常需要 HTTPS。跨域 iframe 需宿主页允许，例如 `allow="gyroscope; accelerometer"` 与兼容的 `Permissions-Policy` 头。
 
 ### 属性
 
 - `enabled` — 默认 `false`。iOS 须在用户手势里先 `requestPermission()` 再设为 `true`。
 - `camroll` — 默认 `true`。
-- `absolute` — 默认 `false`（相对模式）；`true` 跟随罗盘。
+- `mode` — 默认 `"gravity"`，可设为 `"relative"` 以开启时的姿态为基准。
+- `absolute` — 默认 `false`，设为 `true` 时水平朝向跟随罗盘。
 - `north` — 表示正北的全景 yaw，单位为度，默认 `0`。
 - `friction` — `0`–`0.99`，默认 `0`。
 - `touchMode` — 默认 `"full"`；取值见上文。
 - `softstart` — 启用时的混合秒数，默认 `0.5`。
+- `exitMode` — `"level"`（默认）、`"keep"` 或 `"restore"`。
+- `softstop` — 关闭后的过渡秒数，默认 `0.5`。
 - `desktopSupport` — 默认 `false`。
 - `onAvailable` / `onUnavailable` — 传感器能力探测结果变化时。
 - `onEnable` / `onDisable` — 会话实际开启 / 关闭时。
@@ -2554,7 +2559,7 @@ WebXR 需要 HTTPS 与用户手势。移动端传感器访问也需要 HTTPS，i
 - `screensize` — `"auto"`（出厂 / 省略时的存储默认）或英寸数；数字会被夹到 **3–20** 并保留一位小数。
 - `databaseUrl` — `"auto"` 屏幕尺寸时使用的 Cardboard DPDB URL。默认 `https://storage.googleapis.com/cardboard-dpdb/dpdb.json`。传 `""` 或 `null` 可关闭在线查询。
 - `profile` — 省略时用已存设置，出厂为 `"none"`。也可传 `"none"`、`"cardboard-v2"`、`"gear-vr"`、`"daydream"`，或自定义 `{ fov, ipdMm, k1, k2, screenToLensMm?, trayDistanceMm?, label?, id? }`。`trayDistanceMm` 为头显托盘底边到镜片中心的毫米距离；`0` / 省略时垂直光轴保持屏幕中心。
-- `absolute` — 默认 `false`。MobileVR 使用罗盘绝对朝向（对 WebXR 无效）。
+- `absolute` — 默认 `false`。MobileVR 的俯仰跟随重力，水平朝向从进入 VR 时的画面开始。启用 `absolute` 可让水平朝向跟随罗盘。WebXR 直接跟踪头显姿态。
 - `north` — 默认 `0`。启用 `absolute` 时，全景中代表北方的 yaw。
 - `friction` — 默认 `0`（范围 `0–0.99`）。MobileVR 陀螺仪平滑；正常观看保持 `0`。
 - `touchSupport` — 手机端默认 `true`，桌面传感器模拟默认 `false`。单指拖动可调整 MobileVR 的水平朝向和俯仰，陀螺仪继续跟随设备转动。设为 `false` 可以避免镜筒托盘误触导致视角移动。

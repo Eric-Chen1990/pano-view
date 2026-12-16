@@ -141,7 +141,7 @@ export function DirectionalSoundPage() {
         <Tile {...panorama} />
         <Gyro
           ref={gyro}
-          enabled={gyroEnabled && !vr.enabled}
+          enabled={gyroEnabled}
           onAvailable={() => setGyroAvailable(true)}
           onUnavailable={() => setGyroAvailable(false)}
           onDenied={() => setError("Device motion permission was denied.")}
