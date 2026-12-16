@@ -137,6 +137,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
   });
   const availableRef = useRef(false);
   const modeRef = useRef<WebVRMode | null>(null);
+  const mobileEntryYawRef = useRef<number | undefined>(undefined);
   const webXRSessionRef = useRef<XRSession | null>(null);
   const dpdbRequestIdRef = useRef(0);
   const databaseUrlRef = useRef(databaseUrl);
@@ -279,11 +280,14 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
       if (nextMode !== "webxr") {
         setSettings(initializeSettings(screensizePropRef.current, profilePropRef.current, nextMode));
       }
+      const controls = controlsRef.current;
+      if (nextMode === "mobilevr") mobileEntryYawRef.current = controls?.getView().yaw;
+      controls?.cancelGyroReturn();
       modeRef.current = nextMode;
       setMode(nextMode);
       updateWebVRHost(host, { mode: nextMode, mobileOrientation: handheld ? "transitioning" : null });
       if (nextMode === "fake") {
-        controlsRef.current?.setGyroActive(true, "vr");
+        controls?.setGyroActive(true, "vr");
       }
       eventBus.emit("vrenter", { mode: nextMode });
       callbacksRef.current.onEnterVR?.(nextMode);
@@ -775,6 +779,7 @@ export const WebVR = forwardRef<WebVRHandle, WebVRProps>(function WebVR(
         enabled={mode === "mobilevr"}
         friction={friction}
         north={north}
+        vrEntryYaw={mobileEntryYawRef.current}
         onDenied={() => {
           if (!mounted.current) return;
           if (!shouldForwardGyroDenied(

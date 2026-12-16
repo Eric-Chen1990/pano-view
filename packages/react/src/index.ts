@@ -69,7 +69,7 @@ export { PanoGrid } from "./grid/pano-grid";
 export type { PanoGridProps } from "./grid/pano-grid";
 export type { PanoGridProjection } from "./grid/geometry";
 export { Gyro } from "./gyro";
-export type { GyroHandle, GyroProps, GyroTouchMode } from "./gyro";
+export type { GyroHandle, GyroProps, GyroTouchMode, GyroMode, GyroExitMode } from "./gyro";
 export { WebVR } from "./webvr/webvr";
 export { DEFAULT_WEBVR_CHROME_APPEARANCE } from "./webvr/appearance";
 export { WEBVR_PROFILE_IDS, WEBVR_PROFILES } from "./webvr/profiles";

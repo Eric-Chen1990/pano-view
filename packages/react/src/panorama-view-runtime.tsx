@@ -29,7 +29,9 @@ import { Euler, MathUtils, PerspectiveCamera } from "three";
 import {
   reclaimGyroOffsets,
   reduceGyroPitchOffset,
+  resolveGyroExitView,
   resolveGyroResetView,
+  shortestGyroYawDelta,
 } from "./gyro-orientation";
 import {
   createGyroControlClaims,
@@ -37,7 +39,7 @@ import {
   setGyroControlClaim,
   type GyroControlOwner,
 } from "./gyro-control";
-import type { GyroPose, GyroTouchMode } from "./gyro-types";
+import type { GyroExitMode, GyroPose, GyroTouchMode } from "./gyro-types";
 import { GYRO_POSE_EPSILON } from "./gyro-types";
 import type { PanoEventBus } from "./pano-event-bus";
 import type {
@@ -171,6 +173,8 @@ export type PanoramaViewRuntimeHandle = {
   getRotationHold: () => AutoRotateHold | null;
   /** Enables or disables device-orientation control for one owner. */
   setGyroActive: (active: boolean, owner?: GyroControlOwner) => void;
+  releaseOrdinaryGyro: (mode: GyroExitMode, beforeEnable: PanoViewerState, duration: number) => void;
+  cancelGyroReturn: () => void;
   /** Updates the latest device-orientation pose. */
   setGyroPose: (pose: GyroPose) => void;
   /** Drops touch offset and shows the requested yaw and pitch. */
@@ -199,6 +203,7 @@ type ActiveNavigation = {
   duration: number;
   peakFov: number | null;
   profile: NavigationProfile;
+  gyroReturnRoll?: number;
   resolve: (result: PanoViewNavigationResult) => void;
 };
 
@@ -447,6 +452,12 @@ export const PanoramaViewRuntime = forwardRef<
       return;
     }
     activeNavigationRef.current = null;
+    if (navigation.gyroReturnRoll !== undefined) {
+      cameraRollRef.current = 0;
+      targetViewRef.current = { ...viewRef.current };
+      markUserInteraction();
+      markDirty();
+    }
     navigation.resolve({ status: "cancelled" });
   };
 
@@ -555,6 +566,7 @@ export const PanoramaViewRuntime = forwardRef<
   const startNavigation = (
     targetInput: Partial<PanoViewerState>,
     options?: PanoViewNavigationOptions,
+    gyroReturnRoll?: number,
   ): Promise<PanoViewNavigationResult> => {
     if (isIntroInputLocked()) return Promise.resolve({ status: "cancelled" });
     cancelNavigation();
@@ -610,7 +622,7 @@ export const PanoramaViewRuntime = forwardRef<
 
     if (plan.duration === 0) {
       viewRef.current = target;
-      markNavigationHold();
+      if (gyroReturnRoll === undefined) markNavigationHold();
       return Promise.resolve({ status: "completed" });
     }
 
@@ -623,9 +635,35 @@ export const PanoramaViewRuntime = forwardRef<
         duration: plan.duration,
         peakFov: plan.peakFov,
         profile: plan.profile,
+        gyroReturnRoll,
         resolve,
       };
     });
+  };
+
+  const setGyroActive = (active: boolean, owner: GyroControlOwner = "ordinary") => {
+    const { effectiveChanged, wasActive } = setGyroControlClaim(gyroClaimsRef.current, owner, active);
+    const nextActive = gyroViewIsControlled(gyroClaimsRef.current);
+    if (effectiveChanged) pointerRevisionRef.current += 1;
+    if (active && (!wasActive || owner === "vr")) {
+      cancelNavigation();
+      targetViewRef.current = { ...viewRef.current };
+      gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+      gyroPoseDrivingRef.current = false;
+      stopVelocity();
+    }
+    gyroActiveRef.current = nextActive;
+    if (!nextActive && wasActive) {
+      markUserInteraction();
+      gyroPoseDrivingRef.current = false;
+      cameraRollRef.current = 0;
+      gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+      markDirty();
+    }
+  };
+
+  const cancelGyroReturn = () => {
+    if (activeNavigationRef.current?.gyroReturnRoll !== undefined) cancelNavigation();
   };
 
   const lookTo = (
@@ -827,6 +865,7 @@ export const PanoramaViewRuntime = forwardRef<
         refreshLimits();
       },
       setSceneInitialView: (view) => {
+        if (view !== sceneInitialViewRef.current) cancelGyroReturn();
         sceneInitialViewRef.current = view;
       },
       constrainSceneView: (view, sceneLimits) => hardConstrainView(
@@ -972,27 +1011,20 @@ export const PanoramaViewRuntime = forwardRef<
       markUserInteraction,
       getRotationHold: () =>
         rotationHoldRef.current ? { ...rotationHoldRef.current } : null,
-      setGyroActive: (active: boolean, owner: GyroControlOwner = "ordinary") => {
-        const { effectiveChanged, wasActive } = setGyroControlClaim(
-          gyroClaimsRef.current,
-          owner,
-          active,
-        );
-        const nextActive = gyroViewIsControlled(gyroClaimsRef.current);
-        if (effectiveChanged) pointerRevisionRef.current += 1;
-        if (active && (!wasActive || owner === "vr")) {
-          cancelNavigation();
-          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
-          stopVelocity();
-        }
-        gyroActiveRef.current = nextActive;
-        if (!nextActive && wasActive) {
-          markUserInteraction();
-          gyroPoseDrivingRef.current = false;
-          cameraRollRef.current = 0;
-          gyroOffsetRef.current = { yaw: 0, pitch: 0 };
-          markDirty();
-        }
+      setGyroActive,
+      cancelGyroReturn,
+      releaseOrdinaryGyro: (mode, beforeEnable, duration) => {
+        const roll = shortestGyroYawDelta(0, cameraRollRef.current);
+        setGyroActive(false, "ordinary");
+        if (gyroActiveRef.current || xrSessionRef.current || isInteractionLocked()) return;
+        const current = viewRef.current;
+        const target = hardConstrainView(resolveGyroExitView(mode, current, beforeEnable));
+        const shouldAnimate = !prefersReducedMotion() && (roll !== 0 || !viewsEqual(current, target));
+        void startNavigation(target, {
+          duration: shouldAnimate ? duration : 0,
+          easing: "easeInOutCubic",
+          flyOut: false,
+        }, roll);
       },
       setGyroPose: (pose: GyroPose) => {
         if (
@@ -1012,7 +1044,7 @@ export const PanoramaViewRuntime = forwardRef<
           Math.abs(pitchDelta);
         const movement =
           viewMovement + Math.abs(previous.roll - pose.roll);
-        if (movement < GYRO_POSE_EPSILON) {
+        if (gyroPoseDrivingRef.current && movement < GYRO_POSE_EPSILON) {
           return;
         }
 
@@ -1200,6 +1232,9 @@ export const PanoramaViewRuntime = forwardRef<
       };
       const completed = progress === 1;
       viewRef.current = completed ? { ...navigation.target } : nextView;
+      if (navigation.gyroReturnRoll !== undefined) {
+        cameraRollRef.current = navigation.gyroReturnRoll * (1 - easedProgress);
+      }
       eulerRef.current.set(
         MathUtils.degToRad(viewRef.current.pitch),
         MathUtils.degToRad(-viewRef.current.yaw),
@@ -1222,7 +1257,8 @@ export const PanoramaViewRuntime = forwardRef<
 
       if (completed) {
         activeNavigationRef.current = null;
-        markNavigationHold();
+        if (navigation.gyroReturnRoll === undefined) markNavigationHold();
+        else markUserInteraction();
         settledRef.current = true;
         eventBusRef.current.emit("viewsettled", emittedView);
         navigation.resolve({ status: "completed" });

@@ -7,6 +7,7 @@ import {
   createRelativeCalibration,
   deviceOrientationToQuaternion,
   getScreenOrientationAngle,
+  gravityGyroYawOffset,
   gyroFrameShouldContinue,
   gyroPoseAngleDelta,
   gyroSampleShouldWake,
@@ -18,6 +19,7 @@ import {
   quaternionToGyroPoseEuler,
   reclaimGyroOffsets,
   reduceGyroPitchOffset,
+  resolveGyroExitView,
   resolveGyroResetView,
   selectGyroReanchorView,
   shouldReanchorGyro,
@@ -79,22 +81,55 @@ for (const { screen, firstTilt, landscapeTilt } of [
   { screen: 90, firstTilt: 90, landscapeTilt: 90 },
   { screen: 270, firstTilt: -45, landscapeTilt: -90 },
 ]) {
-  test(`MobileVR tracks yaw after opening at screen angle ${screen}° and device tilt ${firstTilt}°`, () => {
+  test(`MobileVR tracks heading with screen angle ${screen}° and opening roll ${firstTilt}°`, () => {
     const activated = mobileSensorPose(screen, firstTilt);
-    const offset = reclaimGyroOffsets(activated.yaw, activated.pitch, 175, 10);
-    const landscapeAngle = landscapeTilt > 0 ? 90 : 270;
+    const offset = { yaw: gravityGyroYawOffset(activated.yaw, 175, false), pitch: 0 };
+    const landscape = landscapeTilt > 0 ? 90 : 270;
+    const level = applyGyroPoseOffset(mobileSensorPose(landscape, landscapeTilt), offset);
+    const turned = applyGyroPoseOffset(mobileSensorPose(landscape, landscapeTilt, 20), offset);
+    const tilted = applyGyroPoseOffset(mobileSensorPose(landscape, landscapeTilt * 0.8), offset);
+    assert.ok(Math.abs(shortestGyroYawDelta(175, level.yaw)) < 1);
+    assert.ok(Math.abs(shortestGyroYawDelta(level.yaw, turned.yaw) - 20) < 1);
+    assert.ok(Math.abs(turned.pitch - level.pitch) < 1);
+    assert.ok(Math.abs(tilted.roll + landscapeTilt * 0.2) < 1);
+  });
+}
+
+for (const landscapeAngle of [90, 270]) {
+  test(`MobileVR levels the view after opening face down and rotating to ${landscapeAngle}°`, () => {
+    const activated = quaternionToGyroPose(deviceOrientationToQuaternion(
+      { alpha: 0, beta: 45, gamma: 0 }, 0, new Quaternion(),
+    ));
+    const offset = { yaw: gravityGyroYawOffset(activated.yaw, 175, false), pitch: 0 };
+    const opening = applyGyroPoseOffset(activated, offset);
+    const landscapeTilt = landscapeAngle === 90 ? 90 : -90;
     const level = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt), offset);
     const turned = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt, 20), offset);
     const tilted = applyGyroPoseOffset(mobileSensorPose(landscapeAngle, landscapeTilt * 0.8), offset);
 
     assert.ok(Math.abs(shortestGyroYawDelta(175, level.yaw)) < 1);
-    assert.ok(Math.abs(level.pitch - 10) < 1);
+    assert.ok(Math.abs(opening.pitch + 45) < 1);
+    assert.ok(Math.abs(level.pitch) < 1);
     assert.ok(Math.abs(level.roll) < 1);
     assert.ok(Math.abs(shortestGyroYawDelta(level.yaw, turned.yaw) - 20) < 1);
     assert.ok(Math.abs(turned.pitch - level.pitch) < 1);
     assert.ok(Math.abs(tilted.roll + landscapeTilt * 0.2) < 1);
   });
 }
+
+test("compass heading and gravity pitch do not depend on the opening view", () => {
+  const pose = { yaw: -70, pitch: 33, roll: 12 };
+  const offset = { yaw: gravityGyroYawOffset(pose.yaw, 175, true), pitch: 0 };
+  assert.deepEqual(applyGyroPoseOffset(pose, offset), pose);
+});
+
+test("ordinary gyro exit can level, keep or restore the view", () => {
+  const current = { yaw: -170, pitch: -45, fov: 48 };
+  const before = { yaw: 175, pitch: 12, fov: 70 };
+  assert.deepEqual(resolveGyroExitView("level", current, before), { ...current, pitch: 0 });
+  assert.deepEqual(resolveGyroExitView("keep", current, before), current);
+  assert.deepEqual(resolveGyroExitView("restore", current, before), before);
+});
 
 function ordinaryDevice(screenAngle: number, tilt: number, yaw = 0) {
   const left = screenAngle !== 270;
