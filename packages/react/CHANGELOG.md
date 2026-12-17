@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 6.3.0
+
+### Minor Changes
+
+- Add optional `hitArea` on image hotspots. `"content"` uses the padded opaque bounding box so pointer hits include transparent gaps inside that box. `"alpha"` stays the default and keeps hits on opaque texels only.
+
 ## 6.2.0
 
 ### Minor Changes
