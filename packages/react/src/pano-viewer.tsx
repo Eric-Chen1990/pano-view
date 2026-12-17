@@ -1032,6 +1032,8 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
 
     const rootStyle = useMemo<CSSProperties>(
       () => ({
+        // Keep hotspot HTML, dialogs, and chrome below host UI outside this viewer.
+        isolation: "isolate",
         overflow: "hidden",
         position: "relative",
         ...style,
