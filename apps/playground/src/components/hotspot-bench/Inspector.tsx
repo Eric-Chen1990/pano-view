@@ -22,6 +22,7 @@ import {
 import { AudioFields } from "./fields/AudioFields";
 import { GraphicFields } from "./fields/GraphicFields";
 import { IframeFields } from "./fields/IframeFields";
+import { ImageFields } from "./fields/ImageFields";
 import { PolygonDraftFields } from "./fields/PolygonDraftFields";
 import { PolygonFields } from "./fields/PolygonFields";
 import { PolylineFields } from "./fields/PolylineFields";
@@ -457,14 +458,11 @@ function SelectedHotspotFields({
       />
 
       {selected.type === "image" ? (
-        <label className={fieldWideClassName}>
-          <span className={fieldLabelClassName}>{t("Image URL")}</span>
-          <input
-            className={fieldInputClassName}
-            onChange={(event) => onUpdateImageSource(selected.id, event.currentTarget.value)}
-            value={selected.src}
-          />
-        </label>
+        <ImageFields
+          hotspot={selected}
+          onChangeSource={(src) => onUpdateImageSource(selected.id, src)}
+          onChange={(patch) => onUpdateHotspot(selected.id, patch)}
+        />
       ) : selected.type === "graphic" ? (
         <GraphicFields
           hotspot={selected}

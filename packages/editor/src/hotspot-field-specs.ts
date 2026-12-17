@@ -45,6 +45,26 @@ const descriptions: Record<string, { label: string; help: string }> = {
     label: "Rotation (°)",
     help: "Clockwise rotation in degrees around the hotspot center. Negative values rotate counterclockwise.",
   },
+  "anchor.x": {
+    label: "Anchor X (0–1)",
+    help: "Horizontal image point kept at the hotspot position. 0 is the left edge, 1 is the right. Defaults to 0.5.",
+  },
+  "anchor.y": {
+    label: "Anchor Y (0–1)",
+    help: "Vertical image point kept at the hotspot position. 0 is the top edge, 1 is the bottom. Defaults to 0.5.",
+  },
+  "animation.preset": {
+    label: "Animation preset",
+    help: "Looped motion for a single-point image hotspot. Choose None to keep the image still. Motion plays in Preview.",
+  },
+  "animation.periodMs": {
+    label: "Animation period (ms)",
+    help: "Full loop duration including any pause, in milliseconds. Must be greater than zero.",
+  },
+  "animation.intensity": {
+    label: "Animation intensity (0–1)",
+    help: "How strong the motion is, from 0 (still) to 1 (full preset amplitude). Defaults to 0.5.",
+  },
   opacity: {
     label: "Opacity",
     help: "A value from 0 (fully transparent) to 1 (fully opaque).",
@@ -460,8 +480,22 @@ export function hotspotFieldSpec(spec: FieldSpec): FieldSpec {
       metadata: "Metadata only",
       auto: "Preload media",
     };
+  if (name === "animation.preset")
+    labels = {
+      none: "None",
+      breathe: "Breathe",
+      swing: "Swing",
+      pulse: "Double pulse",
+      shake: "Shake",
+    };
   if (name === "whiteSpace")
     labels = { normal: "Wrap to fit", nowrap: "Do not wrap" };
+  if (name === "anchor.x" || name === "anchor.y" || name === "animation.intensity") {
+    number = { ...number, min: 0, max: 1 };
+  }
+  if (name === "animation.periodMs") {
+    number = { ...number, exclusiveMin: 0 };
+  }
   if (["align", "verticalAlign"].includes(name))
     labels = {
       left: "Left",

@@ -6,6 +6,7 @@ import { vector3ToPanoPosition } from "./coordinates";
 import { createSurfaceQuaternion, HotspotAnchor } from "./hotspot-anchor";
 import { HotspotPlane } from "./hotspot-plane";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
+import type { ImageHotspotAnimation } from "./image-animation";
 import type { HotspotCommonProps, HotspotCornerProps, HotspotCorners } from "./types";
 
 type Props = HotspotCommonProps & HotspotCornerProps & {
@@ -13,6 +14,7 @@ type Props = HotspotCommonProps & HotspotCornerProps & {
   height: number;
   map: Texture | null;
   chromaKey?: HotspotChromaKey;
+  animation?: ImageHotspotAnimation;
 };
 
 export function createCornerMediaQuad(corners: HotspotCorners) {
@@ -50,6 +52,10 @@ function CornerMediaPlane({
   map,
   chromaKey,
   renderOrder = 0,
+  // Corner quads use their own geometry center; image anchors and presets do not apply.
+  animation: _animation,
+  anchor: _anchor,
+  animationScale: _animationScale,
   ...anchorProps
 }: Props & { corners: HotspotCorners }) {
   const quad = useMemo(() => createCornerMediaQuad(corners), [corners]);

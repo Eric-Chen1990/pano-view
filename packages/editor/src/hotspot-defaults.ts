@@ -20,6 +20,8 @@ const common: Record<string, unknown> = {
   tooltipTrigger: "always",
   tooltipPlacement: "top",
   tooltipOffset: DEFAULT_HOTSPOT_TOOLTIP_OFFSET,
+  "anchor.x": 0.5,
+  "anchor.y": 0.5,
 };
 
 // Mirror the concrete viewer components, not the editor's creation presets.
@@ -27,7 +29,12 @@ const content: Record<
   ProjectHotspotDefinition["type"],
   Record<string, unknown>
 > = {
-  image: { width: 12, height: 8 },
+  image: {
+    width: 12,
+    height: 8,
+    "animation.preset": "none",
+    "animation.intensity": 0.5,
+  },
   portal: {
     width: 10, height: 16, mode: "surface", scaleMode: "fov", shape: "rectangle",
     "frame.color": "#87ddd4", "frame.thickness": 0.04,

@@ -27,7 +27,10 @@ import {
 
 export type HotspotPatch = Partial<
   Omit<EditorHotspot, "id" | "type" | "graphic">
->;
+> & {
+  // Image-only field; omitted from the union Partial above.
+  animation?: Extract<EditorHotspot, { type: "image" }>["animation"];
+};
 export type SequencePatch = Partial<
   Omit<Extract<EditorHotspot, { type: "sequence" }>, "id" | "type">
 >;

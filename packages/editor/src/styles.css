@@ -892,6 +892,65 @@
   background: var(--pne-panel);
   font-variant-numeric: tabular-nums;
 }
+.pne-image-anchor-preview {
+  position: relative;
+  width: 100%;
+  max-width: 22rem;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--pne-border);
+  border-radius: 6px;
+  background: var(--pne-bg);
+  overflow: hidden;
+  touch-action: none;
+}
+.pne-image-anchor-preview-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: crosshair;
+  user-select: none;
+}
+.pne-image-anchor-marker {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #ffb300;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.pne-image-anchor-marker::before,
+.pne-image-anchor-marker::after {
+  content: "";
+  position: absolute;
+  background: #ffb300;
+  left: 50%;
+  top: 50%;
+}
+.pne-image-anchor-marker::before {
+  width: 1px;
+  height: 22px;
+  margin: -11px 0 0 -0.5px;
+}
+.pne-image-anchor-marker::after {
+  width: 22px;
+  height: 1px;
+  margin: -0.5px 0 0 -11px;
+}
+.pne-image-anchor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 22rem;
+}
+.pne-image-anchor-grid .pne-icon-button {
+  min-height: 2rem;
+  padding: 4px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .pne-inspector textarea {
   font-family: ui-monospace, monospace;
   font-size: 11px;

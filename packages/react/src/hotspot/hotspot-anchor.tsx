@@ -20,8 +20,14 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
+import {
+  resolveImageHotspotAnimation,
+  sampleImageHotspotAnimation,
+  type ImageHotspotAnimation,
+} from "./image-animation";
 import { useHotspotSizingContext } from "./sizing-context";
 import {
   Box3,
@@ -68,7 +74,13 @@ import {
 } from "./hotspot-tooltip";
 import { HotspotTargetRegistryContext } from "./target-registry";
 import { hotspotProjectionFramePriority } from "../frame-priority";
-import { applyHotspotTransform, resolveFloatingHotspotDistance, selectionFrameScale } from "./transform";
+import {
+  applyHotspotTransform,
+  hotspotAnimatedWorldSize,
+  hotspotContentOffset,
+  resolveFloatingHotspotDistance,
+  selectionFrameScale,
+} from "./transform";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
 import {
   acceptsHotspotPointerEvents,
@@ -94,6 +106,22 @@ function readCoarsePointer(): boolean {
     return false;
   }
   return window.matchMedia(COARSE_POINTER_QUERY).matches;
+}
+
+function subscribeReducedMotion(onStoreChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => undefined;
+  }
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function reducedMotionSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 const DRAG_EPSILON_DEGREES = 0.001;
 const SELECTION_BORDER_WIDTH = 3;
@@ -163,6 +191,8 @@ type DragState = {
 export type HotspotAnchorProps = Omit<HotspotCommonProps, "opacity"> & {
   width: number;
   height: number;
+  /** Built-in looped motion for single-point image hotspots. */
+  animation?: ImageHotspotAnimation;
   /** Internal escape hatch for world-space children such as polygons. */
   useAngularScale?: boolean;
   focusContent?: ReactNode;
@@ -319,9 +349,15 @@ function resolveTooltipLocalBounds(
   group: Object3D,
   anchor: Object3D,
   useAngularScale: boolean,
+  contentOffset: { x: number; y: number },
 ): TooltipLocalBounds | null {
   if (useAngularScale) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+    return {
+      minX: contentOffset.x - 0.5,
+      maxX: contentOffset.x + 0.5,
+      minY: contentOffset.y - 0.5,
+      maxY: contentOffset.y + 0.5,
+    };
   }
   group.updateMatrixWorld(true);
   TOOLTIP_WORLD_BOX.makeEmpty();
@@ -497,9 +533,15 @@ function updateTooltipAnchor(
   useAngularScale: boolean,
   camera: Camera,
   viewport: ViewportSize,
+  contentOffset: { x: number; y: number },
 ) {
   group.updateMatrixWorld(true);
-  const bounds = resolveTooltipLocalBounds(group, anchor, useAngularScale);
+  const bounds = resolveTooltipLocalBounds(
+    group,
+    anchor,
+    useAngularScale,
+    contentOffset,
+  );
   if (
     bounds &&
     setTooltipAnchorFromScreenBounds(
@@ -524,7 +566,14 @@ function updateTooltipAnchor(
     );
     return;
   }
-  setTooltipAnchorOnLocalBox(anchor, placement, -0.5, 0.5, -0.5, 0.5);
+  setTooltipAnchorOnLocalBox(
+    anchor,
+    placement,
+    contentOffset.x - 0.5,
+    contentOffset.x + 0.5,
+    contentOffset.y - 0.5,
+    contentOffset.y + 0.5,
+  );
 }
 
 function placeSelectionFrame(
@@ -558,6 +607,9 @@ export function HotspotAnchor({
   width,
   height,
   scale = 1,
+  animationScale = 1,
+  animation,
+  anchor,
   useAngularScale = true,
   focusContent,
   selectionContent,
@@ -601,13 +653,24 @@ export function HotspotAnchor({
   const hotspotTargetRegistry = useContext(HotspotTargetRegistryContext);
   const eventBus = useContext(PanoEventBusContext);
   const cursorApi = usePanoCursor();
-  const { camera, gl, size } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
   const compareHost = useContext(CompareHostContext);
   const sizingContext = useHotspotSizingContext();
   const resolvedSizing = useMemo(
     () => resolveHotspotSizing(sizing, sizingContext.project, sizingContext.viewer),
     [sizing, sizingContext.project, sizingContext.viewer],
   );
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    reducedMotionSnapshot,
+    () => false,
+  );
+  const resolvedMotion = useMemo(
+    () => (visible ? resolveImageHotspotAnimation(animation) : null),
+    [animation, visible],
+  );
+  const motionActive = Boolean(resolvedMotion) && !reducedMotion;
+  const animationClockRef = useRef(0);
   const [coarsePointer, setCoarsePointer] = useState(readCoarsePointer);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -647,6 +710,10 @@ export function HotspotAnchor({
   const leveledPosition = toLeveledPanoPosition(normalizedPosition, correction);
   const sourcePositionFromRay = (direction: Vector3) =>
     toSourcePanoPosition(vector3ToPanoPosition(direction), correction);
+  const contentOffset = useMemo(
+    () => hotspotContentOffset(anchor),
+    [anchor?.x, anchor?.y],
+  );
 
   useEffect(() => {
     if (!hotspotTargetRegistry) {
@@ -660,10 +727,25 @@ export function HotspotAnchor({
       const direction = (x: number, y: number) => vector3ToPanoPosition(
         new Vector3(x, y, 0).applyMatrix4(group.matrixWorld).sub(cameraOrigin),
       );
-      return [direction(-0.5, 0.5), direction(0.5, 0.5), direction(0.5, -0.5), direction(-0.5, -0.5)];
+      const { x: ox, y: oy } = contentOffset;
+      return [
+        direction(ox - 0.5, oy + 0.5),
+        direction(ox + 0.5, oy + 0.5),
+        direction(ox + 0.5, oy - 0.5),
+        direction(ox - 0.5, oy - 0.5),
+      ];
     };
     return hotspotTargetRegistry.register(id, leveledPosition, captureRectangle ? getCorners : undefined);
-  }, [hotspotTargetRegistry, id, leveledPosition.pitch, leveledPosition.yaw, camera, captureRectangle]);
+  }, [
+    hotspotTargetRegistry,
+    id,
+    leveledPosition.pitch,
+    leveledPosition.yaw,
+    camera,
+    captureRectangle,
+    contentOffset.x,
+    contentOffset.y,
+  ]);
   const rendering =
     internalOrientation && internalPlacement
       ? { orientation: internalOrientation, placement: internalPlacement }
@@ -672,6 +754,9 @@ export function HotspotAnchor({
   const effectiveScaleMode = hotspotScaleMode(orientation, scaleMode);
   const effectiveTooltipScaleMode = resolveTooltipScaleMode(tooltipMode, tooltipScaleMode, effectiveScaleMode);
   const resolvedScale = resolveScale(scale);
+  const resolvedAnimationScale = resolveScale(animationScale);
+  const sampleMotion = (elapsedMs: number) =>
+    sampleImageHotspotAnimation(animation, elapsedMs, reducedMotion || !visible);
   const scaledWidth = width * resolvedScale;
   const scaledHeight = height * resolvedScale;
   const floatingBillboard = orientation === "billboard" && placement === "floating" && useAngularScale;
@@ -681,8 +766,8 @@ export function HotspotAnchor({
     : resolveFloatingHotspotDistance(distance, maximumDistance, inVR && floatingBillboard);
   const worldPosition = useMemo(
     () => {
-      const anchor = panoPositionToVector3(normalizedPosition, resolvedDistance);
-      return rotationToWorld ? anchor.applyQuaternion(rotationToWorld) : anchor;
+      const point = panoPositionToVector3(normalizedPosition, resolvedDistance);
+      return rotationToWorld ? point.applyQuaternion(rotationToWorld) : point;
     },
     [normalizedPosition.pitch, normalizedPosition.yaw, resolvedDistance, rotationToWorld],
   );
@@ -710,8 +795,26 @@ export function HotspotAnchor({
     });
   };
   const layoutSizingFactor = sizingFactorForViewport(size);
-  const sizedWorldWidth = worldWidth * layoutSizingFactor;
-  const sizedWorldHeight = worldHeight * layoutSizingFactor;
+  const layoutMotion = sampleMotion(animationClockRef.current);
+  const layoutAnimationScale = resolvedAnimationScale * layoutMotion.animationScale;
+  const layoutRotation = rotation + layoutMotion.rotationOffset;
+  const sizedWorldWidth = hotspotAnimatedWorldSize(
+    worldWidth,
+    layoutSizingFactor,
+    layoutAnimationScale,
+  );
+  const sizedWorldHeight = hotspotAnimatedWorldSize(
+    worldHeight,
+    layoutSizingFactor,
+    layoutAnimationScale,
+  );
+
+  useEffect(() => {
+    if (!motionActive) {
+      animationClockRef.current = 0;
+    }
+    invalidate();
+  }, [invalidate, motionActive, resolvedMotion?.periodMs, resolvedMotion?.intensity, resolvedMotion?.preset]);
   const focusGeometry = useMemo(() => {
     const planeGeometry = new PlaneGeometry(1, 1);
     const geometry = new EdgesGeometry(planeGeometry);
@@ -841,7 +944,7 @@ export function HotspotAnchor({
       camera,
       orientation,
       surfaceQuaternion,
-      rotation,
+      layoutRotation,
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
@@ -858,18 +961,21 @@ export function HotspotAnchor({
         useAngularScale,
         camera,
         size,
+        contentOffset,
       );
     }
   }, [
     camera,
     coarsePointer,
+    contentOffset,
     floatingBillboard,
     inVR,
+    layoutAnimationScale,
+    layoutRotation,
     orientation,
     referenceFov,
     resolvedDistance,
     resolvedSizing,
-    rotation,
     effectiveScaleMode,
     size,
     selected,
@@ -881,12 +987,19 @@ export function HotspotAnchor({
     useAngularScale,
   ]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const pane = compareHost?.getPane(state.camera, state.size, gl.getPixelRatio(), "before");
     const group = groupRef.current;
     if (!group) {
       return;
     }
+    if (motionActive) {
+      animationClockRef.current += Math.max(0, delta) * 1000;
+      invalidate();
+    }
+    const motion = sampleMotion(animationClockRef.current);
+    const frameAnimationScale = resolvedAnimationScale * motion.animationScale;
+    const frameRotation = rotation + motion.rotationOffset;
     const vrView = webVRRuntime && getWebVRHotspotView(webVRRuntime, gl.xr.isPresenting);
     const presenting = inVR || gl.xr.isPresenting || Boolean(vrView);
     const readyView = vrView?.projectionScaleY ? vrView : null;
@@ -900,12 +1013,12 @@ export function HotspotAnchor({
       view,
       orientation,
       surfaceQuaternion,
-      rotation,
+      frameRotation,
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
-      worldWidth * frameSizingFactor,
-      worldHeight * frameSizingFactor,
+      hotspotAnimatedWorldSize(worldWidth, frameSizingFactor, frameAnimationScale),
+      hotspotAnimatedWorldSize(worldHeight, frameSizingFactor, frameAnimationScale),
       resolvedDistance,
       floatingBillboard ? readyView?.projectionScaleY ?? undefined : undefined,
     );
@@ -923,6 +1036,7 @@ export function HotspotAnchor({
         useAngularScale,
         readyView ? view : pane?.camera ?? view,
         viewport,
+        contentOffset,
       );
     }
   }, hotspotProjectionFramePriority(vrMode));
@@ -1183,29 +1297,31 @@ export function HotspotAnchor({
         endDragRef.current(event.nativeEvent, true);
       } : undefined}
     >
-      {focused ? (focusContent ?? (
-        <lineSegments
-          geometry={focusGeometry}
-          position={[0, 0, 0.01]}
-          renderOrder={renderOrder + 1}
-          scale={[1.12, 1.12, 1]}
-        >
-          <lineBasicMaterial color="#f5fbfc" depthTest={false} />
-        </lineSegments>
-      )) : null}
-      {children}
-      {selected ? selectionContent : null}
-      {selected && useAngularScale ? (
-        <group ref={selectionFrameRef}>
-          <HotspotStrokeLine
-            points={SELECTION_BORDER_POINTS}
-            color="#ffb300"
-            lineWidth={SELECTION_BORDER_WIDTH}
-            opacity={1}
+      <group position={[contentOffset.x, contentOffset.y, 0]}>
+        {focused ? (focusContent ?? (
+          <lineSegments
+            geometry={focusGeometry}
+            position={[0, 0, 0.01]}
             renderOrder={renderOrder + 1}
-          />
-        </group>
-      ) : null}
+            scale={[1.12, 1.12, 1]}
+          >
+            <lineBasicMaterial color="#f5fbfc" depthTest={false} />
+          </lineSegments>
+        )) : null}
+        {children}
+        {selected ? selectionContent : null}
+        {selected && useAngularScale ? (
+          <group ref={selectionFrameRef}>
+            <HotspotStrokeLine
+              points={SELECTION_BORDER_POINTS}
+              color="#ffb300"
+              lineWidth={SELECTION_BORDER_WIDTH}
+              opacity={1}
+              renderOrder={renderOrder + 1}
+            />
+          </group>
+        ) : null}
+      </group>
       {tooltipOpen && tooltipContent ? (
         <group ref={tooltipAnchorRef}>
           <HotspotTooltip

@@ -376,6 +376,30 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "animationScale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Multiplier applied after cross-device size compensation. Prefer this over scale for pulse-style animation."
+        },
+        "anchor": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Normalized image X. 0 is left, 1 is right. Defaults to 0.5."
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Normalized image Y. 0 is top, 1 is bottom. Defaults to 0.5."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Image point kept at position. (0, 0) is top-left; omit for the geometric center."
         }
       },
       "required": [
@@ -901,6 +925,36 @@
                     "color"
                   ],
                   "additionalProperties": false
+                },
+                "animation": {
+                  "type": "object",
+                  "properties": {
+                    "preset": {
+                      "enum": [
+                        "breathe",
+                        "swing",
+                        "pulse",
+                        "shake"
+                      ],
+                      "description": "Built-in looped motion. Applied only for single-point image hotspots without corners."
+                    },
+                    "periodMs": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Full cycle including rest, in milliseconds. Defaults depend on the preset."
+                    },
+                    "intensity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Motion strength from 0 to 1. Defaults to 0.5."
+                    }
+                  },
+                  "required": [
+                    "preset"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Looped image motion. Distinct from callout reveal animation."
                 }
               },
               "required": [

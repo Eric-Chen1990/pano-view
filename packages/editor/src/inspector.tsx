@@ -4,6 +4,8 @@ import type { PanoCustomActionDefinition } from "./custom-actions";
 import type { ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { CornerFields } from "./corner-fields";
 import { HotspotActionEditor } from "./hotspot-action-editor";
+import { ImageAnchorFields } from "./image-anchor-fields";
+import { ImageAnimationFields } from "./image-animation-fields";
 import { useState } from "react";
 import {
   DEFAULT_HOTSPOT_TOOLTIP_APPEARANCE,
@@ -309,6 +311,16 @@ export function HotspotInspector({
               <div className="pne-fields">
                 {fields(portal ? [] : contentFields[hotspot.type] ?? [])}
                 {fields(graphicFields)}
+                {hotspot.type === "image" ? (
+                  <ImageAnimationFields
+                    hotspot={hotspot}
+                    disabled={Boolean(hotspot.corners)}
+                    onChange={onChange}
+                    onBegin={onBegin}
+                    onEnd={onEnd}
+                    t={t}
+                  />
+                ) : null}
                 {(hotspot.type === "image" || hotspot.type === "video") && (
                   <ChromaKeyFields hotspot={hotspot} onChange={key => update("chromaKey", key)}
                     onBegin={onBegin} onEnd={onEnd} resolveMediaUrl={resolveMediaUrl} t={t} />
@@ -326,6 +338,17 @@ export function HotspotInspector({
                 <CornerFields
                   hotspot={hotspot}
                   getRectangleCorners={getRectangleCorners}
+                  onChange={onChange}
+                  onBegin={onBegin}
+                  onEnd={onEnd}
+                  t={t}
+                />
+              ) : null}
+              {hotspot.type === "image" ? (
+                <ImageAnchorFields
+                  hotspot={hotspot}
+                  previewUrl={resolveMediaUrl?.(hotspot.src) ?? hotspot.src}
+                  disabled={Boolean(hotspot.corners)}
                   onChange={onChange}
                   onBegin={onBegin}
                   onEnd={onEnd}

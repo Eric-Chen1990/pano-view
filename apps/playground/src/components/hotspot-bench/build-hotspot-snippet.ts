@@ -58,6 +58,7 @@ function pointBaseProps(hotspot: EditorHotspot) {
     opacity: hotspot.opacity === 1 ? undefined : hotspot.opacity,
     visible: hotspot.visible ? undefined : false,
     pointerEvents: hotspot.pointerEvents === "auto" ? undefined : hotspot.pointerEvents,
+    anchor: hotspot.anchor,
     tooltip: hotspot.tooltip,
     tooltipTrigger: hotspot.tooltipTrigger,
     tooltipPlacement: hotspot.tooltipPlacement,
@@ -75,6 +76,7 @@ function buildPointHotspotSnippet(hotspot: EditorHotspot) {
       return wrapSnippet("ImageHotspot", "image", {
         ...base,
         src: hotspot.src,
+        animation: hotspot.animation,
       });
     case "graphic":
       return wrapSnippet("GraphicHotspot", "graphic", {

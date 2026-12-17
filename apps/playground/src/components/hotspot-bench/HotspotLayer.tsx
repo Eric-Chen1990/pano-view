@@ -126,7 +126,15 @@ export const HotspotLayer = memo(function HotspotLayer() {
         };
 
         if (hotspot.type === "image") {
-          return <ImageHotspot key={hotspot.id} {...sharedProps} src={hotspot.src} />;
+          return (
+            <ImageHotspot
+              key={hotspot.id}
+              {...sharedProps}
+              src={hotspot.src}
+              anchor={hotspot.anchor}
+              animation={hotspot.animation}
+            />
+          );
         }
         if (hotspot.type === "graphic") {
           return (

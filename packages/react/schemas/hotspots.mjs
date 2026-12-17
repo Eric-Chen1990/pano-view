@@ -54,6 +54,10 @@ const hotspotSizing = {
   description: "Cross-device floating hotspot size compensation. false disables; an object enables with optional overrides.",
 };
 const placement = { position: ref("Position"), width: positive, height: positive, scale: positive, rotation: number };
+const imageAnchor = object({
+  x: { ...unit, description: "Normalized image X. 0 is left, 1 is right. Defaults to 0.5." },
+  y: { ...unit, description: "Normalized image Y. 0 is top, 1 is bottom. Defaults to 0.5." },
+});
 const point = object({
   ...placement,
   mode: orientation,
@@ -62,7 +66,30 @@ const point = object({
   referenceFov: positive,
   sizing: ref("HotspotSizing"),
   opacity: unit,
+  animationScale: {
+    ...positive,
+    description: "Multiplier applied after cross-device size compensation. Prefer this over scale for pulse-style animation.",
+  },
+  anchor: {
+    ...imageAnchor,
+    description: "Image point kept at position. (0, 0) is top-left; omit for the geometric center.",
+  },
 }, ["position"]);
+
+const imageAnimation = object({
+  preset: {
+    ...choice("breathe", "swing", "pulse", "shake"),
+    description: "Built-in looped motion. Applied only for single-point image hotspots without corners.",
+  },
+  periodMs: {
+    ...positive,
+    description: "Full cycle including rest, in milliseconds. Defaults depend on the preset.",
+  },
+  intensity: {
+    ...unit,
+    description: "Motion strength from 0 to 1. Defaults to 0.5.",
+  },
+}, ["preset"]);
 
 const mediaPlacement = {
   corners: array(ref("Position"), {
@@ -140,7 +167,14 @@ export const hotspotDefinitions = {
     ...open(base),
     unevaluatedProperties: false,
     oneOf: [
-      hotspot("image", { src: nonblank, ...mediaPlacement }, ["src"]),
+      hotspot("image", {
+        src: nonblank,
+        ...mediaPlacement,
+        animation: {
+          ...imageAnimation,
+          description: "Looped image motion. Distinct from callout reveal animation.",
+        },
+      }, ["src"]),
       hotspot("portal", {
         ...placement,
         shape: choice("rectangle", "circle", "ellipse"),

@@ -10,6 +10,7 @@ import {
   resolveHotspotSizing,
   tooltipScaleMode,
 } from "../../../shared/hotspot-rendering";
+import { hotspotAnimatedWorldSize } from "../src/hotspot/transform";
 import {
   spatialTooltipWorldMatrix,
   tooltipScreenMatrix,
@@ -122,6 +123,45 @@ test("hotspot sizing boosts small floating markers and leaves large ones alone",
   assert.ok(uncapped > limited);
   assert.ok(limited > 1);
   assert.ok(longPx * limited <= 50 + 1e-6);
+});
+
+test("animation scale applies after mobile sizing so pulse keeps its amplitude", () => {
+  const referenceFov = 100;
+  const viewportHeight = 667;
+  const viewportWidth = 375;
+  const heightDeg = 16 * (90 / 165);
+  const widthDeg = 16;
+  const shortPx = projectedHotspotPixels(heightDeg, referenceFov, viewportHeight);
+  assert.ok(shortPx > 0 && shortPx < 44);
+  const sizingFactor = hotspotSizingScaleFactor({
+    widthDeg,
+    heightDeg,
+    referenceFov,
+    viewportWidth,
+    viewportHeight,
+    coarsePointer: true,
+    sizing: resolveHotspotSizing(),
+  });
+  const compensatedPx = shortPx * sizingFactor;
+  assert.ok(Math.abs(compensatedPx - 44) < 1e-6 || sizingFactor === 2);
+  const pulsedPx = shortPx * hotspotAnimatedWorldSize(1, sizingFactor, 0.9);
+  assert.ok(Math.abs(pulsedPx - compensatedPx * 0.9) < 1e-6);
+  assert.ok(pulsedPx < compensatedPx);
+  // Feeding the pulse into `scale` before sizing would re-boost toward 44px.
+  const wrongFactor = hotspotSizingScaleFactor({
+    widthDeg: widthDeg * 0.9,
+    heightDeg: heightDeg * 0.9,
+    referenceFov,
+    viewportWidth,
+    viewportHeight,
+    coarsePointer: true,
+    sizing: resolveHotspotSizing(),
+  });
+  const wrongPx =
+    projectedHotspotPixels(heightDeg * 0.9, referenceFov, viewportHeight) *
+    wrongFactor;
+  assert.ok(Math.abs(wrongPx - 44) < 1e-6 || wrongFactor === 2);
+  assert.ok(pulsedPx < wrongPx - 1);
 });
 
 test("project and hotspot sizing round-trip through parsePanoProject", () => {
