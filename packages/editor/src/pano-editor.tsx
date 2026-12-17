@@ -28,7 +28,7 @@ import {
   IconTrash,
   IconUndo,
 } from "./icons";
-import { PanelSplitter } from "./panel-splitter";
+import { EDITOR_CUSTOM_PANEL_MIN_WIDTH, PanelSplitter } from "./panel-splitter";
 import {
   useEffect,
   useId,
@@ -186,7 +186,19 @@ export function PanoEditor(props: PanoEditorProps) {
   const moreRef = useRef<HTMLDivElement>(null);
   const [libraryWidth, setLibraryWidth] = useState(252);
   const [inspectorWidth, setInspectorWidth] = useState(286);
+  const [customPanelWidths, setCustomPanelWidths] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const sync = () => {
+      setCustomPanelWidths(root.clientWidth >= EDITOR_CUSTOM_PANEL_MIN_WIDTH);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
   const [task] = useState(() => new ImportTask());
   const alive = useRef(true);
   const generation = useRef(0);
@@ -1620,10 +1632,14 @@ export function PanoEditor(props: PanoEditorProps) {
       ) : null}
       <div
         className={`pne-workspace ${preview ? "pne-preview" : ""}`}
-        style={{
-          ["--pne-library-width" as string]: `${libraryWidth}px`,
-          ["--pne-inspector-width" as string]: `${inspectorWidth}px`,
-        }}
+        style={
+          customPanelWidths
+            ? {
+                ["--pne-library-width" as string]: `${libraryWidth}px`,
+                ["--pne-inspector-width" as string]: `${inspectorWidth}px`,
+              }
+            : undefined
+        }
       >
         {!preview ? (
           <nav className="pne-icon-rail" aria-label={t("Project library")}>
@@ -1795,6 +1811,7 @@ export function PanoEditor(props: PanoEditorProps) {
             cssVar="--pne-library-width"
             label={t("Resize library")}
             onChange={setLibraryWidth}
+            applyCssVars={customPanelWidths}
           />
         ) : null}
         <section className="pne-center" aria-label={t("Tour editor")}>
@@ -1923,6 +1940,7 @@ export function PanoEditor(props: PanoEditorProps) {
             cssVar="--pne-inspector-width"
             label={t("Resize inspector")}
             onChange={setInspectorWidth}
+            applyCssVars={customPanelWidths}
           />
         ) : null}
         {!preview ? (

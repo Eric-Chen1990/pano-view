@@ -24,6 +24,7 @@ import {
   getTextureAnisotropy,
 } from "../renderer-capabilities";
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
+import { hotspotProjectionFramePriority } from "./frame-priority";
 import {
   calloutAccentShiftX,
   resolveCalloutAppearance,
@@ -305,7 +306,7 @@ export function SpatialCallout({
     } else if (cardMesh.current) {
       cardMesh.current.visible = false;
     }
-  }, runtime?.mode === "webxr" ? -70 : -0.25);
+  }, hotspotProjectionFramePriority(runtime?.mode));
 
   return (
     <>

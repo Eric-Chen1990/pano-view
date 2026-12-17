@@ -149,7 +149,8 @@ function ProjectedHtml({
     );
     updatePosition();
   });
-  useFrame(updatePosition);
+  // After PanoramaViewRuntime (0) and before WebGPUFrame (1), matching HotspotAnchor.
+  useFrame(updatePosition, 0.5);
   return <group ref={group} />;
 }
 

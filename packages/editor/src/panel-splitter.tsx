@@ -6,6 +6,9 @@ import {
   type PointerEvent,
 } from "react";
 
+/** Matches `@container pano-editor (max-width: 950px)` where CSS owns panel widths. */
+export const EDITOR_CUSTOM_PANEL_MIN_WIDTH = 951;
+
 export function PanelSplitter({
   side,
   value,
@@ -15,6 +18,7 @@ export function PanelSplitter({
   cssVar,
   label,
   onChange,
+  applyCssVars = true,
 }: {
   side: "library" | "inspector";
   value: number;
@@ -24,6 +28,8 @@ export function PanelSplitter({
   cssVar: string;
   label: string;
   onChange: (width: number) => void;
+  /** When false, clear the inline override so container-query defaults apply. */
+  applyCssVars?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<
@@ -33,15 +39,17 @@ export function PanelSplitter({
 
   useEffect(() => {
     const root = ref.current?.closest(".pne-workspace") as HTMLElement | null;
-    root?.style.setProperty(cssVar, `${value}px`);
-  }, [cssVar, value]);
+    if (!root) return;
+    if (applyCssVars) root.style.setProperty(cssVar, `${value}px`);
+    else root.style.removeProperty(cssVar);
+  }, [applyCssVars, cssVar, value]);
 
   function clamp(width: number) {
     return Math.round(Math.min(max, Math.max(min, width)));
   }
 
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !applyCssVars) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {
@@ -54,7 +62,7 @@ export function PanelSplitter({
 
   function pointerMove(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
+    if (!current || current.pointerId !== event.pointerId || !applyCssVars) return;
     const delta = event.clientX - current.startX;
     const next =
       side === "library"
@@ -74,6 +82,7 @@ export function PanelSplitter({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!applyCssVars) return;
     const step = event.shiftKey ? 24 : 8;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
@@ -110,7 +119,9 @@ export function PanelSplitter({
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
       onPointerCancel={pointerUp}
-      onDoubleClick={() => onChange(defaultValue)}
+      onDoubleClick={() => {
+        if (applyCssVars) onChange(defaultValue);
+      }}
       onKeyDown={onKeyDown}
     />
   );

@@ -66,6 +66,7 @@ import {
   resolveHotspotTooltipOffset,
 } from "./hotspot-tooltip";
 import { HotspotTargetRegistryContext } from "./target-registry";
+import { hotspotProjectionFramePriority } from "./frame-priority";
 import { applyHotspotTransform, resolveFloatingHotspotDistance, selectionFrameScale } from "./transform";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
 import {
@@ -919,8 +920,7 @@ export function HotspotAnchor({
         viewport,
       );
     }
-    // Native XR pointers update at -50. For split-screen, stereo cameras update at -0.75.
-  }, vrMode === "webxr" ? -75 : -0.5);
+  }, hotspotProjectionFramePriority(vrMode));
 
   const stopPointerEvent = (event: ThreeEvent<MouseEvent | PointerEvent>) => {
     event.stopPropagation();

@@ -216,6 +216,7 @@
   flex: 1;
 }
 .pne-workspace {
+  /* Defaults live in CSS so container queries can override without fighting inline styles. */
   --pne-library-width: 252px;
   --pne-inspector-width: 286px;
   flex: 1;
@@ -1039,6 +1040,11 @@
   .pne-workspace {
     --pne-library-width: 200px;
     --pne-inspector-width: 230px;
+    /* Drop splitter tracks; widths come from CSS until the root is wide enough for custom inline vars. */
+    grid-template-columns: 48px var(--pne-library-width) minmax(0, 1fr) var(--pne-inspector-width);
+  }
+  .pne-splitter {
+    display: none;
   }
   .pne-brand {
     flex-wrap: wrap;
@@ -1052,9 +1058,6 @@
     --pne-library-width: 150px;
     grid-template-columns: 40px var(--pne-library-width) minmax(0, 1fr);
     grid-template-rows: minmax(200px, 1fr) minmax(0, 210px);
-  }
-  .pne-splitter {
-    display: none;
   }
   .pne-inspector {
     grid-column: 1 / -1;
