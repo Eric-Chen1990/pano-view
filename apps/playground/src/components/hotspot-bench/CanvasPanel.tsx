@@ -1,9 +1,12 @@
 import { usePlaygroundLanguage } from "../../i18n/language";
 import {
+  PanoOverlay,
+  PanoSceneLoadProgress,
   PanoViewer,
   Tile,
   usePanoViewer,
 } from "@ericchen1990/pano-view";
+import { useEffect, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../cn";
 import { cubeTileProps, INITIAL_VIEW } from "../../constants";
@@ -22,10 +25,19 @@ const PLACING_CURSORS = {
   default: "crosshair",
   dragging: "crosshair",
 } as const;
+const TILE_PROPS = cubeTileProps(4);
+const PREVIEW_SRC = `${TILE_PROPS.baseUrl}/${TILE_PROPS.previewUrl}`;
 
 export function CanvasPanel() {
   const { t } = usePlaygroundLanguage();
   const viewer = usePanoViewer();
+  const progress = useSyncExternalStore(
+    viewer.subscribeSceneLoadProgress,
+    viewer.getSceneLoadProgress,
+    viewer.getSceneLoadProgress,
+  );
+  const sceneReady = progress.status === "ready";
+  const sceneFailed = progress.status === "error";
   const selectPreset = useHotspotBenchStore((state) => state.selectPreset);
   const {
     placementTool,
@@ -54,6 +66,12 @@ export function CanvasPanel() {
       toggleDraftFill: state.toggleDraftFill,
     })),
   );
+  useEffect(() => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.fetchPriority = "high";
+    image.src = PREVIEW_SRC;
+  }, []);
 
   return (
     <section aria-label={t("Panorama canvas")} className="min-w-0 bg-[#071316]/80">
@@ -141,7 +159,7 @@ export function CanvasPanel() {
         className={cn(
           "relative overflow-hidden bg-[#020607]",
           playgroundWorkspaceHeightClassName,
-          (placementTool || drawingPath) && "cursor-crosshair",
+          sceneReady && (placementTool || drawingPath) && "cursor-crosshair",
         )}
       >
         <PanoViewer
@@ -149,18 +167,45 @@ export function CanvasPanel() {
           aria-label={t("Panorama hotspot editor")}
           className={cn(
             "h-full w-full",
-            (placementTool || drawingPath) && "cursor-crosshair",
+            sceneReady && (placementTool || drawingPath) && "cursor-crosshair",
           )}
           controls={placementTool || drawingPath ? false : VIEWER_CONTROLS}
-          cursors={placementTool || drawingPath ? PLACING_CURSORS : undefined}
+          cursors={
+            sceneReady && (placementTool || drawingPath)
+              ? PLACING_CURSORS
+              : undefined
+          }
           initialView={INITIAL_VIEW}
-          onPanoramaClick={({ position }) => addHotspot(position)}
-          onPanoramaDoubleClick={() => {
-            if (drawingPath) finishPolygonDraft();
-          }}
+          onPanoramaClick={
+            sceneReady
+              ? ({ position }) => addHotspot(position)
+              : undefined
+          }
+          onPanoramaDoubleClick={
+            sceneReady
+              ? () => {
+                  if (drawingPath) finishPolygonDraft();
+                }
+              : undefined
+          }
         >
-          <Tile {...cubeTileProps()} />
-          <HotspotLayer />
+          <Tile {...TILE_PROPS} />
+          {sceneReady ? <HotspotLayer /> : null}
+          <PanoOverlay>
+            {sceneFailed ? (
+              <p
+                className="pointer-events-none absolute inset-0 m-0 flex items-center justify-center bg-[rgb(2_6_7_/_0.72)] px-4 text-center text-sm text-[#dbeef0]"
+                role="alert"
+              >
+                {t("Could not load the panorama.")}
+              </p>
+            ) : (
+              <PanoSceneLoadProgress
+                showDelayMs={300}
+                label={t("Loading…")}
+              />
+            )}
+          </PanoOverlay>
         </PanoViewer>
         <p
           className="pointer-events-none absolute bottom-[15px] left-[15px] m-0 max-w-[calc(100%-30px)] border border-[rgb(117_203_211_/_0.42)] bg-[rgb(2_6_7_/_0.74)] px-[9px] py-2 font-mono text-[0.62rem] tracking-[0.04em] text-[#dbeef0] max-[760px]:text-[0.56rem]"

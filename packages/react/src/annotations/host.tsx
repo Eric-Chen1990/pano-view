@@ -3,6 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { createContext, useContext, useLayoutEffect } from "react";
 import { PerspectiveCamera } from "three";
 import { createPanoModalHost } from "../overlay/modal-host";
+import { HOTSPOT_CONTENT_FRAME_PRIORITY } from "../frame-priority";
 
 export function createAnnotationHost() {
   const interaction = createPanoModalHost();
@@ -54,7 +55,7 @@ export function AnnotationCameraBridge({ host, isSuspended }: {
   useLayoutEffect(() => host.bind(invalidate, canvas), [canvas, host, invalidate]);
   useFrame(({ camera }) => {
     host.publish(camera instanceof PerspectiveCamera && !isSuspended() ? camera : null);
-  });
+  }, HOTSPOT_CONTENT_FRAME_PRIORITY);
   return null;
 }
 

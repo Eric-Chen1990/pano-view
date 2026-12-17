@@ -166,7 +166,7 @@ import {
   subscribeWebVRHost,
   WebVRRuntimeContext,
 } from "./webvr/host";
-import { createWebVRStereoView, isFallbackStereoMode } from "./webvr/stereo-view";
+import { createWebVRStereoView } from "./webvr/stereo-view";
 import { createWebXRHeadView, PanoramaXROrigin } from "./webvr/xr-origin";
 import type {
   MouseControlsOptions,
@@ -1108,7 +1108,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     ref={setControlsRuntime}
                     eventBus={eventBus}
                     initialView={normalizedInitialView}
-                    fallbackStereo={isFallbackStereoMode(vrMode)}
                     resumeView={resumeView}
                     viewLimits={parsedLimits}
                     maxFov={normalizedMaxFov}

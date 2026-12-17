@@ -66,7 +66,7 @@ import {
   resolveHotspotTooltipOffset,
 } from "./hotspot-tooltip";
 import { HotspotTargetRegistryContext } from "./target-registry";
-import { hotspotProjectionFramePriority } from "./frame-priority";
+import { hotspotProjectionFramePriority } from "../frame-priority";
 import { applyHotspotTransform, resolveFloatingHotspotDistance, selectionFrameScale } from "./transform";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
 import {
