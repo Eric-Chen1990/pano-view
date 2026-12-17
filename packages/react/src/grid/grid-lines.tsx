@@ -1,7 +1,8 @@
 import { Line } from "@react-three/drei";
-import { useContext, useEffect, useLayoutEffect, useMemo } from "react";
+import { useContext, useLayoutEffect, useMemo } from "react";
 import type { ColorRepresentation } from "three";
 import type { LineSegments2 } from "three/addons/lines/webgpu/LineSegments2.js";
+import { disposeLineResources, useDeferredDisposal } from "../deferred-disposal";
 import { WebGPURuntimeContext } from "../pano-renderer";
 
 export type PanoGridLinesProps = {
@@ -98,10 +99,7 @@ function WebGPUPanoGridLines({
     line.frustumCulled = false;
   }, [color, line, lineWidth, opacity, renderOrder]);
 
-  useEffect(() => () => {
-    line.geometry.dispose();
-    line.material.dispose();
-  }, [line]);
+  useDeferredDisposal(line, disposeLineResources);
 
   return <primitive object={line} raycast={ignoreRaycast} />;
 }

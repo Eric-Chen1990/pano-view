@@ -1,6 +1,6 @@
 import { Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
 import {
   MathUtils,
   PerspectiveCamera,
@@ -10,6 +10,7 @@ import {
 } from "three";
 
 import type { Line2 } from "three/addons/lines/webgpu/Line2.js";
+import { disposeLineResources, useDeferredDisposal } from "../deferred-disposal";
 import { WebGPURuntimeContext } from "../pano-renderer";
 
 export type HotspotStrokePoint = [number, number, number];
@@ -151,10 +152,7 @@ function WebGPUHotspotStrokeLine({
     });
     line.renderOrder = renderOrder;
   }, [line, color, dash.dashed, dash.dashSize, dash.gapSize, lineWidth, opacity, renderOrder]);
-  useEffect(() => () => {
-    line.geometry.dispose();
-    line.material.dispose();
-  }, [line]);
+  useDeferredDisposal(line, disposeLineResources);
 
   useFrame(({ camera, size }) => {
     if (dash.dashed) line.material.scale = screenSpaceDashScale(line, camera, size.height);
