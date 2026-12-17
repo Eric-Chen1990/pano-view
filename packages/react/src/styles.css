@@ -29,6 +29,30 @@
   position: relative;
 }
 
+/*
+ * Keep long-press on the render surface from selecting text or opening the
+ * system callout. TouchControls owns touch-action so hosts can still allow
+ * page scrolling when the touch channel is off.
+ */
+.pano-viewer .pano-render-surface,
+.pano-viewer canvas {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pano-hotspot-tooltip,
+.pano-callout,
+.pano-callout-card,
+.pano-callout-text,
+.pano-callout-title,
+.pano-video-captions,
+.pano-video-captions-text {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Keyboard controls focus the WebGL canvas. Hide the browser focus ring. */
 .pano-viewer canvas:focus,
 .pano-viewer canvas:focus-visible {

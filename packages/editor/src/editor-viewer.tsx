@@ -515,7 +515,9 @@ export function EditorViewer({
     onReady?.(id);
   };
   return (
-    <div className="pne-viewer-area"
+    <div
+      className="pne-viewer-area"
+      data-pne-drawing={placing || Boolean(draftKind) ? "" : undefined}
       onDragOver={overPanorama}
       onDragLeave={(event) => {
         if (event.target instanceof HTMLCanvasElement && event.relatedTarget !== event.target)

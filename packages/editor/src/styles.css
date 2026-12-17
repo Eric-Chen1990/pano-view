@@ -139,6 +139,9 @@
   gap: 12px;
   padding: 14px 16px;
   border-bottom: 1px solid var(--pne-border);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .pne-brand {
   display: flex;
@@ -766,6 +769,14 @@
   flex: 1;
   background: #020607;
   overflow: hidden;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Placement and drawing disable TouchControls; keep the canvas from scrolling or zooming the page. */
+.pne-viewer-area[data-pne-drawing] .pano-viewer .pano-render-surface,
+.pne-viewer-area[data-pne-drawing] .pano-viewer canvas {
+  touch-action: none;
 }
 .pne-viewer {
   width: 100%;
@@ -811,6 +822,9 @@
   border-top: 1px solid var(--pne-border);
   color: var(--pne-muted);
   font-size: 11px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .pne-canvas-status span {
   flex: 1;
@@ -940,6 +954,9 @@
 }
 .pne-dock {
   display: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .pne-sheet-dismiss {
   display: none;

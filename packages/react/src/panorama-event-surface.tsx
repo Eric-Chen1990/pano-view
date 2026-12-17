@@ -74,8 +74,8 @@ export function PanoramaEventSurface({
   );
 
   useEffect(() => {
-    if (!clickToTogglePlayback) return;
-    // Track outside the raycast so crossing a hotspot or adding another finger cancels the tap.
+    // Track outside the raycast so crossing a hotspot, holding too long, or
+    // adding another finger cancels the tap before a panorama click fires.
     window.addEventListener("pointerdown", tap.clear, true);
     window.addEventListener("pointermove", tap.move, true);
     window.addEventListener("pointerup", tap.end, true);
@@ -89,7 +89,7 @@ export function PanoramaEventSurface({
       window.removeEventListener("blur", tap.clear);
       tap.clear();
     };
-  }, [clickToTogglePlayback, tap]);
+  }, [tap]);
 
   useEffect(() => {
     if (!eventBus) {
@@ -164,6 +164,16 @@ export function PanoramaEventSurface({
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     const nativeEvent = event.nativeEvent;
     const gesture = tap.take(nativeEvent);
+    const pointerType =
+      "pointerType" in nativeEvent
+        ? (nativeEvent as PointerEvent).pointerType
+        : "";
+    // Touch long-press, drag, and multi-finger gestures must not place hotspots
+    // or toggle playback. Mouse, pen, and synthetic activation stay available.
+    if (pointerType === "touch" && !gesture) {
+      event.stopPropagation();
+      return;
+    }
     const controller = videoHost?.controller;
     emit("click", event);
     if (
@@ -189,7 +199,7 @@ export function PanoramaEventSurface({
       onDoubleClick={(event) => emit("doubleclick", event)}
       onPointerDown={(event) => {
         const nativeEvent = event.nativeEvent;
-        if (clickToTogglePlayback && !spatialHost?.mode && !gl.xr.isPresenting && nativeEvent.target === gl.domElement) {
+        if (!spatialHost?.mode && !gl.xr.isPresenting && nativeEvent.target === gl.domElement) {
           tap.start(nativeEvent);
         }
         emit("pointerdown", event);

@@ -836,10 +836,27 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       const suppressNativeContextMenu = (event: Event) => {
         event.preventDefault();
       };
+      const suppressSelectStart = (event: Event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) {
+          event.preventDefault();
+          return;
+        }
+        if (
+          target.closest(
+            "input, textarea, select, [contenteditable=''], [contenteditable='true']",
+          )
+        ) {
+          return;
+        }
+        event.preventDefault();
+      };
 
       root.addEventListener("contextmenu", suppressNativeContextMenu, true);
+      root.addEventListener("selectstart", suppressSelectStart, true);
       return () => {
         root.removeEventListener("contextmenu", suppressNativeContextMenu, true);
+        root.removeEventListener("selectstart", suppressSelectStart, true);
       };
     }, []);
 

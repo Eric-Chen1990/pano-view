@@ -60,6 +60,7 @@ import {
   type DragEventSource,
   type DragPointerLike,
 } from "./drag-session";
+import { pointerMovedBeyondTapSlop } from "../video/panorama-tap";
 import {
   HotspotTooltip,
   resolveHotspotTooltipContent,
@@ -150,6 +151,10 @@ type DragState = {
   lastPosition: HotspotPosition;
   releaseInteractionLock: () => void;
   moved: boolean;
+  /** Touch waits for tap slop before the first position update. */
+  armed: boolean;
+  startClientX: number;
+  startClientY: number;
   /** Window listeners follow the pointer after it leaves the mesh. */
   tracksOutsideMesh: boolean;
   stopTracking: () => void;
@@ -943,6 +948,16 @@ export function HotspotAnchor({
     if (!dragState || dragState.pointerId !== nativeEvent.pointerId) {
       return;
     }
+    if (
+      !dragState.armed &&
+      !pointerMovedBeyondTapSlop(
+        { clientX: dragState.startClientX, clientY: dragState.startClientY },
+        nativeEvent,
+      )
+    ) {
+      return;
+    }
+    dragState.armed = true;
     const nextPosition = dragPosition(dragState, nativeEvent);
     dragState.lastPosition = nextPosition;
     dragState.moved ||=
@@ -962,11 +977,24 @@ export function HotspotAnchor({
     if (!dragState || dragState.pointerId !== nativeEvent.pointerId) {
       return;
     }
-    const nextPosition = dragPosition(dragState, nativeEvent);
+    if (
+      !dragState.armed &&
+      pointerMovedBeyondTapSlop(
+        { clientX: dragState.startClientX, clientY: dragState.startClientY },
+        nativeEvent,
+      )
+    ) {
+      dragState.armed = true;
+    }
+    const nextPosition = dragState.armed
+      ? dragPosition(dragState, nativeEvent)
+      : dragState.startPosition;
     dragState.lastPosition = nextPosition;
-    dragState.moved ||=
-      angularDistance(dragState.startPosition, nextPosition) >
-      DRAG_EPSILON_DEGREES;
+    if (dragState.armed) {
+      dragState.moved ||=
+        angularDistance(dragState.startPosition, nextPosition) >
+        DRAG_EPSILON_DEGREES;
+    }
     const moved = dragState.moved;
     const startPosition = dragState.startPosition;
     dragState.stopTracking();
@@ -1082,6 +1110,10 @@ export function HotspotAnchor({
           lastPosition: startPosition,
           releaseInteractionLock,
           moved: false,
+          // Touch taps jitter a few CSS pixels; wait for tap slop before moving.
+          armed: native.pointerType !== "touch",
+          startClientX: native.clientX,
+          startClientY: native.clientY,
           tracksOutsideMesh,
           stopTracking,
         };

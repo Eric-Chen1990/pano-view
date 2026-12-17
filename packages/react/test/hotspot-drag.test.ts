@@ -8,6 +8,10 @@ import {
   type DragEventSource,
   type DragPointerLike,
 } from "../src/hotspot/drag-session";
+import {
+  PANORAMA_TAP_SLOP_PX,
+  pointerMovedBeyondTapSlop,
+} from "../src/video/panorama-tap";
 
 type ListenerMap = Map<string, Set<(event: DragPointerLike) => void>>;
 
@@ -180,4 +184,22 @@ test("the click after a drag is swallowed, and the next press is not", () => {
   });
   nextPress.dispatchEvent(new Event("click", { bubbles: true, cancelable: true }));
   assert.equal(nextClick, true);
+});
+
+test("touch-sized jitter stays inside the shared tap slop before a drag arms", () => {
+  const origin = { clientX: 40, clientY: 80 };
+  assert.equal(
+    pointerMovedBeyondTapSlop(origin, {
+      clientX: origin.clientX + PANORAMA_TAP_SLOP_PX,
+      clientY: origin.clientY,
+    }),
+    false,
+  );
+  assert.equal(
+    pointerMovedBeyondTapSlop(origin, {
+      clientX: origin.clientX + PANORAMA_TAP_SLOP_PX + 1,
+      clientY: origin.clientY,
+    }),
+    true,
+  );
 });
