@@ -839,6 +839,11 @@ const zh: Record<string, string> = {
   "Dialog height": "对话框高度",
   Dialog: "对话框",
   "More export options": "更多导出选项",
+  More: "更多",
+  Properties: "属性",
+  "Close panel": "关闭面板",
+  "Click to draw vertices; Finish completes; Cancel or Escape exits":
+    "点击绘制顶点；完成绘制结束；取消或 Escape 退出",
   "Resize library": "调整内容库宽度",
   "Resize inspector": "调整检查器宽度",
   "Panel size applies in preview and on the published tour. Editing uses a larger authoring surface.": "面板尺寸在预览和发布后的漫游中生效。编辑时使用更大的创作面板。",

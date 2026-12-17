@@ -85,6 +85,7 @@ export function EditorDialog({
   return (
     <div
       className="pne-modal-backdrop"
+      data-pano-dialog=""
       onDragOver={mediaKind ? (event) => { if (hasDraggedFiles(event.dataTransfer)) event.preventDefault(); } : undefined}
       onDrop={mediaKind ? (event) => { if (hasDraggedFiles(event.dataTransfer)) event.preventDefault(); } : undefined}
     >

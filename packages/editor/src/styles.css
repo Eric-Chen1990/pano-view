@@ -14,7 +14,7 @@
   display: flex;
   flex-direction: column;
   height: 780px;
-  min-height: 560px;
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--pne-border);
@@ -219,6 +219,9 @@
   /* Defaults live in CSS so container queries can override without fighting inline styles. */
   --pne-library-width: 252px;
   --pne-inspector-width: 286px;
+  --pne-dock-height: 52px;
+  --pne-sheet-max-height: min(58%, 420px);
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -935,6 +938,21 @@
 .pne-preview {
   grid-template-columns: var(--pne-library-width) minmax(0, 1fr);
 }
+.pne-dock {
+  display: none;
+}
+.pne-sheet-dismiss {
+  display: none;
+}
+.pne-sheet-close {
+  display: none;
+}
+.pne-sheet-close-bar {
+  display: none;
+}
+.pne-compact-only {
+  display: none;
+}
 .pne-modal-backdrop {
   position: absolute;
   inset: 0;
@@ -1037,62 +1055,177 @@
   font-size: 11px;
 }
 @container pano-editor (max-width: 950px) {
-  .pne-workspace {
-    --pne-library-width: 200px;
-    --pne-inspector-width: 230px;
-    /* Drop splitter tracks; widths come from CSS until the root is wide enough for custom inline vars. */
-    grid-template-columns: 48px var(--pne-library-width) minmax(0, 1fr) var(--pne-inspector-width);
+  .pne-wide-only {
+    display: none !important;
   }
-  .pne-splitter {
-    display: none;
+  .pne-compact-only {
+    display: flex;
+  }
+  .pne-more-menu .pne-compact-only {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
   }
   .pne-brand {
     flex-wrap: wrap;
   }
-}
-@container pano-editor (max-width: 700px) {
-  .pne-sidebar .pne-button-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pne-workspace {
-    --pne-library-width: 150px;
-    grid-template-columns: 40px var(--pne-library-width) minmax(0, 1fr);
-    grid-template-rows: minmax(200px, 1fr) minmax(0, 210px);
-  }
-  .pne-inspector {
-    grid-column: 1 / -1;
-    border-left: 0;
-    border-top: 1px solid var(--pne-border);
-  }
-  .pne-preview {
-    grid-template-columns: var(--pne-library-width) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .pne-icon-rail {
-    padding: 6px 4px;
-  }
-  .pne-icon-rail .pne-icon-button {
-    width: 32px;
-    height: 32px;
+  .pne-brand small {
+    max-width: 120px;
   }
   .pne-topbar {
-    padding: 10px;
-    gap: 10px;
+    padding: 8px 10px;
+    gap: 8px;
   }
   .pne-toolbar {
     gap: 4px;
   }
-  .pne-toolbar button {
-    padding: 5px 7px;
-    font-size: 11px;
+  .pne-toolbar-group + .pne-toolbar-group {
+    padding-left: 6px;
+  }
+  .pne-root button {
+    min-height: 44px;
+  }
+  .pne-root button.pne-icon-button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
   }
   .pne-session {
-    padding: 7px 10px;
+    display: none;
   }
-  .pne-scene-children {
-    margin-left: 10px;
-    margin-right: 6px;
-    padding-left: 4px;
+  .pne-workspace,
+  .pne-workspace.pne-preview {
+    --pne-library-width: min(100%, 360px);
+    --pne-inspector-width: min(100%, 360px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .pne-splitter,
+  .pne-icon-rail,
+  .pne-tools {
+    display: none;
+  }
+  .pne-library-sidebar,
+  .pne-inspector {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--pne-dock-height) + env(safe-area-inset-bottom, 0px));
+    z-index: 16;
+    width: auto;
+    max-height: var(--pne-sheet-max-height);
+    border: 0;
+    border-top: 1px solid var(--pne-border);
+    box-shadow: 0 -12px 40px #0008;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pne-workspace[data-sheet="library"] .pne-library-sidebar,
+  .pne-workspace[data-sheet="inspector"] .pne-inspector {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .pne-sheet-close-bar,
+  .pne-workspace[data-sheet="inspector"] .pne-inspector > .pne-panel-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--pne-panel);
+  }
+  .pne-workspace[data-sheet] .pne-sheet-dismiss {
+    display: block;
+    position: absolute;
+    inset: 0 auto calc(var(--pne-dock-height) + env(safe-area-inset-bottom, 0px)) 0;
+    right: 0;
+    z-index: 15;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #0008;
+    cursor: pointer;
+  }
+  .pne-sheet-close {
+    display: inline-flex;
+  }
+  .pne-sheet-close-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+  .pne-center {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+  }
+  .pne-dock {
+    display: grid;
+    grid-column: 1;
+    grid-row: 2;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    min-height: var(--pne-dock-height);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--pne-border);
+    background: var(--pne-panel);
+  }
+  .pne-dock.pne-dock-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pne-dock button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 44px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 4px;
+    color: var(--pne-muted);
+    font-size: 10px;
+    line-height: 1.2;
+  }
+  .pne-dock button[aria-pressed="true"] {
+    color: var(--pne-text);
+  }
+  .pne-dock button:disabled {
+    opacity: 0.35;
+  }
+  .pne-canvas-status {
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .pne-canvas-status button {
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .pne-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .pne-modal {
+    width: 100%;
+    max-height: min(92%, 100%);
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pne-modal-body {
+    padding: 14px;
+  }
+  .pne-modal-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--pne-panel);
+  }
+  .pne-modal-actions button {
+    min-height: 44px;
+  }
+  .pne-sidebar .pne-button-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .pne-row {
     grid-template-columns: minmax(0, 1fr);
@@ -1100,25 +1233,37 @@
   .pne-row-actions {
     padding: 0 4px 6px;
   }
+  .pne-row-actions .pne-icon-button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
   .pne-scene-header {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
   }
   .pne-root button.pne-scene {
     gap: 4px;
-    padding: 12px 4px;
+    padding: 12px 6px;
     font-size: 12px;
-  }
-  .pne-scene-chevron {
-    width: 10px;
   }
   .pne-scene-count {
     display: none;
   }
-  .pne-view-context {
-    flex-basis: 100%;
+  .pne-tablist button {
+    min-height: 44px;
+    padding: 8px 10px;
   }
-  .pne-tools {
-    flex-shrink: 0;
+  .pne-field.pne-check > button,
+  .pne-root .pne-fields button {
+    min-height: 44px;
+  }
+}
+@container pano-editor (max-width: 700px) {
+  .pne-workspace {
+    --pne-sheet-max-height: min(62%, 380px);
+  }
+  .pne-brand small {
+    display: none;
   }
 }
 

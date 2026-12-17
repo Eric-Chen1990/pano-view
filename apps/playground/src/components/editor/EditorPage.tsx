@@ -13,10 +13,13 @@ import "@ericchen1990/pano-view/ui/styles.css";
 import { ExampleCode } from "../ExampleCode";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
-import { pageSectionClassName, playgroundWorkspaceHeight, shellClassName } from "../../ui";
+import { pageSectionClassName, shellClassName } from "../../ui";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 
 const sampleProjectUrl = "/fixtures/projects/editor/v4/project.json";
+
+/** Short-viewport friendly height for the tour editor demo only. */
+const editorWorkspaceHeight = "clamp(420px, 85dvh, 900px)";
 
 function buildEditorSnippet(locale: "en" | "zh-CN"): string {
   return `import { useEffect, useState } from "react";
@@ -59,7 +62,7 @@ export function TourEditor() {
       geoMapSources={[${JSON.stringify(OPEN_STREET_MAP)}]}
       baseUrl={new URL(".", new URL(projectUrl, window.location.href)).href}
       locale="${locale}"
-      style={{ height: playgroundWorkspaceHeight }}
+      style={{ height: "${editorWorkspaceHeight}" }}
     />
   );
 }`;
@@ -109,8 +112,8 @@ export function EditorPage() {
       <div className="mt-4">
         <p className="mb-4 text-sm text-muted-2">
           {locale === "en"
-            ? "Drop a local image, video, or audio file onto the panorama to place a hotspot. Select an image or video hotspot to drag its corners or rotate it."
-            : "将本地图片、视频或音频拖到全景画面，松手即可创建热点。选中图片或视频热点后，可以拖动四角或旋转。"}
+            ? "On a phone, use the bottom bar for scenes, popups, map, and properties. Choose Add hotspot, then pick a media file when prompted—or on desktop, drop an image, video, or audio onto the panorama. Select an image or video hotspot to drag its corners or rotate it."
+            : "手机上用底部栏切换场景、弹窗、地图和属性。点击“添加热点”后按提示选择媒体；桌面也可将图片、视频或音频拖到全景上放置。选中图片或视频热点后，可以拖动四角或旋转。"}
         </p>
         {error ? (
           <p role="alert" className="m-0 text-sm text-muted-2">
@@ -123,7 +126,7 @@ export function EditorPage() {
             geoMapSources={GEO_MAP_SOURCES}
             baseUrl={new URL(".", new URL(sampleProjectUrl, window.location.href)).href}
             locale={locale}
-            style={{ height: playgroundWorkspaceHeight }}
+            style={{ height: editorWorkspaceHeight }}
           />
         ) : (
           <p role="status" className="m-0 text-sm text-muted-2">
@@ -132,8 +135,8 @@ export function EditorPage() {
         )}
         <p className="mt-4 text-xs leading-6 text-muted-2">
           {locale === "en"
-            ? "The sample is ready to edit. To add your own converted panorama, choose Add scene and drop its folder, including viewer.json, previews and tiles. Files are read locally; nothing is uploaded. Export a project package before leaving to include all resources, or export JSON for configuration only. Unzip a package before reopening its directory. Refreshing restores the sample."
-            : "示例已准备好，可直接编辑。添加自己的切片场景时，点击“添加场景”并拖入包含 viewer.json、预览图和瓦片的文件夹。文件仅在本机读取，不会上传。离开前请导出项目包以包含全部资源，或仅导出配置 JSON。重新打开项目包前请先解压，再选择其目录；刷新会恢复示例。"}
+            ? "The sample is ready to edit. To add your own converted panorama, choose Add scene and open its folder, including viewer.json, previews and tiles. Files are read locally; nothing is uploaded. Export a project package before leaving to include all resources, or export JSON for configuration only. Unzip a package before reopening its directory. Refreshing restores the sample."
+            : "示例已准备好，可直接编辑。添加自己的切片场景时，点击“添加场景”并选择包含 viewer.json、预览图和瓦片的文件夹。文件仅在本机读取，不会上传。离开前请导出项目包以包含全部资源，或仅导出配置 JSON。重新打开项目包前请先解压，再选择其目录；刷新会恢复示例。"}
         </p>
         <a
           className="mt-2 inline-block text-xs text-accent underline"
