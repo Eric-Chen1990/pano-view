@@ -26,12 +26,13 @@ on:
       - ".github/workflows/converter.yml"
       - ".github/actions/setup-ffmpeg/**"
       - "!**/*.md"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: converter-${{ github.workflow }}-${{ github.ref }}
+  group: converter-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         node: [24]
     env:
       PANO_REQUIRE_FFMPEG: "1"
@@ -77,6 +78,7 @@ jobs:
 
   musl:
     name: Linux musl / Node 24
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
