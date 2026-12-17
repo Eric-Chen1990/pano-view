@@ -175,7 +175,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, applyPanoFilter(diffuseColor.rgb), clam
     );
 }
 
-/** Runs after Three.js encodes linear color, preserving display-space accessibility matrices. */
+/**
+ * Apply accessibility matrices in display (sRGB) space, then encode to the
+ * current output color space. Screen targets and LinearSRGB offscreen
+ * snapshots therefore share the same matrix math.
+ */
 export function injectPanoColorMatrixShader(
   shader: WebGLProgramParametersWithUniforms,
 ): void {
@@ -189,8 +193,13 @@ export function injectPanoColorMatrixShader(
     )
     .replace(
       "#include <colorspace_fragment>",
-      `#include <colorspace_fragment>
-  gl_FragColor = mix(gl_FragColor, clamp(uPanoColorMatrix * gl_FragColor + uPanoColorOffset, 0.0, 1.0), uPanoColorMatrixIntensity);`,
+      `vec4 panoDisplayColor = sRGBTransferOETF(gl_FragColor);
+  panoDisplayColor = mix(
+    panoDisplayColor,
+    clamp(uPanoColorMatrix * panoDisplayColor + uPanoColorOffset, 0.0, 1.0),
+    uPanoColorMatrixIntensity
+  );
+  gl_FragColor = linearToOutputTexel(sRGBTransferEOTF(panoDisplayColor));`,
     );
 }
 

@@ -753,7 +753,8 @@ test("cubemap projection streams six faces with legacy pixel orientation", { ski
   assert.equal(child.status, 0, child.stderr?.toString());
   const result = await convertImage(input, { outputDir: join(root, "cube"), format: "png", faceSize: 128, tileSize: 128, levels: [128], ffmpegPath: ffmpeg });
   assert.equal(filters.length, 6);
-  assert.ok(filters.every((filter) => filter.includes("output=flat:w=128:h=128")));
+  assert.ok(filters.every((filter) =>
+    filter.includes("output=flat:w=128:h=128") && !filter.includes("interp=")));
   for (const [index, face] of ["f", "r", "b", "l", "u", "d"].entries()) {
     const expected = await sharp(baseline).extract({ left: (index % 3) * 128, top: Math.floor(index / 3) * 128, width: 128, height: 128 }).removeAlpha().raw().toBuffer();
     const actual = await sharp(join(result.outputDir, `tiles/${face}/l1/1/l1_${face}_1_1.png`)).removeAlpha().raw().toBuffer();

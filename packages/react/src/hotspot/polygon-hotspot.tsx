@@ -489,6 +489,7 @@ export function PolygonHotspot({
           depthWrite={false}
           opacity={Math.max(0, Math.min(fillOpacity, 1))}
           side={DoubleSide}
+          toneMapped={false}
           transparent
         />
       </mesh>

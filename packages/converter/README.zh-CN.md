@@ -89,7 +89,7 @@ await restoreImage("./output/room/manifest.json", {
 
 也支持 CommonJS：`const { convertImage } = require("@ericchen1990/pano-converter")`。
 
-输入为本地路径或非空 `Buffer`。仅接受当前 Sharp 可解码的单帧栅格图，包括相应构建支持的 JPEG、PNG、WebP、TIFF、AVIF/HEIF、单帧 GIF。自动校正 EXIF 方向、转为 sRGB，并去除 EXIF 等私有元数据。全景必须为完整 2:1 图像，允许输入比例有 1% 误差，处理时规范为精确 2:1。立方体投影将透明区域合成为白色；其他 PNG/WebP 输出保留透明度。
+输入为本地路径或非空 `Buffer`。仅接受当前 Sharp 可解码的单帧栅格图，包括相应构建支持的 JPEG、PNG、WebP、TIFF、AVIF/HEIF、单帧 GIF。自动校正 EXIF 方向、转为 sRGB，并去除 EXIF 等私有元数据。全景必须为完整 2:1 图像，允许输入比例有 1% 误差，处理时规范为精确 2:1（超出精确 2:1 时按 `cover` 裁切后缩放）。立方体投影使用 FFmpeg `v360` 的默认双线性插值，并将透明区域合成为白色；其他 PNG/WebP 输出保留透明度。
 
 ## 上传和保存数据
 

@@ -56,6 +56,7 @@ export type {
 export { PanoFilter } from "./pano-filter/pano-filter";
 export type { PanoFilterStyleParams } from "./pano-filter/catalog";
 export type { PanoFilterProps } from "./pano-filter/pano-filter";
+export { NATURAL_PANO_LOOK } from "./pano-filter/adjustments";
 export type { PanoColorAdjustments } from "./pano-filter/adjustments";
 export { PANO_FILTER_PRESETS } from "./pano-filter/presets";
 export type { PanoColorMatrix, PanoFilterPreset } from "./pano-filter/presets";

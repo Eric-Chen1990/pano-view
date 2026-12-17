@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Box3, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3 } from "three";
 import {
+  coveredSphereTiles,
   preferredSphereLevel,
+  preferredSphereLevelForHeight,
   sphereTileAddresses,
   sphereTileBounds,
+  sphereTileKey,
 } from "../src/sphere-tile/layout";
 import { selectSphereTileLayers } from "../src/sphere-tile/sphere-tile";
+import { NATURAL_PANO_LOOK } from "../src/pano-filter/adjustments";
 import { CUBE_FACES, getPreferredLevel, getTileBoundingBox, makeTileAddress } from "../src/tile/face-layout";
 import { coveredCubeTiles, selectCubeTileLayers } from "../src/tile/tile";
 import { tileDisplayState } from "../src/tile/texture-hooks";
@@ -49,6 +53,46 @@ test("level selection keeps wide-view edges near one texel per pixel", () => {
     preferredSphereLevel(sphereLevels, 200, 1, 120, 356) >
       preferredSphereLevel(sphereLevels, 200, 1, 120, 200),
   );
+});
+
+test("sphere level selection reuses cube-style hysteresis", () => {
+  // Cold starts omit currentLevel so the first full pick follows the ideal size.
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 900), 1);
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 512 * 1.15), 1);
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 900, 1), 1);
+  // A 15% increase stays on the current level; 25% promotes.
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 512 * 1.15, 0), 0);
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 512 * 1.25, 0), 1);
+  // Downgrade only after falling clearly below the coarser level size.
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 450, 1), 1);
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 400, 1), 0);
+  // Multi-level jumps skip hysteresis so a wide zoom-out drops detail promptly.
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 900, 3), 1);
+  assert.equal(preferredSphereLevelForHeight(sphereLevels, 450, 3), 0);
+});
+
+test("sphere fallback remains drawable until every covering fine cell has loaded", () => {
+  const tileSize = 512;
+  const base = sphereTileAddresses(sphereLevels[0]!, 0, tileSize);
+  const detail = sphereTileAddresses(sphereLevels[1]!, 1, tileSize);
+  const layers = [
+    { level: 0, addresses: base },
+    { level: 1, addresses: detail },
+  ];
+  const incomplete = coveredSphereTiles(layers, (address) => address.level === 0 || address !== detail[0]);
+  assert.equal(incomplete.has(sphereTileKey(base[0]!)), false);
+  const complete = coveredSphereTiles(layers, () => true);
+  assert.ok(complete.has(sphereTileKey(base[0]!)));
+  assert.equal(complete.has(sphereTileKey(detail[0]!)), false);
+});
+
+test("natural look keeps color identity and only enables light midtone clarity", () => {
+  assert.deepEqual(NATURAL_PANO_LOOK, {
+    exposure: 0,
+    saturation: 0,
+    contrast: 0,
+    clarity: 0.08,
+  });
 });
 
 test("tile memory counts the mipmap chain", () => {

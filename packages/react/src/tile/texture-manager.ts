@@ -342,6 +342,8 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     for (let attempt = 0; attempt <= this.options.retryCount; attempt += 1) {
       if (this.discardInvalidLoad(entry, generation)) return;
       try {
+        // Keep TextureLoader: ImageBitmap flipY/upload differs across WebGL/WebGPU
+        // and scrambled cube-face orientation in the viewer.
         const texture = await this.loader.loadAsync(entry.url);
         if (this.discardInvalidLoad(entry, generation)) {
           texture.dispose();

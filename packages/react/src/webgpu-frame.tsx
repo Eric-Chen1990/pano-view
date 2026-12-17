@@ -1,5 +1,14 @@
 import { useFrame, type RootState } from "@react-three/fiber";
-import { Color, PerspectiveCamera, RenderTarget, Vector4, type Camera, type Scene } from "three";
+import {
+  Color,
+  LinearFilter,
+  LinearSRGBColorSpace,
+  PerspectiveCamera,
+  RenderTarget,
+  Vector4,
+  type Camera,
+  type Scene,
+} from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import { isWebGPURenderer } from "./renderer-capabilities";
 
@@ -68,7 +77,13 @@ export function WebGPUFrame({ passes }: { passes: WebGPUFramePasses }) {
 }
 
 export function createWebGPUTarget(depthBuffer = true, samples = 0): RenderTarget {
-  return new RenderTarget(1, 1, { depthBuffer, stencilBuffer: false, samples });
+  const target = new RenderTarget(1, 1, { depthBuffer, stencilBuffer: false, samples });
+  // Match portal and WebGL snapshot targets: offscreen work stays linear.
+  target.texture.colorSpace = LinearSRGBColorSpace;
+  target.texture.generateMipmaps = false;
+  target.texture.minFilter = LinearFilter;
+  target.texture.magFilter = LinearFilter;
+  return target;
 }
 
 export function withWebGPUState(renderer: WebGPURenderer, render: () => void): void {

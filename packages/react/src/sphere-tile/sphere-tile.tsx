@@ -24,6 +24,7 @@ import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "
 import { usePreviewTexture } from "../preview-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
 import {
+  coveredSphereTiles,
   parseSphereMultires,
   preferredSphereLevel,
   preferredSphereLevelForHeight,
@@ -134,11 +135,13 @@ function SpherePatch({
   texture,
   yawOffset,
   preview = false,
+  hidden = false,
 }: {
   address: SphereTileAddress;
   texture: Texture;
   yawOffset: number;
   preview?: boolean;
+  hidden?: boolean;
 }) {
   const geometry = useMemo(
     () =>
@@ -153,6 +156,7 @@ function SpherePatch({
   return (
     <mesh
       geometry={geometry}
+      visible={!hidden}
       renderOrder={preview ? -1000 : -900 + address.level}
     >
       <PanoBasicMaterial
@@ -172,6 +176,7 @@ const ManagedPatch = memo(function ManagedPatch({
   resolveUrl,
   rank,
   yawOffset,
+  hidden,
   onPaintable,
 }: {
   address: SphereTileAddress;
@@ -179,6 +184,7 @@ const ManagedPatch = memo(function ManagedPatch({
   resolveUrl: (address: SphereTileAddress) => string;
   rank: (key: string) => number;
   yawOffset: number;
+  hidden: boolean;
   onPaintable: (address: SphereTileAddress) => (() => void) | undefined;
 }) {
   const url = resolveUrl(address);
@@ -197,6 +203,7 @@ const ManagedPatch = memo(function ManagedPatch({
       address={address}
       texture={snapshot.texture}
       yawOffset={yawOffset}
+      hidden={hidden}
     />
   ) : null;
 });
@@ -376,6 +383,12 @@ function SphereTileSource({
   const detailReporterRef = useRef(detailReporter);
   detailReporterRef.current = detailReporter;
   const targetKeysRef = useRef<string[]>([]);
+  // Undefined until the first full LOD pick so cold starts are not held on level 0.
+  const preferredLevelRef = useRef<number | undefined>(undefined);
+  const [hiddenKeys, setHiddenKeys] = useState(() => new Set<string>());
+  const selectedLayersRef = useRef<Layer[]>([]);
+  const coverageRevision = useRef(-1);
+  const hiddenToken = useRef("");
   const scratch = useMemo(
     () => ({
       camera: new PerspectiveCamera(),
@@ -402,11 +415,18 @@ function SphereTileSource({
       resolveUrl: null as typeof resolveUrl | null,
       manager: null as Pick<
         TileTextureManager<SphereTileAddress>,
-        "acquire" | "getSnapshot"
+        "acquire" | "getSnapshot" | "revision"
       > | null,
     }),
     [camera, candidates],
   );
+  useEffect(() => {
+    preferredLevelRef.current = undefined;
+    selectedLayersRef.current = [];
+    coverageRevision.current = -1;
+    hiddenToken.current = "";
+    setHiddenKeys(new Set());
+  }, [candidates]);
   const lodCatchUpTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (lodCatchUpTimerRef.current !== null) {
@@ -494,20 +514,29 @@ function SphereTileSource({
       scratch.paddedFrustum.setFromProjectionMatrix(
         scratch.matrix, scratch.camera.coordinateSystem, scratch.camera.reversedDepth,
       );
+      const selectingFullLod = loadMode === "full" && !initialBaseOnly;
       const preferredLevel =
         loadMode === "preview"
           ? -1
           : loadMode === "base" || initialBaseOnly
             ? 0
             : stereoSignature
-              ? preferredSphereLevelForHeight(config.levels, scratch.stereo.sphereRequired)
+              ? preferredSphereLevelForHeight(
+                config.levels,
+                scratch.stereo.sphereRequired,
+                preferredLevelRef.current,
+              )
               : preferredSphereLevel(
                 config.levels,
                 size.height,
                 dpr,
                 camera.fov,
                 size.width,
+                preferredLevelRef.current,
               );
+      // Preview / base-only picks must not seed hysteresis for the next full pass.
+      if (selectingFullLod && preferredLevel >= 0) preferredLevelRef.current = preferredLevel;
+      else if (loadMode === "preview") preferredLevelRef.current = undefined;
       const visibleFrustum = stereoSignature ? scratch.stereo.visible : scratch.visibleFrustum;
       const paddedFrustum = stereoSignature ? scratch.stereo.padded : scratch.paddedFrustum;
       const next = selectSphereTileLayers({
@@ -550,7 +579,22 @@ function SphereTileSource({
         .join(";");
       if (token !== scratch.token || reset) {
         scratch.token = token;
+        selectedLayersRef.current = next;
+        // Force a coverage pass for the new selection on the next revision check.
+        coverageRevision.current = -1;
         setLayers(next);
+      }
+    }
+    if (coverageRevision.current !== manager.revision || (!showDetail && hiddenToken.current)) {
+      coverageRevision.current = manager.revision;
+      const nextHidden = showDetail
+        ? coveredSphereTiles(selectedLayersRef.current, (address) =>
+          manager.getSnapshot(tileTextureKey(resolveUrl(address), address)).texture !== null)
+        : new Set<string>();
+      const nextToken = Array.from(nextHidden).sort().join(",");
+      if (nextToken !== hiddenToken.current) {
+        hiddenToken.current = nextToken;
+        setHiddenKeys(nextHidden);
       }
     }
     if (previewUnavailable && showDetail && !readyRef.current) {
@@ -596,6 +640,7 @@ function SphereTileSource({
               resolveUrl={resolveUrl}
               rank={getRank}
               yawOffset={yawOffset}
+              hidden={hiddenKeys.has(sphereTileKey(address))}
               onPaintable={onPaintable}
             />
           )),

@@ -11,6 +11,7 @@ import type {
   SphereTileMultiresConfig,
 } from "./types";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
+import { hasTileCoverage } from "../tile/selection";
 
 function positiveInteger(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -196,6 +197,7 @@ export function preferredSphereLevel(
   dpr: number,
   verticalFov: number,
   width = height,
+  currentLevel?: number,
 ): number {
   const pixelHeight = Math.max(1, height) * dpr;
   const pixelWidth = Math.max(1, width) * dpr;
@@ -209,10 +211,67 @@ export function preferredSphereLevel(
   const edgeScale = 1 + Math.max(tanHalfV, tanHalfH) ** 2;
   const needed =
     ((pixelHeight * 0.5) / tanHalfV) * Math.PI * edgeScale;
-  return preferredSphereLevelForHeight(levels, needed);
+  return preferredSphereLevelForHeight(levels, needed, currentLevel);
 }
 
-export function preferredSphereLevelForHeight(levels: SphereTileLevel[], needed: number) {
+export function preferredSphereLevelForHeight(
+  levels: SphereTileLevel[],
+  needed: number,
+  currentLevel?: number,
+) {
   const index = levels.findIndex((level) => level.height >= needed);
-  return index < 0 ? levels.length - 1 : index;
+  const preferredLevel = index < 0 ? levels.length - 1 : index;
+  if (currentLevel === undefined) return preferredLevel;
+
+  // Dampen only adjacent FOV jitter. Multi-level jumps follow the ideal level
+  // so a wide zoom-out does not keep a high-detail tile set resident.
+  if (preferredLevel === currentLevel + 1) {
+    const currentSize = levels[currentLevel]?.height ?? levels[0]!.height;
+    return needed > currentSize * 1.2 ? preferredLevel : currentLevel;
+  }
+  if (preferredLevel === currentLevel - 1) {
+    const preferredSize = levels[preferredLevel]?.height ?? levels[0]!.height;
+    return needed < preferredSize * 0.8 ? preferredLevel : currentLevel;
+  }
+  return preferredLevel;
+}
+
+/** Hide coarser patches once every covering fine cell has loaded. */
+export function coveredSphereTiles(
+  layers: readonly { level: number; addresses: readonly SphereTileAddress[] }[],
+  isLoaded: (address: SphereTileAddress) => boolean,
+): Set<string> {
+  const hidden = new Set<string>();
+  const loadedByLevel = layers.map(({ addresses, level }) => {
+    const loaded = addresses.filter(isLoaded);
+    const sample = loaded[0] ?? addresses[0];
+    return {
+      level,
+      keys: new Set(loaded.map(sphereTileKey)),
+      width: sample?.imageWidth ?? 0,
+      height: sample?.imageHeight ?? 0,
+      tileSize: sample?.tileSize ?? 0,
+    };
+  });
+
+  for (const { addresses } of layers) {
+    for (const address of addresses) {
+      const { left, right, top, bottom } = sphereTileRange(address);
+      const covered = loadedByLevel.some(({ level, keys, width, height, tileSize }) => {
+        if (level <= address.level || keys.size === 0 || tileSize <= 0) return false;
+        return hasTileCoverage(
+          left,
+          top,
+          right,
+          bottom,
+          width,
+          height,
+          tileSize,
+          (col, row) => keys.has(`${level}/${row}/${col}`),
+        );
+      });
+      if (covered) hidden.add(sphereTileKey(address));
+    }
+  }
+  return hidden;
 }

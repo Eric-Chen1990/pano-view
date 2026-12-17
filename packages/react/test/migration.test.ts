@@ -222,10 +222,8 @@ test("display-space matrices preserve all RGBA coefficients and reject invalid n
       "#include <common>\n#include <map_fragment>\n#include <colorspace_fragment>",
   } as WebGLProgramParametersWithUniforms;
   injectPanoColorMatrixShader(shader);
-  assert.ok(
-    shader.fragmentShader.indexOf("uPanoColorMatrix * gl_FragColor") >
-      shader.fragmentShader.indexOf("#include <colorspace_fragment>"),
-  );
+  assert.ok(shader.fragmentShader.includes("uPanoColorMatrix * panoDisplayColor"));
+  assert.ok(shader.fragmentShader.includes("linearToOutputTexel(sRGBTransferEOTF(panoDisplayColor))"));
 });
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
