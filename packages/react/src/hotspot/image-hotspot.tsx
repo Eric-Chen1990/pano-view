@@ -10,12 +10,18 @@ import {
   Texture,
   TextureLoader,
 } from "three";
+import type { ImageHotspotAnimation } from "./image-animation";
 import { HotspotMediaPlane } from "./hotspot-media-plane";
 import type { HotspotCommonProps, HotspotCornerProps } from "./types";
 
 export type ImageHotspotProps = HotspotCommonProps & HotspotCornerProps & {
   src: string;
   chromaKey?: HotspotChromaKey;
+  /**
+   * Built-in looped motion for single-point placement. Ignored when `corners`
+   * are set. Omit to keep the image still.
+   */
+  animation?: ImageHotspotAnimation;
   onLoad?: (texture: Texture) => void;
   onError?: (error: unknown) => void;
 };

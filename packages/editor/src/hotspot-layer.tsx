@@ -140,16 +140,18 @@ export const HotspotLayer = memo(function HotspotLayer({
               targetSceneId={action?.type === "scene" ? action.sceneId : ""}
               onError={(error) => onError(`${hotspot.id}: ${String(error)}`)} />;
           }
-          case "image":
+          case "image": {
+            const { animation: _animation, ...imageProps } = renderProps(hotspot);
             return (
               <ImageHotspot
                 key={hotspot.id}
-                {...renderProps(hotspot)}
+                {...imageProps}
                 {...point}
                 {...mediaCornerProps}
                 onError={(error) => onError(`${hotspot.id}: ${String(error)}`)}
               />
             );
+          }
           case "graphic":
             return (
               <GraphicHotspot

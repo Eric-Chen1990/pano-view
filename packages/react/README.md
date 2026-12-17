@@ -3406,6 +3406,30 @@ visible WebGL focus outline.
 `ImageHotspot` calls `onLoad(texture)` and `onError(error)`. When size is
 omitted, defaults are `width={12}` and `height={8}`.
 
+Use `anchor={{ x, y }}` to keep an image point at `position` while size
+changes. `(0, 0)` is the top-left of the full image (including transparent
+padding); omit `anchor` for the geometric center. Built-in looped motion is
+optional:
+
+```tsx
+<ImageHotspot
+  id="pin"
+  ariaLabel="Map pin"
+  position={{ yaw: 12, pitch: -8 }}
+  src="/hotspots/pin.webp"
+  anchor={{ x: 0.5, y: 1 }}
+  animation={{ preset: "breathe", periodMs: 2400, intensity: 0.5 }}
+/>
+```
+
+Presets are `breathe`, `swing`, `pulse`, and `shake`. Omit `animation` to keep
+the image still. Motion scales after mobile size compensation and always
+pivots around `anchor`, so the selected point does not drift. Corner placement
+(`corners`) ignores `anchor` and `animation`. System `prefers-reduced-motion:
+reduce` disables the presets. In project JSON the same fields appear on
+`type: "image"` hotspots; callout hotspots keep a different `animation` shape
+for reveal timing.
+
 ## PortalHotspot
 
 Place a doorway in `Scenes.renderHotspots` or add a `type: "portal"` hotspot

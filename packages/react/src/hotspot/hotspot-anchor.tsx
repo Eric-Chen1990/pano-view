@@ -20,8 +20,14 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
+import {
+  resolveImageHotspotAnimation,
+  sampleImageHotspotAnimation,
+  type ImageHotspotAnimation,
+} from "./image-animation";
 import { useHotspotSizingContext } from "./sizing-context";
 import {
   Box3,
@@ -101,6 +107,22 @@ function readCoarsePointer(): boolean {
   }
   return window.matchMedia(COARSE_POINTER_QUERY).matches;
 }
+
+function subscribeReducedMotion(onStoreChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => undefined;
+  }
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function reducedMotionSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 const DRAG_EPSILON_DEGREES = 0.001;
 const SELECTION_BORDER_WIDTH = 3;
 /** Clear CSS pixels between the hotspot image and the inner edge of the border. */
@@ -169,6 +191,8 @@ type DragState = {
 export type HotspotAnchorProps = Omit<HotspotCommonProps, "opacity"> & {
   width: number;
   height: number;
+  /** Built-in looped motion for single-point image hotspots. */
+  animation?: ImageHotspotAnimation;
   /** Internal escape hatch for world-space children such as polygons. */
   useAngularScale?: boolean;
   focusContent?: ReactNode;
@@ -584,6 +608,7 @@ export function HotspotAnchor({
   height,
   scale = 1,
   animationScale = 1,
+  animation,
   anchor,
   useAngularScale = true,
   focusContent,
@@ -628,13 +653,24 @@ export function HotspotAnchor({
   const hotspotTargetRegistry = useContext(HotspotTargetRegistryContext);
   const eventBus = useContext(PanoEventBusContext);
   const cursorApi = usePanoCursor();
-  const { camera, gl, size } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
   const compareHost = useContext(CompareHostContext);
   const sizingContext = useHotspotSizingContext();
   const resolvedSizing = useMemo(
     () => resolveHotspotSizing(sizing, sizingContext.project, sizingContext.viewer),
     [sizing, sizingContext.project, sizingContext.viewer],
   );
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    reducedMotionSnapshot,
+    () => false,
+  );
+  const resolvedMotion = useMemo(
+    () => (visible ? resolveImageHotspotAnimation(animation) : null),
+    [animation, visible],
+  );
+  const motionActive = Boolean(resolvedMotion) && !reducedMotion;
+  const animationClockRef = useRef(0);
   const [coarsePointer, setCoarsePointer] = useState(readCoarsePointer);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -719,6 +755,8 @@ export function HotspotAnchor({
   const effectiveTooltipScaleMode = resolveTooltipScaleMode(tooltipMode, tooltipScaleMode, effectiveScaleMode);
   const resolvedScale = resolveScale(scale);
   const resolvedAnimationScale = resolveScale(animationScale);
+  const sampleMotion = (elapsedMs: number) =>
+    sampleImageHotspotAnimation(animation, elapsedMs, reducedMotion || !visible);
   const scaledWidth = width * resolvedScale;
   const scaledHeight = height * resolvedScale;
   const floatingBillboard = orientation === "billboard" && placement === "floating" && useAngularScale;
@@ -757,16 +795,26 @@ export function HotspotAnchor({
     });
   };
   const layoutSizingFactor = sizingFactorForViewport(size);
+  const layoutMotion = sampleMotion(animationClockRef.current);
+  const layoutAnimationScale = resolvedAnimationScale * layoutMotion.animationScale;
+  const layoutRotation = rotation + layoutMotion.rotationOffset;
   const sizedWorldWidth = hotspotAnimatedWorldSize(
     worldWidth,
     layoutSizingFactor,
-    resolvedAnimationScale,
+    layoutAnimationScale,
   );
   const sizedWorldHeight = hotspotAnimatedWorldSize(
     worldHeight,
     layoutSizingFactor,
-    resolvedAnimationScale,
+    layoutAnimationScale,
   );
+
+  useEffect(() => {
+    if (!motionActive) {
+      animationClockRef.current = 0;
+    }
+    invalidate();
+  }, [invalidate, motionActive, resolvedMotion?.periodMs, resolvedMotion?.intensity, resolvedMotion?.preset]);
   const focusGeometry = useMemo(() => {
     const planeGeometry = new PlaneGeometry(1, 1);
     const geometry = new EdgesGeometry(planeGeometry);
@@ -896,7 +944,7 @@ export function HotspotAnchor({
       camera,
       orientation,
       surfaceQuaternion,
-      rotation,
+      layoutRotation,
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
@@ -922,12 +970,12 @@ export function HotspotAnchor({
     contentOffset,
     floatingBillboard,
     inVR,
+    layoutAnimationScale,
+    layoutRotation,
     orientation,
     referenceFov,
-    resolvedAnimationScale,
     resolvedDistance,
     resolvedSizing,
-    rotation,
     effectiveScaleMode,
     size,
     selected,
@@ -939,12 +987,19 @@ export function HotspotAnchor({
     useAngularScale,
   ]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const pane = compareHost?.getPane(state.camera, state.size, gl.getPixelRatio(), "before");
     const group = groupRef.current;
     if (!group) {
       return;
     }
+    if (motionActive) {
+      animationClockRef.current += Math.max(0, delta) * 1000;
+      invalidate();
+    }
+    const motion = sampleMotion(animationClockRef.current);
+    const frameAnimationScale = resolvedAnimationScale * motion.animationScale;
+    const frameRotation = rotation + motion.rotationOffset;
     const vrView = webVRRuntime && getWebVRHotspotView(webVRRuntime, gl.xr.isPresenting);
     const presenting = inVR || gl.xr.isPresenting || Boolean(vrView);
     const readyView = vrView?.projectionScaleY ? vrView : null;
@@ -958,12 +1013,12 @@ export function HotspotAnchor({
       view,
       orientation,
       surfaceQuaternion,
-      rotation,
+      frameRotation,
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
-      hotspotAnimatedWorldSize(worldWidth, frameSizingFactor, resolvedAnimationScale),
-      hotspotAnimatedWorldSize(worldHeight, frameSizingFactor, resolvedAnimationScale),
+      hotspotAnimatedWorldSize(worldWidth, frameSizingFactor, frameAnimationScale),
+      hotspotAnimatedWorldSize(worldHeight, frameSizingFactor, frameAnimationScale),
       resolvedDistance,
       floatingBillboard ? readyView?.projectionScaleY ?? undefined : undefined,
     );

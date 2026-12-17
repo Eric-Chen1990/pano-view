@@ -1,5 +1,6 @@
 import type {
   GraphicDefinition,
+  HotspotImageAnchor,
   HotspotMode,
   HotspotPointerEvents,
   HotspotPosition,
@@ -8,6 +9,7 @@ import type {
   HotspotTooltipPlacement,
   HotspotTooltipTrigger,
   IframePointerPolicy,
+  ImageHotspotAnimation,
   TextHotspotAlign,
   TextHotspotFontStyle,
   TextHotspotVerticalAlign,
@@ -48,12 +50,14 @@ type EditorPointHotspotBase = {
   tooltipMode?: HotspotMode;
   tooltipScaleMode?: "inherit" | "fov" | "fixed";
   tooltipAppearance?: HotspotTooltipAppearance;
+  anchor?: HotspotImageAnchor;
 };
 
 export type EditorHotspot =
   | (EditorPointHotspotBase & {
       type: "image";
       src: string;
+      animation?: ImageHotspotAnimation;
     })
   | (EditorPointHotspotBase & {
       type: "graphic";

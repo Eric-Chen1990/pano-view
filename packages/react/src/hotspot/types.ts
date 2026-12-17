@@ -2,6 +2,11 @@ import type { CSSProperties } from "react";
 import type { HotspotSizing } from "../../../../shared/hotspot-rendering";
 
 export type { HotspotSizing, HotspotSizingOptions, ResolvedHotspotSizing } from "../../../../shared/hotspot-rendering";
+export type {
+  HotspotAnimationSample,
+  ImageHotspotAnimation,
+  ImageHotspotAnimationPreset,
+} from "./image-animation";
 
 export const MAX_HOTSPOT_PITCH = 90;
 
@@ -145,7 +150,7 @@ export type HotspotCommonProps = {
   /**
    * Multiplier applied after cross-device size compensation. Use this for pulse
    * and similar animations so mobile sizing does not cancel the motion.
-   * Defaults to 1.
+   * Defaults to 1. Built-in `animation` presets multiply on top of this value.
    */
   animationScale?: number;
   /**

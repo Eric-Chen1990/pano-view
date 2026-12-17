@@ -200,6 +200,22 @@ test("image and video anchors roundtrip through project JSON and reject invalid 
   assert.throws(() => readDocument(original), /hotspots\[0\]\.corners/);
 });
 
+test("image point anchor and animation roundtrip through project JSON", () => {
+  const original = project();
+  original.scenes[0]!.hotspots = [
+    {
+      id: "pin",
+      type: "image",
+      ...point,
+      src: "media/pin.webp",
+      anchor: { x: 0.37, y: 0.82 },
+      animation: { preset: "breathe", periodMs: 2400, intensity: 0.55 },
+    },
+  ];
+  const loaded = readDocument(JSON.parse(exportDocument(original)));
+  assert.deepEqual(loaded.scenes[0]!.hotspots, original.scenes[0]!.hotspots);
+});
+
 test("scene deletion clears incoming actions atomically and undo restores them", () => {
   const history = new DocumentHistory(project());
   history.commit(removeScene(history.current, "b"));

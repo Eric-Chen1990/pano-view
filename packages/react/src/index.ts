@@ -405,9 +405,12 @@ export type {
   AudioHotspotDefinition,
   CalloutHotspotDefinition,
   GraphicHotspotDefinition,
+  HotspotAnimationSample,
   HotspotDefinition,
   HotspotDefinitionBase,
   IframeHotspotDefinition,
+  ImageHotspotAnimation,
+  ImageHotspotAnimationPreset,
   ImageHotspotDefinition,
   PortalHotspotDefinition,
   PointHotspotDefinition,
@@ -418,6 +421,11 @@ export type {
   TextHotspotDefinition,
   VideoHotspotDefinition,
 } from "./hotspot/definitions";
+export {
+  IMAGE_HOTSPOT_ANIMATION_PRESETS,
+  resolveImageHotspotAnimation,
+  sampleImageHotspotAnimation,
+} from "./hotspot/image-animation";
 
 export { toLeveledPanoPosition, toSourcePanoPosition, type PanoLevelCorrection } from "./level-correction";
 export type { PanoViewLimits } from "./view-limits";

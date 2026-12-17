@@ -10,6 +10,9 @@ import type {
   CalloutTrigger,
 } from "./callout-layout";
 import type { GraphicDefinition } from "./graphic-hotspot";
+import type {
+  ImageHotspotAnimation,
+} from "./image-animation";
 import type { IframePointerPolicy } from "./iframe-hotspot";
 import type { PortalHotspotFrame, PortalHotspotShape } from "./portal-geometry";
 import type { TextHotspotStyle } from "./text-hotspot";
@@ -26,6 +29,12 @@ import type {
   HotspotTooltipTrigger,
   HotspotTooltipScaleMode,
 } from "./types";
+
+export type {
+  HotspotAnimationSample,
+  ImageHotspotAnimation,
+  ImageHotspotAnimationPreset,
+} from "./image-animation";
 
 /** Shared serializable fields for every saved hotspot definition. */
 export type HotspotDefinitionBase = {
@@ -83,6 +92,11 @@ export type ImageHotspotDefinition = PointHotspotDefinitionBase & {
   src: string;
   corners?: HotspotCorners;
   chromaKey?: HotspotChromaKey;
+  /**
+   * Looped motion for single-point image hotspots. Omitted or ignored when
+   * `corners` are set. Callout uses a different `animation` shape.
+   */
+  animation?: ImageHotspotAnimation;
 };
 
 export type PortalHotspotDefinition = Omit<

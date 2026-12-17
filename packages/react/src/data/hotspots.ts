@@ -91,6 +91,8 @@ const point = [
   "width",
   "height",
   "scale",
+  "animationScale",
+  "anchor",
   "mode",
   "distance",
   "scaleMode",
@@ -100,7 +102,7 @@ const point = [
   "opacity",
 ];
 const fields = {
-  image: ["src", "corners", "chromaKey"],
+  image: ["src", "corners", "chromaKey", "animation"],
   portal: ["shape", "frame", "enterOnZoom", "arrivalView"],
   graphic: ["graphic"],
   sequence: ["src", "frameCount", "frameDirection", "playing", "fps", "loop"],
@@ -210,6 +212,7 @@ const numberFields = new Set([
   "width",
   "height",
   "scale",
+  "animationScale",
   "distance",
   "referenceFov",
   "rotation",
@@ -236,6 +239,7 @@ const positiveFields = new Set([
   "width",
   "height",
   "scale",
+  "animationScale",
   "distance",
   "soundDistance",
   "referenceFov",
@@ -505,6 +509,48 @@ function parseCalloutAnimation(
   return result;
 }
 
+const IMAGE_ANIMATION_PRESETS = ["breathe", "swing", "pulse", "shake"] as const;
+
+function parseUnitCoordinate(value: unknown, field: string): number {
+  const n = finite(value, field);
+  if (n < 0 || n > 1) throw new Error(`${field}: expected 0 to 1`);
+  return n;
+}
+
+function parseImageAnchor(value: unknown): { x?: number; y?: number } {
+  if (!isRecord(value)) throw new Error("anchor: expected an object");
+  const result: { x?: number; y?: number } = {};
+  if (value.x !== undefined) result.x = parseUnitCoordinate(value.x, "anchor.x");
+  if (value.y !== undefined) result.y = parseUnitCoordinate(value.y, "anchor.y");
+  return result;
+}
+
+function parseImageHotspotAnimation(value: unknown): {
+  preset: (typeof IMAGE_ANIMATION_PRESETS)[number];
+  periodMs?: number;
+  intensity?: number;
+} {
+  if (!isRecord(value)) throw new Error("animation: expected an object");
+  const preset = requiredString(value.preset, "animation.preset");
+  if (!(IMAGE_ANIMATION_PRESETS as readonly string[]).includes(preset)) {
+    throw new Error("animation.preset: unsupported value");
+  }
+  const result: {
+    preset: (typeof IMAGE_ANIMATION_PRESETS)[number];
+    periodMs?: number;
+    intensity?: number;
+  } = { preset: preset as (typeof IMAGE_ANIMATION_PRESETS)[number] };
+  if (value.periodMs !== undefined) {
+    const periodMs = finite(value.periodMs, "animation.periodMs");
+    if (periodMs <= 0) throw new Error("animation.periodMs: expected a positive number");
+    result.periodMs = periodMs;
+  }
+  if (value.intensity !== undefined) {
+    result.intensity = parseUnitCoordinate(value.intensity, "animation.intensity");
+  }
+  return result;
+}
+
 function parseCalloutMarker(value: unknown): Record<string, string> {
   if (!isRecord(value)) throw new Error("marker: expected an object");
   const result: Record<string, string> = {};
@@ -569,6 +615,9 @@ export function parseHotspot(
         result[key] = parseCalloutAppearance(item);
       else if (key === "animation" && kind === "callout")
         result[key] = parseCalloutAnimation(item);
+      else if (key === "animation" && kind === "image")
+        result[key] = parseImageHotspotAnimation(item);
+      else if (key === "anchor") result[key] = parseImageAnchor(item);
       else if (key === "marker" && kind === "callout")
         result[key] = parseCalloutMarker(item);
       else if (key === "sizing") result[key] = parseHotspotSizing(item, key);
