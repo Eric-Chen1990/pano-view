@@ -27,6 +27,15 @@ export type HotspotMode = "surface" | "billboard";
 export type HotspotScaleMode = "fov" | "fixed";
 export type HotspotTooltipScaleMode = "inherit" | HotspotScaleMode;
 
+/**
+ * Normalized point on the hotspot image that stays at `position`.
+ * `(0, 0)` is the top-left corner; `(1, 1)` is the bottom-right. Defaults to center.
+ */
+export type HotspotImageAnchor = {
+  x?: number;
+  y?: number;
+};
+
 export type HotspotInputSource = "pointer" | "keyboard";
 
 export type HotspotInteractionEvent = {
@@ -133,6 +142,17 @@ export type HotspotCommonProps = {
   height?: number;
   /** Overall multiplier for the hotspot's angular width and height. Defaults to 1. */
   scale?: number;
+  /**
+   * Multiplier applied after cross-device size compensation. Use this for pulse
+   * and similar animations so mobile sizing does not cancel the motion.
+   * Defaults to 1.
+   */
+  animationScale?: number;
+  /**
+   * Image point kept at `position` while size or `animationScale` changes.
+   * `(0, 0)` is top-left; omit for the geometric center.
+   */
+  anchor?: HotspotImageAnchor;
   /** Defaults to "billboard". */
   mode?: HotspotMode;
   /**

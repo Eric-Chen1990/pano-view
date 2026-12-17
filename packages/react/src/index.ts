@@ -384,6 +384,7 @@ export type {
   HotspotCornerProps,
   HotspotCorners,
   HotspotCornersChangeEvent,
+  HotspotImageAnchor,
   HotspotMode,
   HotspotPointerEvents,
   HotspotScaleMode,
@@ -396,6 +397,10 @@ export type {
   PanoramaPointerEvent,
   PanoramaDropEvent,
 } from "./hotspot/types";
+export {
+  hotspotAnimatedWorldSize,
+  hotspotContentOffset,
+} from "./hotspot/transform";
 export type {
   AudioHotspotDefinition,
   CalloutHotspotDefinition,

@@ -56,6 +56,15 @@ export type PointHotspotDefinitionBase = HotspotDefinitionBase & {
   width?: number;
   height?: number;
   scale?: number;
+  /**
+   * Multiplier applied after cross-device size compensation.
+   * Prefer this over `scale` for pulse-style animation.
+   */
+  animationScale?: number;
+  /**
+   * Image point kept at `position`. `(0, 0)` is top-left; omit for center.
+   */
+  anchor?: { x?: number; y?: number };
   mode?: HotspotMode;
   distance?: number;
   scaleMode?: HotspotScaleMode;

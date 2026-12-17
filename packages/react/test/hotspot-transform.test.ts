@@ -8,7 +8,14 @@ import {
   Vector2,
   Vector3,
 } from "three";
-import { applyHotspotTransform, resolveFloatingHotspotDistance, selectionFrameScale } from "../src/hotspot/transform";
+import {
+  applyHotspotTransform,
+  hotspotAnimatedWorldSize,
+  hotspotContentOffset,
+  resolveFloatingHotspotDistance,
+  selectionFrameScale,
+} from "../src/hotspot/transform";
+import { panoPositionToVector3 } from "../src/hotspot/coordinates";
 import { WEBVR_PROFILES } from "../src/webvr/profiles";
 import { syncStereoCameras } from "../src/webvr/stereo";
 import { createWebVRStereoView } from "../src/webvr/stereo-view";
@@ -239,6 +246,84 @@ test("fixed billboards behind the camera never acquire a negative or invalid sca
     10,
   );
   assert.deepEqual(group.scale.toArray(), [0, 0, 1]);
+});
+
+test("content offset pins the chosen image anchor at the group origin", () => {
+  assert.deepEqual(hotspotContentOffset(undefined), { x: 0, y: 0 });
+  assert.deepEqual(hotspotContentOffset({ x: 0.5, y: 0.5 }), { x: 0, y: 0 });
+  assert.deepEqual(hotspotContentOffset({ x: 0, y: 1 }), { x: 0.5, y: 0.5 });
+  assert.deepEqual(hotspotContentOffset({ x: 1, y: 1 }), { x: -0.5, y: 0.5 });
+  assert.deepEqual(hotspotContentOffset({ x: 0, y: 0 }), { x: 0.5, y: -0.5 });
+  assert.deepEqual(hotspotContentOffset({ x: -1, y: 2 }), { x: 0.5, y: 0.5 });
+});
+
+test("animation scale multiplies after sizing without changing the sizing input", () => {
+  assert.equal(hotspotAnimatedWorldSize(10, 1.5, 0.9), 13.5);
+  assert.equal(hotspotAnimatedWorldSize(10, 1, undefined), 10);
+  assert.equal(hotspotAnimatedWorldSize(10, 2, 0), 20);
+});
+
+test("left-bottom anchor stays within 1 CSS px while animation and FOV change", () => {
+  const distance = 10;
+  const viewport = { width: 375, height: 667 };
+  const referenceFov = 100;
+  const baseWorld =
+    (44 / viewport.height) *
+    2 *
+    distance *
+    Math.tan(MathUtils.degToRad(referenceFov) / 2);
+  const anchorLocal = hotspotContentOffset({ x: 0, y: 1 });
+  const projectAnchor = (fov: number, animationScale: number) => {
+    const camera = new PerspectiveCamera(
+      fov,
+      viewport.width / viewport.height,
+      0.01,
+      2000,
+    );
+    camera.position.set(0, 0, 0);
+    camera.lookAt(panoPositionToVector3({ yaw: 20, pitch: -5 }, distance));
+    camera.updateMatrixWorld();
+    const group = new Object3D();
+    group.position.copy(
+      panoPositionToVector3({ yaw: 20, pitch: -5 }, distance),
+    );
+    const worldSize = hotspotAnimatedWorldSize(baseWorld, 1, animationScale);
+    applyHotspotTransform(
+      group,
+      camera,
+      "billboard",
+      new Quaternion(),
+      0,
+      "fixed",
+      referenceFov,
+      true,
+      worldSize * 1.8,
+      worldSize,
+      distance,
+    );
+    const content = new Object3D();
+    content.position.set(anchorLocal.x, anchorLocal.y, 0);
+    group.add(content);
+    group.updateMatrixWorld(true);
+    // Image left-bottom in content-local space is (-0.5, -0.5).
+    const pinned = new Vector3(-0.5, -0.5, 0).applyMatrix4(content.matrixWorld);
+    const projected = pinned.project(camera);
+    return {
+      x: (projected.x * 0.5 + 0.5) * viewport.width,
+      y: (-projected.y * 0.5 + 0.5) * viewport.height,
+    };
+  };
+
+  const baseline = projectAnchor(100, 1);
+  for (const fov of [90, 100, 110]) {
+    for (const anim of [1, 0.9]) {
+      const next = projectAnchor(fov, anim);
+      assert.ok(
+        Math.hypot(next.x - baseline.x, next.y - baseline.y) < 1,
+        `fov=${fov} anim=${anim}: drift=${Math.hypot(next.x - baseline.x, next.y - baseline.y)}`,
+      );
+    }
+  }
 });
 
 test("selection frame scale keeps a screen-pixel gap outside a non-square hotspot", () => {

@@ -6,7 +6,7 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import type { HotspotScaleMode } from "./types";
+import type { HotspotImageAnchor, HotspotScaleMode } from "./types";
 
 const LOCAL_FORWARD = new Vector3(0, 0, 1);
 const CAMERA_POSITION = new Vector3();
@@ -21,6 +21,38 @@ export function resolveFloatingHotspotDistance(
     return inVR ? Math.min(10, maximumDistance) : 10;
   }
   return MathUtils.clamp(Math.abs(distance), inVR ? 2 : 0.1, maximumDistance);
+}
+
+function clampUnit(value: number | undefined, fallback: number): number {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return MathUtils.clamp(value!, 0, 1);
+}
+
+/**
+ * Local offset that keeps `anchor` at the group origin of a unit plane.
+ * Image coordinates use a top-left origin; Three.js local Y points up.
+ */
+export function hotspotContentOffset(
+  anchor: HotspotImageAnchor | undefined,
+): { x: number; y: number } {
+  const ax = clampUnit(anchor?.x, 0.5);
+  const ay = clampUnit(anchor?.y, 0.5);
+  return { x: 0.5 - ax, y: ay - 0.5 };
+}
+
+/** Apply pulse-style animation after device sizing, never before. */
+export function hotspotAnimatedWorldSize(
+  worldSize: number,
+  sizingFactor: number,
+  animationScale: number | undefined,
+): number {
+  const anim =
+    Number.isFinite(animationScale) && animationScale! > 0
+      ? animationScale!
+      : 1;
+  return worldSize * sizingFactor * anim;
 }
 
 export function applyHotspotTransform(

@@ -68,7 +68,13 @@ import {
 } from "./hotspot-tooltip";
 import { HotspotTargetRegistryContext } from "./target-registry";
 import { hotspotProjectionFramePriority } from "../frame-priority";
-import { applyHotspotTransform, resolveFloatingHotspotDistance, selectionFrameScale } from "./transform";
+import {
+  applyHotspotTransform,
+  hotspotAnimatedWorldSize,
+  hotspotContentOffset,
+  resolveFloatingHotspotDistance,
+  selectionFrameScale,
+} from "./transform";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
 import {
   acceptsHotspotPointerEvents,
@@ -319,9 +325,15 @@ function resolveTooltipLocalBounds(
   group: Object3D,
   anchor: Object3D,
   useAngularScale: boolean,
+  contentOffset: { x: number; y: number },
 ): TooltipLocalBounds | null {
   if (useAngularScale) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+    return {
+      minX: contentOffset.x - 0.5,
+      maxX: contentOffset.x + 0.5,
+      minY: contentOffset.y - 0.5,
+      maxY: contentOffset.y + 0.5,
+    };
   }
   group.updateMatrixWorld(true);
   TOOLTIP_WORLD_BOX.makeEmpty();
@@ -497,9 +509,15 @@ function updateTooltipAnchor(
   useAngularScale: boolean,
   camera: Camera,
   viewport: ViewportSize,
+  contentOffset: { x: number; y: number },
 ) {
   group.updateMatrixWorld(true);
-  const bounds = resolveTooltipLocalBounds(group, anchor, useAngularScale);
+  const bounds = resolveTooltipLocalBounds(
+    group,
+    anchor,
+    useAngularScale,
+    contentOffset,
+  );
   if (
     bounds &&
     setTooltipAnchorFromScreenBounds(
@@ -524,7 +542,14 @@ function updateTooltipAnchor(
     );
     return;
   }
-  setTooltipAnchorOnLocalBox(anchor, placement, -0.5, 0.5, -0.5, 0.5);
+  setTooltipAnchorOnLocalBox(
+    anchor,
+    placement,
+    contentOffset.x - 0.5,
+    contentOffset.x + 0.5,
+    contentOffset.y - 0.5,
+    contentOffset.y + 0.5,
+  );
 }
 
 function placeSelectionFrame(
@@ -558,6 +583,8 @@ export function HotspotAnchor({
   width,
   height,
   scale = 1,
+  animationScale = 1,
+  anchor,
   useAngularScale = true,
   focusContent,
   selectionContent,
@@ -647,6 +674,10 @@ export function HotspotAnchor({
   const leveledPosition = toLeveledPanoPosition(normalizedPosition, correction);
   const sourcePositionFromRay = (direction: Vector3) =>
     toSourcePanoPosition(vector3ToPanoPosition(direction), correction);
+  const contentOffset = useMemo(
+    () => hotspotContentOffset(anchor),
+    [anchor?.x, anchor?.y],
+  );
 
   useEffect(() => {
     if (!hotspotTargetRegistry) {
@@ -660,10 +691,25 @@ export function HotspotAnchor({
       const direction = (x: number, y: number) => vector3ToPanoPosition(
         new Vector3(x, y, 0).applyMatrix4(group.matrixWorld).sub(cameraOrigin),
       );
-      return [direction(-0.5, 0.5), direction(0.5, 0.5), direction(0.5, -0.5), direction(-0.5, -0.5)];
+      const { x: ox, y: oy } = contentOffset;
+      return [
+        direction(ox - 0.5, oy + 0.5),
+        direction(ox + 0.5, oy + 0.5),
+        direction(ox + 0.5, oy - 0.5),
+        direction(ox - 0.5, oy - 0.5),
+      ];
     };
     return hotspotTargetRegistry.register(id, leveledPosition, captureRectangle ? getCorners : undefined);
-  }, [hotspotTargetRegistry, id, leveledPosition.pitch, leveledPosition.yaw, camera, captureRectangle]);
+  }, [
+    hotspotTargetRegistry,
+    id,
+    leveledPosition.pitch,
+    leveledPosition.yaw,
+    camera,
+    captureRectangle,
+    contentOffset.x,
+    contentOffset.y,
+  ]);
   const rendering =
     internalOrientation && internalPlacement
       ? { orientation: internalOrientation, placement: internalPlacement }
@@ -672,6 +718,7 @@ export function HotspotAnchor({
   const effectiveScaleMode = hotspotScaleMode(orientation, scaleMode);
   const effectiveTooltipScaleMode = resolveTooltipScaleMode(tooltipMode, tooltipScaleMode, effectiveScaleMode);
   const resolvedScale = resolveScale(scale);
+  const resolvedAnimationScale = resolveScale(animationScale);
   const scaledWidth = width * resolvedScale;
   const scaledHeight = height * resolvedScale;
   const floatingBillboard = orientation === "billboard" && placement === "floating" && useAngularScale;
@@ -681,8 +728,8 @@ export function HotspotAnchor({
     : resolveFloatingHotspotDistance(distance, maximumDistance, inVR && floatingBillboard);
   const worldPosition = useMemo(
     () => {
-      const anchor = panoPositionToVector3(normalizedPosition, resolvedDistance);
-      return rotationToWorld ? anchor.applyQuaternion(rotationToWorld) : anchor;
+      const point = panoPositionToVector3(normalizedPosition, resolvedDistance);
+      return rotationToWorld ? point.applyQuaternion(rotationToWorld) : point;
     },
     [normalizedPosition.pitch, normalizedPosition.yaw, resolvedDistance, rotationToWorld],
   );
@@ -710,8 +757,16 @@ export function HotspotAnchor({
     });
   };
   const layoutSizingFactor = sizingFactorForViewport(size);
-  const sizedWorldWidth = worldWidth * layoutSizingFactor;
-  const sizedWorldHeight = worldHeight * layoutSizingFactor;
+  const sizedWorldWidth = hotspotAnimatedWorldSize(
+    worldWidth,
+    layoutSizingFactor,
+    resolvedAnimationScale,
+  );
+  const sizedWorldHeight = hotspotAnimatedWorldSize(
+    worldHeight,
+    layoutSizingFactor,
+    resolvedAnimationScale,
+  );
   const focusGeometry = useMemo(() => {
     const planeGeometry = new PlaneGeometry(1, 1);
     const geometry = new EdgesGeometry(planeGeometry);
@@ -858,15 +913,18 @@ export function HotspotAnchor({
         useAngularScale,
         camera,
         size,
+        contentOffset,
       );
     }
   }, [
     camera,
     coarsePointer,
+    contentOffset,
     floatingBillboard,
     inVR,
     orientation,
     referenceFov,
+    resolvedAnimationScale,
     resolvedDistance,
     resolvedSizing,
     rotation,
@@ -904,8 +962,8 @@ export function HotspotAnchor({
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
-      worldWidth * frameSizingFactor,
-      worldHeight * frameSizingFactor,
+      hotspotAnimatedWorldSize(worldWidth, frameSizingFactor, resolvedAnimationScale),
+      hotspotAnimatedWorldSize(worldHeight, frameSizingFactor, resolvedAnimationScale),
       resolvedDistance,
       floatingBillboard ? readyView?.projectionScaleY ?? undefined : undefined,
     );
@@ -923,6 +981,7 @@ export function HotspotAnchor({
         useAngularScale,
         readyView ? view : pane?.camera ?? view,
         viewport,
+        contentOffset,
       );
     }
   }, hotspotProjectionFramePriority(vrMode));
@@ -1183,29 +1242,31 @@ export function HotspotAnchor({
         endDragRef.current(event.nativeEvent, true);
       } : undefined}
     >
-      {focused ? (focusContent ?? (
-        <lineSegments
-          geometry={focusGeometry}
-          position={[0, 0, 0.01]}
-          renderOrder={renderOrder + 1}
-          scale={[1.12, 1.12, 1]}
-        >
-          <lineBasicMaterial color="#f5fbfc" depthTest={false} />
-        </lineSegments>
-      )) : null}
-      {children}
-      {selected ? selectionContent : null}
-      {selected && useAngularScale ? (
-        <group ref={selectionFrameRef}>
-          <HotspotStrokeLine
-            points={SELECTION_BORDER_POINTS}
-            color="#ffb300"
-            lineWidth={SELECTION_BORDER_WIDTH}
-            opacity={1}
+      <group position={[contentOffset.x, contentOffset.y, 0]}>
+        {focused ? (focusContent ?? (
+          <lineSegments
+            geometry={focusGeometry}
+            position={[0, 0, 0.01]}
             renderOrder={renderOrder + 1}
-          />
-        </group>
-      ) : null}
+            scale={[1.12, 1.12, 1]}
+          >
+            <lineBasicMaterial color="#f5fbfc" depthTest={false} />
+          </lineSegments>
+        )) : null}
+        {children}
+        {selected ? selectionContent : null}
+        {selected && useAngularScale ? (
+          <group ref={selectionFrameRef}>
+            <HotspotStrokeLine
+              points={SELECTION_BORDER_POINTS}
+              color="#ffb300"
+              lineWidth={SELECTION_BORDER_WIDTH}
+              opacity={1}
+              renderOrder={renderOrder + 1}
+            />
+          </group>
+        ) : null}
+      </group>
       {tooltipOpen && tooltipContent ? (
         <group ref={tooltipAnchorRef}>
           <HotspotTooltip
