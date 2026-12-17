@@ -414,6 +414,8 @@ export async function convertImage(
         await runFfmpeg(
           normalized,
           path,
+          // Keep the default bilinear kernel: cubic interpolation maps roughly
+          // double peak FFmpeg RSS on large faces and can breach small Lambda budgets.
           `v360=input=equirect:output=flat:w=${faceSize}:h=${faceSize}:h_fov=90:v_fov=90:yaw=${view.yaw}:pitch=${view.pitch}`,
           context,
         );

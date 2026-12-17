@@ -1,5 +1,15 @@
 # @ericchen1990/pano-view
 
+## 6.4.0
+
+### Minor Changes
+
+- Export `NATURAL_PANO_LOOK` (`clarity: 0.08`, other adjustments `0`) for a slight midtone clarity boost that does not shift color. It stays opt-in. Any non-zero `clarity` adds one luminance buffer draw.
+
+### Patch Changes
+
+- Hold sphere tile level across small field-of-view changes, and hide a coarser patch once every finer tile that covers it has loaded. Keep WebGPU offscreen targets in linear color space so accessibility matrices match WebGL. Use a denser sphere mesh on stronger devices, high-quality smoothing when fitting images to the GPU size limit, and untonemapped polygon hotspot fills.
+
 ## 6.3.0
 
 ### Minor Changes

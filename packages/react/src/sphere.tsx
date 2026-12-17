@@ -20,6 +20,7 @@ import {
 import { resolveUrlAgainstFile } from "./asset-url";
 import { PanoBasicMaterial } from "./pano-filter/pano-basic-material";
 import { DEFAULT_PANORAMA_RADIUS } from "./panorama-radius";
+import { devicePerformance } from "./performance/device";
 import { useSceneDetailReporter } from "./scene-detail";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "./scene-load-progress";
 import { usePreviewTexture } from "./preview-texture";
@@ -81,10 +82,15 @@ function SphereSurface({ texture, preview, yawOffset, levelCorrection, visible =
 }) {
   const levelRotation = useLevelRotation(levelCorrection);
   const rotation = useMemo(() => new Quaternion().setFromAxisAngle(UP, MathUtils.degToRad(90 + yawOffset)), [yawOffset]);
+  const sphereArgs = useMemo(() => {
+    // Stronger GPUs can afford a denser mesh so wide FOV views stay smoother.
+    const strong = devicePerformance().strong;
+    return [DEFAULT_PANORAMA_RADIUS, strong ? 192 : 128, strong ? 96 : 64] as const;
+  }, []);
   return (
     <group ref={root} quaternion={levelRotation ?? [0, 0, 0, 1]} visible={visible}>
       <mesh quaternion={rotation} renderOrder={blurRegions?.length ? -10 : 0}>
-        <sphereGeometry args={[DEFAULT_PANORAMA_RADIUS, 128, 64]} />
+        <sphereGeometry args={[...sphereArgs]} />
         <PanoBasicMaterial map={texture} side={BackSide} toneMapped={false} />
       </mesh>
       {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} /> : null}

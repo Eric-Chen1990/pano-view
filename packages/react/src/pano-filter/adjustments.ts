@@ -9,6 +9,18 @@ export type PanoColorAdjustments = Readonly<{
   clarity?: number;
 }>;
 
+/**
+ * Optional midtone clarity for a slightly clearer look without shifting color.
+ * Not applied by default: hosts should A/B against the source and skip it when
+ * the extra clarity pass regresses mobile frame time.
+ */
+export const NATURAL_PANO_LOOK = {
+  exposure: 0,
+  saturation: 0,
+  contrast: 0,
+  clarity: 0.08,
+} as const satisfies Required<PanoColorAdjustments>;
+
 function normalize(value: number | undefined, limit: number): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(-limit, Math.min(limit, value))

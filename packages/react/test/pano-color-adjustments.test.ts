@@ -40,8 +40,9 @@ test("adjustments run after texture decode and before the legacy preset and matr
     "#include <map_fragment>",
     "diffuseColor.rgb = applyPanoAdjustments",
     "diffuseColor.rgb = mix",
-    "#include <colorspace_fragment>",
-    "gl_FragColor = mix",
+    "vec4 panoDisplayColor = sRGBTransferOETF(gl_FragColor)",
+    "uPanoColorMatrix * panoDisplayColor",
+    "linearToOutputTexel(sRGBTransferEOTF(panoDisplayColor))",
   ];
   let previous = -1;
   for (const stage of stages) {
@@ -49,6 +50,14 @@ test("adjustments run after texture decode and before the legacy preset and matr
     assert.ok(position > previous, stage);
     previous = position;
   }
+});
+
+test("color matrices stay in display space for both screen and linear offscreen targets", () => {
+  const shader = { ...ShaderLib.basic, uniforms: {} } as WebGLProgramParametersWithUniforms;
+  injectPanoColorMatrixShader(shader);
+  assert.equal(shader.fragmentShader.includes("#include <colorspace_fragment>"), false);
+  assert.match(shader.fragmentShader, /sRGBTransferOETF\(gl_FragColor\)/);
+  assert.match(shader.fragmentShader, /linearToOutputTexel\(sRGBTransferEOTF\(panoDisplayColor\)\)/);
 });
 
 test("clarity buffers are half-size and bounded per view", () => {
@@ -92,7 +101,7 @@ test("comparison captures the original before filter stages and restores it afte
   injectPanoColorMatrixShader(shader);
   const source = shader.fragmentShader;
   assert.ok(source.indexOf("vec4 panoOriginal = diffuseColor") < source.indexOf("diffuseColor.rgb = applyPanoAdjustments"));
-  assert.ok(source.indexOf("gl_FragColor = mix") < source.indexOf("linearToOutputTexel(panoOriginal)"));
+  assert.ok(source.indexOf("panoDisplayColor = mix") < source.indexOf("linearToOutputTexel(panoOriginal)"));
 
   const host = createPanoFilterHost();
   setPanoFilterSnapshot(host, resolvePanoFilterSnapshot({ compare: true }));

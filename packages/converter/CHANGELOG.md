@@ -1,5 +1,11 @@
 # @ericchen1990/pano-converter
 
+## 0.3.2
+
+### Patch Changes
+
+- Document that panoramas within the 1% aspect tolerance are cover-cropped to an exact 2:1 frame, and that cubemap faces keep FFmpeg `v360` default bilinear interpolation.
+
 ## 0.3.1
 
 ### Patch Changes

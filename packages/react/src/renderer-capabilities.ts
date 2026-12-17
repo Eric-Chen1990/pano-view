@@ -97,6 +97,8 @@ export function fitImageTexture(renderer: WebGLRenderer | WebGPURenderer, textur
   canvas.height = Math.max(1, Math.floor(height * scale));
   const context = canvas.getContext("2d");
   if (!context) return;
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
   // TextureLoader's image may be cached and shared with other viewers.

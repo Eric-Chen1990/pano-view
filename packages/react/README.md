@@ -2497,6 +2497,11 @@ listed ranges, and non-finite values are treated as zero.
 </PanoViewer>
 ```
 
+For a subtle midtone clarity boost without shifting color, use the exported
+`NATURAL_PANO_LOOK` (`clarity: 0.08`, everything else `0`). It is not enabled by
+default: A/B against the source first, and skip it if the clarity pass regresses
+mobile frame time. Any non-zero `clarity` adds one luminance buffer draw.
+
 Color adjustments apply to the panorama source before the preset and color
 matrix, independently of `intensity`. Clarity samples the assembled panorama
 in a low-resolution GPU pass per view. If that buffer is unavailable, exposure,
