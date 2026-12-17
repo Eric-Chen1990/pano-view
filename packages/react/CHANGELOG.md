@@ -1,5 +1,12 @@
 # @ericchen1990/pano-view
 
+## 6.2.0
+
+### Minor Changes
+
+- 9121abb: Keep image hotspot anchors fixed during mobile size compensation and pulse-style animation. Point hotspots accept `anchor` (top-left origin) and `animationScale` (applied after sizing).
+- 37b5d83: Add optional image hotspot animation presets (`breathe`, `swing`, `pulse`, `shake`) with author controls for period and intensity. Persist `anchor` and image `animation` in project JSON, keep the image point fixed through mobile sizing and motion, and expose editor plus Playground controls.
+
 ## 6.1.0
 
 ### Minor Changes
