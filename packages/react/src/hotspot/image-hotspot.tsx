@@ -10,6 +10,7 @@ import {
   Texture,
   TextureLoader,
 } from "three";
+import type { HotspotHitArea } from "./content-hit-bounds";
 import type { ImageHotspotAnimation } from "./image-animation";
 import { HotspotMediaPlane } from "./hotspot-media-plane";
 import type { HotspotCommonProps, HotspotCornerProps } from "./types";
@@ -22,6 +23,12 @@ export type ImageHotspotProps = HotspotCommonProps & HotspotCornerProps & {
    * are set. Omit to keep the image still.
    */
   animation?: ImageHotspotAnimation;
+  /**
+   * Pointer hit shape on the texture. `"alpha"` keeps only opaque texels;
+   * `"content"` uses the padded opaque bounding box so gaps inside a callout
+   * still receive clicks. Defaults to `"alpha"`.
+   */
+  hitArea?: HotspotHitArea;
   onLoad?: (texture: Texture) => void;
   onError?: (error: unknown) => void;
 };
@@ -96,6 +103,7 @@ export function ImageHotspot({
   height = 8,
   opacity,
   chromaKey,
+  hitArea,
   onLoad,
   onError,
   ...anchorProps
@@ -103,6 +111,14 @@ export function ImageHotspot({
   const texture = useHotspotImageTexture(src, onLoad, onError);
 
   return (
-    <HotspotMediaPlane {...anchorProps} height={height} width={width} map={texture} opacity={opacity} chromaKey={chromaKey} />
+    <HotspotMediaPlane
+      {...anchorProps}
+      height={height}
+      width={width}
+      map={texture}
+      opacity={opacity}
+      chromaKey={chromaKey}
+      hitArea={hitArea}
+    />
   );
 }

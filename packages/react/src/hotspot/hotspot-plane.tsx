@@ -11,12 +11,18 @@ import {
   type BufferGeometry,
   type Intersection,
 } from "three";
+import {
+  computeContentHitBounds,
+  HOTSPOT_ALPHA_CUTOFF,
+  pixelInsideContentHitBounds,
+  type ContentHitBounds,
+  type HotspotHitArea,
+} from "./content-hit-bounds";
 
-/** Discard fully empty texels so the plane does not occlude other hotspots. */
-const HOTSPOT_ALPHA_CUTOFF = 0.05;
 const SAMPLE_UV = new Vector2();
 const RAYCAST_HITS: Intersection[] = [];
 const IMAGE_DATA_CACHE = new WeakMap<object, ImageData>();
+const CONTENT_BOUNDS_CACHE = new WeakMap<object, Map<string, ContentHitBounds | null>>();
 
 type SampleableImage =
   | HTMLCanvasElement
@@ -80,6 +86,44 @@ function readImageData(image: SampleableImage): ImageData | null {
   }
 }
 
+function chromaCacheKey(key: ResolvedChromaKey | undefined): string {
+  if (!key) {
+    return "none";
+  }
+  return [key.cb, key.cr, key.threshold, key.smoothing].join(":");
+}
+
+function contentHitBoundsFor(
+  texture: Texture,
+  key: ResolvedChromaKey | undefined,
+): ContentHitBounds | null | undefined {
+  if (!isSampleableImage(texture.image)) {
+    return undefined;
+  }
+  const image = texture.image;
+  let byKey = CONTENT_BOUNDS_CACHE.get(image);
+  if (!byKey) {
+    byKey = new Map();
+    CONTENT_BOUNDS_CACHE.set(image, byKey);
+  }
+  const cacheKey = chromaCacheKey(key);
+  if (byKey.has(cacheKey)) {
+    return byKey.get(cacheKey);
+  }
+  const data = readImageData(image);
+  if (!data) {
+    return undefined;
+  }
+  const bounds = computeContentHitBounds(data, {
+    alphaCutoff: HOTSPOT_ALPHA_CUTOFF,
+    resolveAlpha: key
+      ? (r, g, b, a) => chromaKeyAlpha(key, r, g, b, a)
+      : undefined,
+  });
+  byKey.set(cacheKey, bounds);
+  return bounds;
+}
+
 function sampleTextureAlpha(
   texture: Texture,
   u: number,
@@ -110,11 +154,46 @@ function sampleTextureAlpha(
   ) : alpha;
 }
 
+function hitUsesContentBounds(
+  texture: Texture,
+  u: number,
+  v: number,
+  key: ResolvedChromaKey | undefined,
+): boolean | null {
+  const bounds = contentHitBoundsFor(texture, key);
+  if (bounds === undefined) {
+    // Texture pixels are unavailable; keep the geometric plane hit.
+    return null;
+  }
+  if (bounds === null) {
+    return false;
+  }
+  if (!isSampleableImage(texture.image)) {
+    return null;
+  }
+  const data = readImageData(texture.image);
+  if (!data) {
+    return null;
+  }
+  SAMPLE_UV.set(u, v);
+  texture.transformUv(SAMPLE_UV);
+  const pixelX = Math.min(
+    data.width - 1,
+    Math.max(0, Math.floor(SAMPLE_UV.x * data.width)),
+  );
+  const pixelY = Math.min(
+    data.height - 1,
+    Math.max(0, Math.floor(SAMPLE_UV.y * data.height)),
+  );
+  return pixelInsideContentHitBounds(pixelX, pixelY, bounds);
+}
+
 function hotspotPlaneRaycast(
   this: Mesh,
   raycaster: Raycaster,
   intersects: Intersection[],
   key: ResolvedChromaKey | undefined,
+  hitArea: HotspotHitArea,
 ) {
   if (!this.visible || this.parent?.visible === false) return;
   const material = Array.isArray(this.material)
@@ -136,6 +215,13 @@ function hotspotPlaneRaycast(
       intersects.push(hit);
       continue;
     }
+    if (hitArea === "content") {
+      const inside = hitUsesContentBounds(map, hit.uv.x, hit.uv.y, key);
+      if (inside === null || inside) {
+        intersects.push(hit);
+      }
+      continue;
+    }
     const texelAlpha = sampleTextureAlpha(map, hit.uv.x, hit.uv.y, key);
     if (texelAlpha === null || texelAlpha * material.opacity >= cutoff) {
       intersects.push(hit);
@@ -148,16 +234,18 @@ export function HotspotPlane({
   opacity,
   geometry,
   chromaKey,
+  hitArea = "alpha",
 }: {
   map: Texture | null;
   geometry?: BufferGeometry;
   opacity?: number;
   chromaKey?: HotspotChromaKey;
+  hitArea?: HotspotHitArea;
 }) {
   const key = useMemo(() => resolveHotspotChromaKey(chromaKey), [chromaKey]);
   const raycast = useMemo(() => function (this: Mesh, raycaster: Raycaster, hits: Intersection[]) {
-    hotspotPlaneRaycast.call(this, raycaster, hits, key);
-  }, [key]);
+    hotspotPlaneRaycast.call(this, raycaster, hits, key, hitArea);
+  }, [hitArea, key]);
   return (
     <mesh geometry={geometry} raycast={raycast}>
       {geometry ? null : <planeGeometry args={[1, 1]} />}

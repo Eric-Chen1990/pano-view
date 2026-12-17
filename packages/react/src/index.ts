@@ -224,6 +224,11 @@ export type {
 export type { ScenesController } from "./scenes-host";
 export { ImageHotspot } from "./hotspot/image-hotspot";
 export type { ImageHotspotProps } from "./hotspot/image-hotspot";
+export type { HotspotHitArea } from "./hotspot/content-hit-bounds";
+export {
+  computeContentHitBounds,
+  pixelInsideContentHitBounds,
+} from "./hotspot/content-hit-bounds";
 export { PortalHotspot } from "./hotspot/portal-hotspot";
 export type { PortalHotspotProps } from "./hotspot/portal-hotspot";
 export type { PortalHotspotFrame, PortalHotspotShape } from "./hotspot/portal-geometry";
