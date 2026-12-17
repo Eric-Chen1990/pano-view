@@ -1,5 +1,6 @@
 import { Howl, Howler } from "howler";
 import { isMediaActivationEvent } from "../media-activation-event";
+import { createSingleSoundPlayback } from "./single-sound-playback";
 
 Howler.autoUnlock = true;
 
@@ -26,6 +27,9 @@ export type CreateUnlockingHowlOptions = UnlockingHowlCallbacks & {
 
 export type UnlockingHowlHandle = {
   howl: Howl;
+  /** Idempotent play that resumes the same sound id when possible. */
+  play: () => number | null;
+  pause: () => void;
   dispose: () => void;
 };
 
@@ -107,13 +111,18 @@ export function createUnlockingHowl({
     unlockListeners.length = 0;
   };
 
+  // Assigned immediately after Howl construction; event callbacks close over it.
+  let playback!: ReturnType<typeof createSingleSoundPlayback>;
+
   const instance = new Howl({
     src: [...src],
     format: format ? [...format] : undefined,
     html5: false,
     preload: true,
     loop,
-    ...(spatialAudio ? { panningModel: "HRTF", distanceModel: "inverse", refDistance: 1 } : {}),
+    ...(spatialAudio
+      ? { panningModel: "HRTF", distanceModel: "inverse", refDistance: 1 }
+      : {}),
     xhr:
       crossOrigin === "use-credentials"
         ? { withCredentials: true }
@@ -124,8 +133,17 @@ export function createUnlockingHowl({
       }
       onEnded?.();
     },
-    onplay: () => {
-      if (!disposed && isActive()) {
+    onplay: (soundId) => {
+      if (disposed) {
+        return;
+      }
+      if (typeof soundId === "number") {
+        playback.notePlay(soundId);
+      }
+      if (!playback.wantsPlaying()) {
+        return;
+      }
+      if (isActive()) {
         removeUnlockListeners();
         onPlay?.();
       }
@@ -147,6 +165,9 @@ export function createUnlockingHowl({
       if (disposed || !isActive()) {
         return;
       }
+      if (typeof soundId === "number") {
+        playback.noteSoundId(soundId);
+      }
       if (!blockedNotified) {
         blockedNotified = true;
         onPlayError?.(error);
@@ -158,8 +179,7 @@ export function createUnlockingHowl({
         removeUnlockListeners();
         if (!disposed && isActive() && shouldRetryPlay()) {
           void resumePanoAudio().catch(() => {});
-          if (spatialAudio) instance.play(soundId);
-          else instance.play();
+          playback.play();
         }
       };
       removeUnlockListeners();
@@ -172,13 +192,40 @@ export function createUnlockingHowl({
     },
   });
 
+  playback = createSingleSoundPlayback({
+    play: (soundId) =>
+      soundId != null ? instance.play(soundId) : instance.play(),
+    pause: (soundId) => {
+      if (soundId != null) {
+        instance.pause(soundId);
+      } else {
+        instance.pause();
+      }
+    },
+    isPlaying: (soundId) =>
+      soundId != null ? instance.playing(soundId) : instance.playing(),
+  });
+
   return {
     howl: instance,
+    play: () => {
+      if (disposed) {
+        return null;
+      }
+      return playback.play();
+    },
+    pause: () => {
+      if (disposed) {
+        return;
+      }
+      playback.pause();
+    },
     dispose: () => {
       if (disposed) {
         return;
       }
       disposed = true;
+      playback.pause();
       removeUnlockListeners();
       instance.unload();
     },

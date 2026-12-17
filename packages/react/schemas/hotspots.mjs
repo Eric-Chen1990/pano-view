@@ -43,6 +43,16 @@ const tooltip = object({
   }),
 });
 
+const hotspotSizing = {
+  anyOf: [
+    { const: false },
+    object({
+      targetSizePx: { ...positive, description: "Target CSS pixels for the projected short side. Defaults to 44." },
+      maxScale: { ...number, minimum: 1, description: "Maximum multiplicative boost. Defaults to 2." },
+    }),
+  ],
+  description: "Cross-device floating hotspot size compensation. false disables; an object enables with optional overrides.",
+};
 const placement = { position: ref("Position"), width: positive, height: positive, scale: positive, rotation: number };
 const point = object({
   ...placement,
@@ -50,6 +60,7 @@ const point = object({
   distance: positive,
   scaleMode: choice("fov", "fixed"),
   referenceFov: positive,
+  sizing: ref("HotspotSizing"),
   opacity: unit,
 }, ["position"]);
 
@@ -96,6 +107,7 @@ export const hotspotDefinitions = {
   Position: object(position, ["yaw", "pitch"]),
   View: object(view, ["yaw", "pitch", "fov"]),
   InitialView: object(view),
+  HotspotSizing: hotspotSizing,
   PointPlacement: open(point),
   HotspotTooltip: open(tooltip),
   SceneAction: tagged("scene", { sceneId: { ...nonblank, description: "ID of an existing scene." } }, ["sceneId"]),

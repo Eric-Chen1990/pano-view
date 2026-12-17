@@ -21,6 +21,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { WebVRRuntimeContext } from "./host";
+import { STEREO_CAMERA_FRAME_PRIORITY } from "../frame-priority";
 import {
   computeStereoLensCenters,
   computeStereoCalibration,
@@ -314,7 +315,7 @@ export function WebVRStereoRenderer(props: StereoProps) {
     if (!active || !gpu || !runtime || !(camera instanceof PerspectiveCamera)) return;
     syncStereoCameras(runtime.stereoView, camera, options.current.profile, options.current.screensize,
       options.current.oversampling, size.current, gpu.renderer);
-  }, -0.75);
+  }, STEREO_CAMERA_FRAME_PRIORITY);
   if (!gpu) return <WebGLStereo {...props} />;
   return active && runtime ? <WebGPUStereo passes={gpu} stereoView={runtime.stereoView} options={options} /> : null;
 }
@@ -494,7 +495,7 @@ function WebGLStereo({
       camera.updateProjectionMatrix();
       originalFovRef.current = null;
     }
-  }, -0.75);
+  }, STEREO_CAMERA_FRAME_PRIORITY);
 
   return null;
 }

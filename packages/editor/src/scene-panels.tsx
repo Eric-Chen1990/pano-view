@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type {
+  HotspotSizing,
   PanoProjectDefinition,
   PanoProjectSceneDefinition,
   PanoViewerState,
 } from "@ericchen1990/pano-view";
 import { Field, setField } from "./fields";
+import { HotspotSizingFields } from "./hotspot-sizing-fields";
 import { moveScene } from "./document";
 import type { Translate } from "./i18n";
 import { IconChevron, IconDrag, IconEdit, IconTrash } from "./icons";
@@ -265,6 +267,8 @@ export function SceneSidebar({
 export function SceneSettings({
   scene,
   initialSceneId,
+  hotspotSizing,
+  onHotspotSizingChange,
   onChange,
   onSetInitial,
   showHorizon,
@@ -279,6 +283,8 @@ export function SceneSettings({
 }: {
   scene: PanoProjectSceneDefinition;
   initialSceneId?: string;
+  hotspotSizing?: HotspotSizing;
+  onHotspotSizingChange: (value: HotspotSizing | undefined) => void;
   onChange: (scene: PanoProjectSceneDefinition) => void;
   onSetInitial: () => void;
   showHorizon: boolean;
@@ -318,6 +324,15 @@ export function SceneSettings({
         />
         {t("Initial scene")}
       </label>
+      <HotspotSizingFields
+        scope="project"
+        value={hotspotSizing}
+        disabled={busy}
+        onBegin={onBegin}
+        onEnd={onEnd}
+        onChange={onHotspotSizingChange}
+        t={t}
+      />
       <fieldset>
         <legend>{t("Initial view")}</legend>
         <button

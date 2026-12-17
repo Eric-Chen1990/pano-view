@@ -17,6 +17,10 @@
       "pattern": "\\S",
       "description": "ID of an existing scene. Defaults to the first scene."
     },
+    "hotspotSizing": {
+      "$ref": "#/$defs/HotspotSizing",
+      "description": "Default cross-device floating hotspot size compensation for every scene. Individual hotspots may override with sizing."
+    },
     "scenes": {
       "type": "array",
       "items": {
@@ -300,6 +304,30 @@
       },
       "additionalProperties": false
     },
+    "HotspotSizing": {
+      "anyOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "targetSizePx": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Target CSS pixels for the projected short side. Defaults to 44."
+            },
+            "maxScale": {
+              "type": "number",
+              "minimum": 1,
+              "description": "Maximum multiplicative boost. Defaults to 2."
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "Cross-device floating hotspot size compensation. false disables; an object enables with optional overrides."
+    },
     "PointPlacement": {
       "type": "object",
       "properties": {
@@ -340,6 +368,9 @@
         "referenceFov": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "sizing": {
+          "$ref": "#/$defs/HotspotSizing"
         },
         "opacity": {
           "type": "number",

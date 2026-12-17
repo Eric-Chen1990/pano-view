@@ -303,3 +303,35 @@ test("tooltip overrides survive export, history and snippet generation for point
   assert.equal(history.redo().scenes[0]!.hotspots![0]!.tooltipScaleMode, "fixed");
   assert.deepEqual(readDocument(JSON.parse(exportDocument(next))).scenes[0]!.hotspots![0], changed);
 });
+
+test("project and hotspot sizing export only when set and round-trip", () => {
+  const graphic = createHotspot("graphic", position);
+  const withSizing = { ...graphic, id: `${graphic.id}-off`, sizing: false as const };
+  const document = readDocument({
+    schemaVersion: 1,
+    hotspotSizing: { targetSizePx: 48, maxScale: 1.5 },
+    scenes: [
+      {
+        id: "scene",
+        source: { viewerUrl: "pano/viewer.json" },
+        hotspots: [withSizing, graphic],
+      },
+    ],
+  });
+  const exported = JSON.parse(exportDocument(document));
+  assert.deepEqual(exported.hotspotSizing, { targetSizePx: 48, maxScale: 1.5 });
+  assert.equal(exported.scenes[0].hotspots[0].sizing, false);
+  assert.equal("sizing" in exported.scenes[0].hotspots[1], false);
+  assert.deepEqual(readDocument(exported).hotspotSizing, {
+    targetSizePx: 48,
+    maxScale: 1.5,
+  });
+
+  const plain = readDocument({
+    schemaVersion: 1,
+    scenes: [
+      { id: "scene", source: { viewerUrl: "pano/viewer.json" }, hotspots: [graphic] },
+    ],
+  });
+  assert.equal("hotspotSizing" in JSON.parse(exportDocument(plain)), false);
+});

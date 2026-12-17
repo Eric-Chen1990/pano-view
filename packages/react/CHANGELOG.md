@@ -1,5 +1,22 @@
 # @ericchen1990/pano-view
 
+## 6.1.0
+
+### Minor Changes
+
+- Enlarge small floating hotspots on touch devices and narrow viewers. The built-in default targets a 44px short side and scales by at most 2×, without shrinking hotspots that are already large enough. Surface, portal, corner, polygon, polyline, and VR hotspots stay unchanged.
+
+  Set `hotspotSizing` on `PanoViewer` or the project, or `sizing` on a hotspot. Omit a level to inherit the next one. `false` restores the uncompensated size. The tour editor can set the project default and override individual hotspots.
+
+### Patch Changes
+
+- Keep background audio from starting twice while a resume or unlock is still pending, and reuse the current sound when visibility changes.
+- 0b2349b: Fix black or frozen panoramas when hotspots are present. Hotspot and overlay projection now follows the camera update while preserving automatic scene rendering on WebGL and WebGPU.
+- Ignore browser pinch-zoom and touch callouts on the viewer surface. A touch counts as a tap only within the movement and hold limits, so a long press or a second finger no longer toggles playback or places a hotspot.
+- d7a1103: Fix a black WebGPU canvas after resizing the viewer, rotating the device, or entering and exiting fullscreen.
+- fbeb152: Keep WebGPU hotspot outlines and grids rendering when React Strict Mode replays effects. Release line resources after they are replaced or unmounted.
+- 1152708: Keep hotspot titles, dialogs, and other viewer overlays inside the viewer's stacking context so they no longer paint above host page UI.
+
 ## 6.0.0
 
 ### Major Changes

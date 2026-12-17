@@ -23,6 +23,7 @@ import {
   type PanoGeoMapEdit,
   type PanoGeoMapSource,
   PanoOverlay,
+  PanoSceneLoadProgress,
   Scenes,
   ProjectScenes,
   type PanoViewerHandle,
@@ -269,6 +270,9 @@ export function EditorViewer({
   const [errors, setErrors] = useState<string[]>([]);
   const [localIssues, setLocalIssues] = useState<string[]>([]);
   useEffect(() => {
+    setReadyScene(undefined);
+  }, [preview, sourceKey]);
+  useEffect(() => {
     const files = [...(local ? [local] : []), ...directories];
     const update = () => setLocalIssues(files.flatMap((entry) => [...entry.issues]));
     update();
@@ -442,6 +446,9 @@ export function EditorViewer({
       title: project.title,
       initialSceneId: project.initialSceneId ?? scenes[0]?.scene.id ?? "",
       scenes,
+      ...(project.hotspotSizing === undefined
+        ? {}
+        : { hotspotSizing: project.hotspotSizing }),
       ...(project.popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
@@ -465,8 +472,12 @@ export function EditorViewer({
   const arrivalScene = runtime.loaded.scenes.find(({ scene }) => scene.id === arrivalSceneId)?.scene;
   const viewerSceneId = active?.scene.id ??
     (activeId && scenes.some((scene) => scene.id === readyId) ? readyId : undefined);
-  const canEditScene = activeId !== undefined && readyId === activeId;
-  const acceptsMedia = Boolean(onDropMedia && active && canEditScene && !readyScene?.preview);
+  const sceneReady =
+    readyScene !== undefined &&
+    readyScene.id === activeId &&
+    readyScene.preview === preview;
+  const canEditScene = !preview && sceneReady;
+  const acceptsMedia = Boolean(onDropMedia && active && canEditScene);
   const showingDropHint = acceptsMedia && dragSceneId === activeId;
   useEffect(() => setDragSceneId(undefined), [acceptsMedia, activeId, sourceKey]);
 
@@ -504,7 +515,9 @@ export function EditorViewer({
     onReady?.(id);
   };
   return (
-    <div className="pne-viewer-area"
+    <div
+      className="pne-viewer-area"
+      data-pne-drawing={placing || Boolean(draftKind) ? "" : undefined}
       onDragOver={overPanorama}
       onDragLeave={(event) => {
         if (event.target instanceof HTMLCanvasElement && event.relatedTarget !== event.target)
@@ -545,6 +558,7 @@ export function EditorViewer({
             ref={viewerRef}
             className="pne-viewer"
             aria-label={t("Tour editor")}
+            hotspotSizing={project.hotspotSizing}
             controls={
               placing || Boolean(draftKind)
                 ? false
@@ -590,7 +604,7 @@ export function EditorViewer({
                 }}
                 onPopupRequest={({ popup, sceneId }) => setPopupSelection({ id: popup.id, sceneId, preview: true })}
                 renderHotspot={(hotspot, context) => <PreviewHotspot hotspot={hotspot} context={context} test={(item, runtimeContext, portalReady) => {
-                  if (!testRequest || testRequest.sceneId !== activeId || readyId !== activeId || !readyScene?.preview ||
+                  if (!testRequest || testRequest.sceneId !== activeId || !sceneReady ||
                       testRequest.hotspotId !== item.id || tested.current === testRequest.token) return;
                   if (item.visible === false || item.interactive === false || item.pointerEvents === "none") {
                     onError(t("Show the hotspot and enable pointer interaction to test a click.")); return;
@@ -651,6 +665,10 @@ export function EditorViewer({
               />
             )}
             <PanoOverlay>
+              <PanoSceneLoadProgress
+                showDelayMs={300}
+                label={t("Loading scene…")}
+              />
               {showingDropHint ? (
                 <div className="pne-media-drop" role="status">
                   <span>{t("Drop here to add a media hotspot")}</span>

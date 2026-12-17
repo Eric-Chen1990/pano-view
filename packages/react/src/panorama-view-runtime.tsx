@@ -1,4 +1,5 @@
 import { SpatialHostContext } from "./spatial/host";
+import { PANORAMA_CAMERA_FRAME_PRIORITY } from "./frame-priority";
 import {
   DRAG_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_DAMPING, WHEEL_ZOOM_INERTIA_GAIN,
   resolveFollowDamping, resolveInertiaDamping, resolveInertiaStrength,
@@ -209,7 +210,6 @@ type ActiveNavigation = {
 
 type PanoramaViewRuntimeProps = {
   initialView: PanoViewerState;
-  fallbackStereo: boolean;
   resumeView: RefObject<PanoViewerState | null>;
   viewLimits?: PanoViewLimits;
   minFov: number;
@@ -262,7 +262,6 @@ export const PanoramaViewRuntime = forwardRef<
 >(function PanoramaViewRuntime(
   {
     initialView,
-    fallbackStereo,
     resumeView,
     viewLimits,
     minFov,
@@ -1426,7 +1425,7 @@ export const PanoramaViewRuntime = forwardRef<
       invalidate();
     }
     // In fallback VR, commit the gyro pose before preparing the stereo cameras.
-  }, fallbackStereo ? -0.9 : 0);
+  }, PANORAMA_CAMERA_FRAME_PRIORITY);
 
   return null;
 });

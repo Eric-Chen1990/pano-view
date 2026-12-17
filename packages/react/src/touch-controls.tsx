@@ -118,6 +118,21 @@ export function TouchControls({
       }
     });
 
+    // Safari and some Chromium builds still apply page pinch-zoom unless the
+    // default is cancelled. Limit this to gestures that begin on this canvas.
+    const suppressBrowserGesture = (event: Event) => {
+      if (allowsDocumentScroll) {
+        return;
+      }
+      event.preventDefault();
+    };
+    const suppressMultiTouchMove = (event: TouchEvent) => {
+      if (allowsDocumentScroll || event.touches.length < 2) {
+        return;
+      }
+      event.preventDefault();
+    };
+
     const beginPointer = (event: PointerEvent) => {
       if (disposed || controlsRef.current?.isInteractionLocked()) {
         return;
@@ -279,6 +294,9 @@ export function TouchControls({
     element.addEventListener("pointerup", releasePointer);
     element.addEventListener("pointercancel", releasePointer);
     element.addEventListener("lostpointercapture", releasePointer);
+    element.addEventListener("gesturestart", suppressBrowserGesture, { passive: false });
+    element.addEventListener("gesturechange", suppressBrowserGesture, { passive: false });
+    element.addEventListener("touchmove", suppressMultiTouchMove, { passive: false });
 
     return () => {
       disposed = true;
@@ -290,6 +308,9 @@ export function TouchControls({
       element.removeEventListener("pointerup", releasePointer);
       element.removeEventListener("pointercancel", releasePointer);
       element.removeEventListener("lostpointercapture", releasePointer);
+      element.removeEventListener("gesturestart", suppressBrowserGesture);
+      element.removeEventListener("gesturechange", suppressBrowserGesture);
+      element.removeEventListener("touchmove", suppressMultiTouchMove);
       clearPointers();
     };
   }, [controlsRef, enabled, gl, camera, invalidate]);

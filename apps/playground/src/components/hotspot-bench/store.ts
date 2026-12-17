@@ -82,6 +82,7 @@ type HotspotBenchActions = {
     patch: Partial<Omit<EditorPolyline, "id">>,
   ) => void;
   cancelPolygonDraft: () => void;
+  undoDraftVertex: () => void;
   finishPolygonDraft: () => void;
   addHotspot: (position: HotspotPosition) => void;
   deleteSelected: () => void;
@@ -165,17 +166,22 @@ export const useHotspotBenchStore = create<HotspotBenchStore>((set, get) => ({
   },
 
 
-  selectTool: (tool, lastAction) => set({ tool, lastAction }),
+  selectTool: (tool, lastAction) =>
+    set((state) => state.draftVertices.length && state.tool !== tool
+      ? { lastAction: "Finish or cancel the current drawing before choosing another tool." }
+      : { tool, lastAction }),
 
   selectItem: (id, message) =>
-    set({
-      selectedId: id,
-      tool: "select",
-      ...(message ? { lastAction: message } : {}),
-    }),
+    set((state) => state.draftVertices.length
+      ? { lastAction: "Finish or cancel the current drawing before selecting a hotspot." }
+      : { selectedId: id, tool: "select", ...(message ? { lastAction: message } : {}) }),
 
   startPolygon: () => {
-    const { draftVertices } = get();
+    const { draftVertices, tool } = get();
+    if (draftVertices.length && tool !== "polygon") {
+      set({ lastAction: "Finish or cancel the current drawing before choosing another tool." });
+      return;
+    }
     set({
       selectedId: null,
       tool: "polygon",
@@ -186,7 +192,11 @@ export const useHotspotBenchStore = create<HotspotBenchStore>((set, get) => ({
   },
 
   startPolyline: () => {
-    const { draftVertices } = get();
+    const { draftVertices, tool } = get();
+    if (draftVertices.length && tool !== "polyline") {
+      set({ lastAction: "Finish or cancel the current drawing before choosing another tool." });
+      return;
+    }
     set({
       selectedId: null,
       tool: "polyline",
@@ -289,23 +299,33 @@ export const useHotspotBenchStore = create<HotspotBenchStore>((set, get) => ({
     })),
 
   cancelPolygonDraft: () =>
-    set({
+    set((state) => ({
       draftVertices: [],
       tool: "navigate",
-      lastAction: "Polygon draft cancelled.",
+      lastAction: message("{type} draft cancelled.", { type: state.tool === "polyline" ? "Polyline" : "Polygon" }),
+    })),
+
+  undoDraftVertex: () =>
+    set((state) => {
+      if (!isDrawingPath(state.tool) || !state.draftVertices.length) return state;
+      return {
+        draftVertices: state.draftVertices.slice(0, -1),
+        lastAction: message("Last {type} vertex removed.", { type: state.tool }),
+      };
     }),
 
   finishPolygonDraft: () => {
     const { tool, draftVertices, draftPolygonFilled } = get();
     if (isDrawingPolyline(tool)) {
-      if (draftVertices.length < 2) {
+      const vertices = withoutTrailingDuplicate(draftVertices);
+      if (vertices.length < 2) {
         set({ lastAction: "A polyline needs at least two vertices." });
         return;
       }
       const polyline: EditorPolyline = {
         id: `polyline-${crypto.randomUUID().slice(0, 8)}`,
         label: "Drawn polyline",
-        vertices: withoutTrailingDuplicate(draftVertices),
+        vertices,
         stroke: "#f5fbfc",
         strokeWidth: 2,
         strokeOpacity: 0.88,
@@ -324,6 +344,7 @@ export const useHotspotBenchStore = create<HotspotBenchStore>((set, get) => ({
       }));
       return;
     }
+    if (!isDrawingPolygon(tool)) return;
     const vertices = withoutTrailingDuplicate(draftVertices);
     const issues = validatePolygonVertices(vertices);
     if (issues.length > 0) {
@@ -361,8 +382,10 @@ export const useHotspotBenchStore = create<HotspotBenchStore>((set, get) => ({
     const normalizedPosition = normalizePanoPosition(position);
     const { tool, draftVertices } = get();
     if (isDrawingPath(tool)) {
+      const vertices = [...draftVertices, normalizedPosition];
+      if (withoutTrailingDuplicate(vertices).length === draftVertices.length) return;
       set({
-        draftVertices: [...draftVertices, normalizedPosition],
+        draftVertices: vertices,
         lastAction: message("{type} vertex {index} added at {position}.", { type: isDrawingPolyline(tool) ? "Polyline" : "Polygon", index: draftVertices.length + 1, position: formatPosition(normalizedPosition) }),
       });
       return;

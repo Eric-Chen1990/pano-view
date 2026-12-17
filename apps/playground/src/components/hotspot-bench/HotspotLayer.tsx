@@ -18,6 +18,7 @@ import { formatPosition, polygonIssueSummary } from "../../utils";
 import {
   selectDrawingPath,
   selectDrawingPolygon,
+  selectPlacementTool,
   selectSelectedPolygon,
   selectSelectedPolyline,
   useHotspotBenchStore,
@@ -27,6 +28,7 @@ export const HotspotLayer = memo(function HotspotLayer() {
   const {
     tool,
     drawingPath,
+    placementTool,
     drawingPolygon,
     draftVertices,
     draftPolygonFilled,
@@ -47,6 +49,7 @@ export const HotspotLayer = memo(function HotspotLayer() {
     useShallow((state) => ({
       tool: state.tool,
       drawingPath: selectDrawingPath(state),
+      placementTool: selectPlacementTool(state),
       drawingPolygon: selectDrawingPolygon(state),
       draftVertices: state.draftVertices,
       draftPolygonFilled: state.draftPolygonFilled,
@@ -81,7 +84,7 @@ export const HotspotLayer = memo(function HotspotLayer() {
           opacity: hotspot.opacity,
           mode: hotspot.mode,
           distance: hotspot.distance,
-          interactive: !drawingPath,
+          interactive: !drawingPath && !placementTool,
           pointerEvents: hotspot.pointerEvents,
           position: hotspot.position,
           rotation: hotspot.rotation,
@@ -225,7 +228,7 @@ export const HotspotLayer = memo(function HotspotLayer() {
           fill={polygon.fill}
           fillOpacity={polygon.fillOpacity}
           id={polygon.id}
-          interactive={!drawingPath}
+          interactive={!drawingPath && !placementTool}
           pointerEvents={polygon.pointerEvents}
           onClick={() => {
             selectItem(polygon.id);
@@ -271,7 +274,7 @@ export const HotspotLayer = memo(function HotspotLayer() {
           ariaLabel={polyline.label}
           draggable={tool === "select"}
           id={polyline.id}
-          interactive={!drawingPath}
+          interactive={!drawingPath && !placementTool}
           pointerEvents={polyline.pointerEvents}
           onClick={() => {
             selectItem(polyline.id);

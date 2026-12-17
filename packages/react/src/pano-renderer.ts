@@ -153,8 +153,20 @@ export function usePanoRenderer(preference: "auto" | "webgl", beforeReplace: () 
     const { renderer, CanvasTarget } = gpu;
     const device = getWebGPUDevice(renderer);
     const originalTarget = renderer.getCanvasTarget();
-    renderer.setCanvasTarget(new CanvasTarget(canvas));
+    const target = new CanvasTarget(canvas);
+    renderer.setCanvasTarget(target);
     originalTarget.dispose();
+
+    // Three r185 can reuse the output pass's binding after resizing destroys its
+    // texture. Release the cached framebuffer so the next frame gets a fresh one.
+    let width = canvas.width;
+    let height = canvas.height;
+    target.addEventListener("resize", () => {
+      if (width === canvas.width && height === canvas.height) return;
+      width = canvas.width;
+      height = canvas.height;
+      target.dispose();
+    });
 
     device.pushErrorScope("validation");
     let valid = false;

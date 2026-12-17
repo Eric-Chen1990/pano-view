@@ -68,7 +68,12 @@ import {
   createHotspotTargetRegistry,
   HotspotTargetRegistryContext,
 } from "./hotspot/target-registry";
-import type { PanoramaDropEvent, PanoramaPointerEvent } from "./hotspot/types";
+import type {
+  HotspotSizing,
+  PanoramaDropEvent,
+  PanoramaPointerEvent,
+} from "./hotspot/types";
+import { HotspotSizingProvider } from "./hotspot/sizing-context";
 import {
   KeyboardControls,
   type KeyboardControlsProps,
@@ -161,7 +166,7 @@ import {
   subscribeWebVRHost,
   WebVRRuntimeContext,
 } from "./webvr/host";
-import { createWebVRStereoView, isFallbackStereoMode } from "./webvr/stereo-view";
+import { createWebVRStereoView } from "./webvr/stereo-view";
 import { createWebXRHeadView, PanoramaXROrigin } from "./webvr/xr-origin";
 import type {
   MouseControlsOptions,
@@ -215,6 +220,13 @@ export type PanoViewerProps = Omit<
    * defaults (`default`, `dragging`, `hotspot`, `hotspotDragging`).
    */
   cursors?: boolean | PanoCursors;
+  /**
+   * Cross-device floating hotspot size compensation.
+   * Omit uses the built-in default (enabled). `false` disables. An object
+   * sets `targetSizePx` / `maxScale`. Project `hotspotSizing` and per-hotspot
+   * `sizing` override this value.
+   */
+  hotspotSizing?: HotspotSizing;
   /**
    * Default context menu. `true` / omit mounts Reset view + Fullscreen;
    * `false` skips the default instance; an object merges appearance and
@@ -350,6 +362,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       maxFov = 100,
       controls = true,
       cursors,
+      hotspotSizing,
       contextMenu = true,
       mediaActivation,
       onViewChange,
@@ -823,10 +836,27 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       const suppressNativeContextMenu = (event: Event) => {
         event.preventDefault();
       };
+      const suppressSelectStart = (event: Event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) {
+          event.preventDefault();
+          return;
+        }
+        if (
+          target.closest(
+            "input, textarea, select, [contenteditable=''], [contenteditable='true']",
+          )
+        ) {
+          return;
+        }
+        event.preventDefault();
+      };
 
       root.addEventListener("contextmenu", suppressNativeContextMenu, true);
+      root.addEventListener("selectstart", suppressSelectStart, true);
       return () => {
         root.removeEventListener("contextmenu", suppressNativeContextMenu, true);
+        root.removeEventListener("selectstart", suppressSelectStart, true);
       };
     }, []);
 
@@ -1019,6 +1049,8 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
 
     const rootStyle = useMemo<CSSProperties>(
       () => ({
+        // Keep hotspot HTML, dialogs, and chrome below host UI outside this viewer.
+        isolation: "isolate",
         overflow: "hidden",
         position: "relative",
         ...style,
@@ -1095,7 +1127,6 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     ref={setControlsRuntime}
                     eventBus={eventBus}
                     initialView={normalizedInitialView}
-                    fallbackStereo={isFallbackStereoMode(vrMode)}
                     resumeView={resumeView}
                     viewLimits={parsedLimits}
                     maxFov={normalizedMaxFov}
@@ -1129,7 +1160,9 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   <ControlClaimsContext.Provider value={controlClaims}>
                     <SpatialPanels />
                     {vrActive && <PanoVideoVR />}
-                    {sceneChildren}
+                    <HotspotSizingProvider viewer={hotspotSizing}>
+                      {sceneChildren}
+                    </HotspotSizingProvider>
                     <DefaultControlChannels
                       fovSpeed={controlOptions.fovSpeed}
                       keyboardChannel={keyboardChannel}

@@ -17,18 +17,20 @@ import {
   IconBack,
   IconDownload,
   IconDuplicate,
+  IconEdit,
   IconEye,
   IconFullscreen,
   IconMap,
   IconMore,
   IconPlay,
+  IconPlus,
   IconPopups,
   IconRedo,
   IconScenes,
   IconTrash,
   IconUndo,
 } from "./icons";
-import { PanelSplitter } from "./panel-splitter";
+import { EDITOR_CUSTOM_PANEL_MIN_WIDTH, PanelSplitter } from "./panel-splitter";
 import {
   useEffect,
   useId,
@@ -186,7 +188,47 @@ export function PanoEditor(props: PanoEditorProps) {
   const moreRef = useRef<HTMLDivElement>(null);
   const [libraryWidth, setLibraryWidth] = useState(252);
   const [inspectorWidth, setInspectorWidth] = useState(286);
+  const [customPanelWidths, setCustomPanelWidths] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [compactSheet, setCompactSheet] = useState<"library" | "inspector">();
+  const compactLayout = () =>
+    (rootRef.current?.clientWidth ?? EDITOR_CUSTOM_PANEL_MIN_WIDTH) <
+    EDITOR_CUSTOM_PANEL_MIN_WIDTH;
+  const closeCompactSheet = () => setCompactSheet(undefined);
+  const openCompactSheet = (sheet: "library" | "inspector") => {
+    setCompactSheet(sheet);
+  };
+  const toggleCompactLibrary = (mode: "scenes" | "popups" | "map") => {
+    end();
+    if (compactSheet === "library" && sidebarMode === mode) {
+      closeCompactSheet();
+      return;
+    }
+    setSidebarMode(mode);
+    if (mode === "map") setSelectedId(undefined);
+    openCompactSheet("library");
+  };
+  const focusInspectorField = () => {
+    if (compactLayout()) return;
+    requestAnimationFrame(() => {
+      inspectorRef.current
+        ?.querySelector<HTMLElement>("input, textarea, select")
+        ?.focus();
+    });
+  };
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const sync = () => {
+      const wide = root.clientWidth >= EDITOR_CUSTOM_PANEL_MIN_WIDTH;
+      setCustomPanelWidths(wide);
+      if (wide) setCompactSheet(undefined);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
   const [task] = useState(() => new ImportTask());
   const alive = useRef(true);
   const generation = useRef(0);
@@ -282,6 +324,7 @@ export function PanoEditor(props: PanoEditorProps) {
     } : undefined);
     setPreview(true);
     setTool(undefined); setPlacement(undefined); setDraft([]);
+    closeCompactSheet();
   }
   function leavePreview() {
     const origin = previewOrigin.current;
@@ -311,7 +354,9 @@ export function PanoEditor(props: PanoEditorProps) {
     if (linkHotspot && active && selected) next.scenes = next.scenes.map((scene) => scene.id === active.id
       ? { ...scene, hotspots: scene.hotspots?.map((hotspot) => hotspot.id === selected.id ? setHotspotAction(hotspot, trigger, { type: "popup", popupId: popup.id }) : hotspot) } : scene);
     publish(next);
-    setSelectedPopupId(popup.id); setSidebarMode("popups");
+    setSelectedPopupId(popup.id);
+    setSidebarMode("popups");
+    openCompactSheet("inspector");
   }
   function setPopupResource(popupId: string, blockId: string, field: "src" | "poster", url: string) {
     const popup = history.current.popups?.find((item) => item.id === popupId);
@@ -409,6 +454,7 @@ export function PanoEditor(props: PanoEditorProps) {
     setPlacement(undefined);
     setTool(undefined);
     setDraft([]);
+    closeCompactSheet();
   }
   function resetDocument(next: PanoProjectDefinition, files?: LocalFiles) {
     generation.current++;
@@ -1038,6 +1084,7 @@ export function PanoEditor(props: PanoEditorProps) {
     setPlacement(undefined);
     setSelectedId(undefined);
     setError("");
+    closeCompactSheet();
     if (kind === "portal" && active) {
       setTool(undefined);
       setDialog({ kind: "portal", sceneId: active.id, targetId: "" });
@@ -1058,9 +1105,14 @@ export function PanoEditor(props: PanoEditorProps) {
   }
   function editHotspot(id: string) {
     selectHotspot(id);
-    requestAnimationFrame(() => {
-      inspectorRef.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
-    });
+    setSidebarMode("scenes");
+    openCompactSheet("inspector");
+    focusInspectorField();
+  }
+  function cancelPlacement() {
+    setTool(undefined);
+    setPlacement(undefined);
+    setDraft([]);
   }
   function appendHotspot(hotspot: ProjectHotspotDefinition) {
     if (!active) return;
@@ -1222,6 +1274,12 @@ export function PanoEditor(props: PanoEditorProps) {
       }
       return;
     }
+    if (compactSheet && event.key === "Escape") {
+      closeCompactSheet();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (
       (event.target as HTMLElement).closest(
         "input,textarea,select,[contenteditable='true']",
@@ -1232,9 +1290,7 @@ export function PanoEditor(props: PanoEditorProps) {
       event.preventDefault();
       undo(event.shiftKey);
     } else if (event.key === "Escape") {
-      setTool(undefined);
-      setPlacement(undefined);
-      setDraft([]);
+      cancelPlacement();
     } else if (
       !preview &&
       (tool === "polygon" || tool === "polyline") &&
@@ -1423,7 +1479,7 @@ export function PanoEditor(props: PanoEditorProps) {
           <small>{local?.name ?? "PANO / VIEW"}</small>
         </div>
         <div className="pne-toolbar">
-          <div className="pne-toolbar-group" role="group" aria-label={t("File")}>
+          <div className="pne-toolbar-group pne-wide-only" role="group" aria-label={t("File")}>
             <button
               type="button"
               disabled={busy}
@@ -1490,7 +1546,7 @@ export function PanoEditor(props: PanoEditorProps) {
               <IconFullscreen />
             </button>
           </div>
-          <div className="pne-toolbar-group" role="group" aria-label={t("Export")}>
+          <div className="pne-toolbar-group pne-wide-only" role="group" aria-label={t("Export")}>
             {props.onSave && !localSession ? (
               <button
                 type="button"
@@ -1504,20 +1560,75 @@ export function PanoEditor(props: PanoEditorProps) {
               <IconDownload />
               {t("Export project package")}
             </button>
+          </div>
+          <div className="pne-toolbar-group">
             <div className="pne-more" ref={moreRef}>
               <button
                 type="button"
                 className="pne-icon-button"
                 aria-haspopup="menu"
                 aria-expanded={moreOpen}
-                title={t("More export options")}
-                aria-label={t("More export options")}
+                title={t("More")}
+                aria-label={t("More")}
                 onClick={() => setMoreOpen((open) => !open)}
               >
                 <IconMore />
               </button>
               {moreOpen ? (
                 <div className="pne-more-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="pne-compact-only"
+                    disabled={busy}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      directoryRef.current?.click();
+                    }}
+                  >
+                    {t("Open directory")}
+                  </button>
+                  {props.onImportPanorama && !localSession ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="pne-compact-only"
+                      disabled={busy}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        importTarget.current = undefined;
+                        importRef.current?.click();
+                      }}
+                    >
+                      {t("Import image")}
+                    </button>
+                  ) : null}
+                  {props.onSave && !localSession ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="pne-compact-only"
+                      disabled={!project.scenes.length || saving}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void save(false);
+                      }}
+                    >
+                      {t("Save")}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="pne-compact-only"
+                    disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void exportPackage();
+                    }}
+                  >
+                    {t("Export project package")}
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -1620,13 +1731,26 @@ export function PanoEditor(props: PanoEditorProps) {
       ) : null}
       <div
         className={`pne-workspace ${preview ? "pne-preview" : ""}`}
-        style={{
-          ["--pne-library-width" as string]: `${libraryWidth}px`,
-          ["--pne-inspector-width" as string]: `${inspectorWidth}px`,
-        }}
+        data-sheet={compactSheet}
+        style={
+          customPanelWidths
+            ? {
+                ["--pne-library-width" as string]: `${libraryWidth}px`,
+                ["--pne-inspector-width" as string]: `${inspectorWidth}px`,
+              }
+            : undefined
+        }
       >
+        {compactSheet ? (
+          <button
+            type="button"
+            className="pne-sheet-dismiss"
+            aria-label={t("Close panel")}
+            onClick={closeCompactSheet}
+          />
+        ) : null}
         {!preview ? (
-          <nav className="pne-icon-rail" aria-label={t("Project library")}>
+          <nav className="pne-icon-rail pne-wide-only" aria-label={t("Project library")}>
             {([
               { id: "scenes" as const, label: t("Scenes"), icon: <IconScenes /> },
               { id: "popups" as const, label: t("Popup content"), icon: <IconPopups /> },
@@ -1651,6 +1775,24 @@ export function PanoEditor(props: PanoEditorProps) {
           </nav>
         ) : null}
         <div className="pne-library-sidebar">
+          <div className="pne-panel-title pne-sheet-close-bar">
+            <span>
+              {sidebarMode === "map"
+                ? t("Map")
+                : sidebarMode === "popups"
+                  ? t("Popup content")
+                  : t("Scenes")}
+            </span>
+            <button
+              type="button"
+              className="pne-icon-button pne-sheet-close"
+              title={t("Close panel")}
+              aria-label={t("Close panel")}
+              onClick={closeCompactSheet}
+            >
+              ×
+            </button>
+          </div>
           {sidebarMode === "map" && !preview ? (
             <div className="pne-segmented" role="group" aria-label={t("Map type")}>
               <button type="button" aria-pressed={mapKind === "image"} onClick={() => { setGeoPlacement(undefined); setMapKind("image"); }}>{t("Floor plan")}</button>
@@ -1665,9 +1807,8 @@ export function PanoEditor(props: PanoEditorProps) {
               onEdit={(id) => {
                 end();
                 setSelectedPopupId(id);
-                requestAnimationFrame(() => {
-                  inspectorRef.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
-                });
+                openCompactSheet("inspector");
+                focusInspectorField();
               }}
               onAdd={() => createPopup()}
               onDelete={deletePopup}
@@ -1682,12 +1823,12 @@ export function PanoEditor(props: PanoEditorProps) {
                 onSelect={selectGeoSpot}
                 onEdit={(id) => {
                   selectGeoSpot(id);
-                  requestAnimationFrame(() => {
-                    inspectorRef.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
-                  });
+                  openCompactSheet("inspector");
+                  focusInspectorField();
                 }}
                 onDelete={deleteGeoSpot}
                 onAdd={() => {
+                  closeCompactSheet();
                   if (!project.geoMap) {
                     changeGeoMap({ spots: [] });
                     return;
@@ -1723,18 +1864,32 @@ export function PanoEditor(props: PanoEditorProps) {
                 onEditSpot={(id) => {
                   setSelectedMapSpotId(id);
                   const spot = project.map?.spots.find((entry) => entry.id === id);
-                  if (spot) navigate(spot.sceneId);
-                  requestAnimationFrame(() => {
-                    inspectorRef.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
-                  });
+                  if (spot) {
+                    history.end();
+                    pendingMediaDrop.current?.abort();
+                    setBlurSceneId(undefined);
+                    pickerOperation.current++;
+                    setTestRequest(undefined);
+                    setActiveId(spot.sceneId);
+                    setSelectedId(undefined);
+                    setPlacement(undefined);
+                    setTool(undefined);
+                    setDraft([]);
+                  }
+                  openCompactSheet("inspector");
+                  focusInspectorField();
                 }}
                 onDeleteSpot={deleteMapSpot}
                 onAdd={() => {
                   end();
+                  closeCompactSheet();
                   publish({ ...history.current, map: emptyMap() });
                   setPlacementSceneId(active?.id);
                 }}
-                onAddSpot={() => setPlacementSceneId(active?.id)}
+                onAddSpot={() => {
+                  closeCompactSheet();
+                  setPlacementSceneId(active?.id);
+                }}
                 onClear={() => {
                   end();
                   setError("");
@@ -1764,11 +1919,18 @@ export function PanoEditor(props: PanoEditorProps) {
               onEditHotspot={editHotspot}
               onDeleteHotspot={requestDeleteHotspot}
               onEditScene={(id) => {
-                navigate(id);
+                history.end();
+                pendingMediaDrop.current?.abort();
+                setBlurSceneId(undefined);
+                pickerOperation.current++;
+                setTestRequest(undefined);
+                setActiveId(id);
                 setSelectedId(undefined);
-                requestAnimationFrame(() => {
-                  inspectorRef.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
-                });
+                setPlacement(undefined);
+                setTool(undefined);
+                setDraft([]);
+                openCompactSheet("inspector");
+                focusInspectorField();
               }}
               onAdd={() => sourceDialog()}
               onDelete={(id) => {
@@ -1795,11 +1957,12 @@ export function PanoEditor(props: PanoEditorProps) {
             cssVar="--pne-library-width"
             label={t("Resize library")}
             onChange={setLibraryWidth}
+            applyCssVars={customPanelWidths}
           />
         ) : null}
         <section className="pne-center" aria-label={t("Tour editor")}>
           {!preview && active ? (
-            <div className="pne-tools">
+            <div className="pne-tools pne-wide-only">
               <span className="pne-view-context">{active.title ?? active.id}</span>
               <button
                 type="button"
@@ -1815,14 +1978,7 @@ export function PanoEditor(props: PanoEditorProps) {
               {tool ? (
                 <>
                   <span className="pne-tool-kind">{t(tool)}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTool(undefined);
-                      setPlacement(undefined);
-                      setDraft([]);
-                    }}
-                  >
+                  <button type="button" onClick={cancelPlacement}>
                     {t("Cancel placement")}
                   </button>
                 </>
@@ -1893,23 +2049,33 @@ export function PanoEditor(props: PanoEditorProps) {
               {readingMediaDrop
                 ? t("Reading media dimensions…")
                 : draftKind
-                ? t("Click to draw vertices; Enter finishes; Escape cancels")
+                ? t("Click to draw vertices; Finish completes; Cancel or Escape exits")
                 : placement
                   ? t(placement.type === "portal" ? "Click the panorama to place the portal" : "Click the panorama to place a hotspot")
+                  : tool
+                    ? t(tool)
                   : (active?.title ?? t("Select a scene to begin"))}
             </span>
             {draftKind ? (
               <>
-                <button type="button" onClick={finishDrawing}>
-                  {t("Finish drawing")}
-                </button>
                 <button
                   type="button"
+                  disabled={draft.length === 0}
                   onClick={() => setDraft((vertices) => vertices.slice(0, -1))}
                 >
                   {t("Remove last vertex")}
                 </button>
+                <button type="button" onClick={finishDrawing}>
+                  {t("Finish drawing")}
+                </button>
+                <button type="button" onClick={cancelPlacement}>
+                  {t("Cancel")}
+                </button>
               </>
+            ) : placement || tool ? (
+              <button type="button" onClick={cancelPlacement}>
+                {t("Cancel placement")}
+              </button>
             ) : null}
           </div>
         </section>
@@ -1923,6 +2089,7 @@ export function PanoEditor(props: PanoEditorProps) {
             cssVar="--pne-inspector-width"
             label={t("Resize inspector")}
             onChange={setInspectorWidth}
+            applyCssVars={customPanelWidths}
           />
         ) : null}
         {!preview ? (
@@ -1941,6 +2108,15 @@ export function PanoEditor(props: PanoEditorProps) {
                 ) : null}
               </span>
               <span className="pne-library-section-actions">
+                <button
+                  type="button"
+                  className="pne-icon-button pne-sheet-close"
+                  title={t("Close panel")}
+                  aria-label={t("Close panel")}
+                  onClick={closeCompactSheet}
+                >
+                  ×
+                </button>
                 {sidebarMode === "scenes" && selected ? (
                   <>
                     <button
@@ -2053,11 +2229,17 @@ export function PanoEditor(props: PanoEditorProps) {
                 customActions={props.customActions}
                 key={selected.id}
                 hotspot={selected}
+                projectHotspotSizing={project.hotspotSizing}
                 scenes={selected.type === "portal" ? project.scenes.filter((scene) => scene.id !== active?.id) : project.scenes}
                 popups={project.popups}
                 getView={() => viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 }}
                 onCreatePopup={(trigger) => createPopup(true, trigger)}
-                onEditPopup={(id) => { end(); setSelectedPopupId(id); setSidebarMode("popups"); }}
+                onEditPopup={(id) => {
+                  end();
+                  setSelectedPopupId(id);
+                  setSidebarMode("popups");
+                  openCompactSheet("inspector");
+                }}
                 onTest={(trigger) => enterPreview(selected.id, trigger)}
                 onArrivalPreviewMount={setArrivalPreviewSlot}
                 onChange={updateHotspot}
@@ -2093,7 +2275,9 @@ export function PanoEditor(props: PanoEditorProps) {
                     setTool(undefined);
                     setPlacement(undefined);
                     setDraft([]);
-                    setBlurSceneId(blurSceneId === active.id ? undefined : active.id);
+                    const next = blurSceneId === active.id ? undefined : active.id;
+                    setBlurSceneId(next);
+                    if (next) closeCompactSheet();
                   }}>
                   {t("Blur regions")}
                 </button>
@@ -2102,6 +2286,13 @@ export function PanoEditor(props: PanoEditorProps) {
                 key={active.id}
                 scene={active}
                 initialSceneId={project.initialSceneId}
+                hotspotSizing={project.hotspotSizing}
+                onHotspotSizingChange={(hotspotSizing) => {
+                  const next = { ...project };
+                  if (hotspotSizing === undefined) delete next.hotspotSizing;
+                  else next.hotspotSizing = hotspotSizing;
+                  publish(next);
+                }}
                 busy={busy}
                 t={t}
                 onBegin={begin}
@@ -2129,6 +2320,73 @@ export function PanoEditor(props: PanoEditorProps) {
             )}
           </aside>
         ) : null}
+        <nav
+          className={`pne-dock${preview ? " pne-dock-preview" : ""}`}
+          aria-label={t("Project library")}
+        >
+          {preview ? (
+            <button
+              type="button"
+              aria-pressed={compactSheet === "library" && sidebarMode === "scenes"}
+              onClick={() => toggleCompactLibrary("scenes")}
+            >
+              <IconScenes />
+              {t("Scenes")}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-pressed={compactSheet === "library" && sidebarMode === "scenes"}
+                onClick={() => toggleCompactLibrary("scenes")}
+              >
+                <IconScenes />
+                {t("Scenes")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={compactSheet === "library" && sidebarMode === "popups"}
+                onClick={() => toggleCompactLibrary("popups")}
+              >
+                <IconPopups />
+                {t("Popup")}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !active}
+                onClick={() => {
+                  end();
+                  closeCompactSheet();
+                  setDialog({ kind: "hotspot" });
+                }}
+              >
+                <IconPlus />
+                {t("Add hotspot")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={compactSheet === "library" && sidebarMode === "map"}
+                onClick={() => toggleCompactLibrary("map")}
+              >
+                <IconMap />
+                {t("Map")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={compactSheet === "inspector"}
+                disabled={!active && sidebarMode === "scenes"}
+                onClick={() => {
+                  end();
+                  if (compactSheet === "inspector") closeCompactSheet();
+                  else openCompactSheet("inspector");
+                }}
+              >
+                <IconEdit />
+                {t("Properties")}
+              </button>
+            </>
+          )}
+        </nav>
       </div>
       {dialog ? (
         <EditorDialog

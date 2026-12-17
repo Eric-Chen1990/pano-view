@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { Group, Matrix4, Vector3 } from "three";
 import { CompareHostContext, useCompareSplitView, type PanoCompareSide } from "../compare/view";
+import { HOTSPOT_CONTENT_FRAME_PRIORITY } from "../frame-priority";
 import { subscribeWebVRHost, WebVRRuntimeContext } from "./host";
 import {
   isFallbackStereoMode,
@@ -149,7 +150,7 @@ function ProjectedHtml({
     );
     updatePosition();
   });
-  useFrame(updatePosition);
+  useFrame(updatePosition, HOTSPOT_CONTENT_FRAME_PRIORITY);
   return <group ref={group} />;
 }
 

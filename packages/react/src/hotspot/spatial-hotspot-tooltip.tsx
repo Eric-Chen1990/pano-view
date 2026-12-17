@@ -3,6 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, SRGBColorSpace } from "three";
 import { getMaxTextureSize, getTextureAnisotropy } from "../renderer-capabilities";
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
+import { hotspotContentFramePriority } from "../frame-priority";
 import { rasterizeTooltip } from "./tooltip-raster";
 import { tooltipRasterScale } from "./tooltip-layout";
 import { spatialTooltipWorldMatrix, tooltipReferenceSlope } from "./tooltip-transform";
@@ -98,7 +99,7 @@ export function SpatialHotspotTooltip(props: {
     if (!node.visible) return;
     node.matrix.copy(node.parent.matrixWorld).invert().multiply(world.current);
     node.updateMatrixWorld(true);
-  }, runtime?.mode === "webxr" ? -70 : -0.25);
+  }, hotspotContentFramePriority(runtime?.mode));
 
   if (!raster) return null;
   return (

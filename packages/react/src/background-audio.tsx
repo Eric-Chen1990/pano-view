@@ -138,6 +138,7 @@ export function BackgroundAudio({
   const volumeRef = useRef(volume);
   const mutedPropRef = useRef(muted);
   const volumePropRef = useRef(volume);
+  const pauseWhenHiddenRef = useRef(pauseWhenHidden);
   const fadeMsRef = useRef(resolveFadeMs(fadeMs));
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   const onPlaybackErrorRef = useRef(onPlaybackError);
@@ -146,6 +147,7 @@ export function BackgroundAudio({
 
   playingRef.current = playing;
   loopRef.current = loop;
+  pauseWhenHiddenRef.current = pauseWhenHidden;
   fadeMsRef.current = resolveFadeMs(fadeMs);
   if (mutedPropRef.current !== muted) {
     mutedPropRef.current = muted;
@@ -195,7 +197,7 @@ export function BackgroundAudio({
         if (isControlledRef.current) {
           return false;
         }
-        currentRef.current?.handle.howl.play();
+        currentRef.current?.handle.play();
         setInternalPlaying(true);
         return true;
       },
@@ -309,7 +311,9 @@ export function BackgroundAudio({
           crossOrigin,
           isActive: () => currentRef.current?.key === trackKey,
           shouldRetryPlay: () =>
-            currentRef.current?.key === trackKey && playingRef.current,
+            currentRef.current?.key === trackKey &&
+            playingRef.current &&
+            !(pauseWhenHiddenRef.current && document.hidden),
           onEnded: () => {
             notifySnapshot({ playing: false, ended: true });
             if (!isControlledRef.current) {
@@ -362,7 +366,7 @@ export function BackgroundAudio({
       }
       currentRef.current = incoming;
       if (playingRef.current) {
-        incoming.handle.howl.play();
+        incoming.handle.play();
       }
     } else {
       fadingInRef.current = false;
@@ -383,24 +387,20 @@ export function BackgroundAudio({
   }, [crossOrigin, trackKey]);
 
   useEffect(() => {
-    const howl = currentRef.current?.handle.howl;
-    if (!howl) {
+    const handle = currentRef.current?.handle;
+    if (!handle) {
       return;
     }
     if (!playing) {
       fadingInRef.current = false;
-      if (howl.playing()) {
-        howl.pause();
-      }
+      handle.pause();
       for (const slot of outgoingRef.current) {
         slot.handle.dispose();
       }
       outgoingRef.current = [];
       return;
     }
-    if (!howl.playing()) {
-      howl.play();
-    }
+    handle.play();
   }, [playing, trackKey]);
 
   useEffect(() => {
@@ -424,16 +424,16 @@ export function BackgroundAudio({
       return;
     }
     const handleVisibility = () => {
-      const howl = currentRef.current?.handle.howl;
+      const handle = currentRef.current?.handle;
       if (document.hidden) {
-        howl?.pause();
+        handle?.pause();
         for (const slot of outgoingRef.current) {
-          slot.handle.howl.pause();
+          slot.handle.pause();
         }
         return;
       }
-      if (playingRef.current && howl) {
-        howl.play();
+      if (playingRef.current && handle) {
+        handle.play();
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);

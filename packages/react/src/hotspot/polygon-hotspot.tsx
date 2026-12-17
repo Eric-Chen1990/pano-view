@@ -10,6 +10,7 @@ import {
   Vector2,
   Vector3,
 } from "three";
+import { useDeferredDisposal } from "../deferred-disposal";
 import { HotspotAnchor } from "./hotspot-anchor";
 import {
   HotspotStrokeLine,
@@ -31,6 +32,8 @@ import type {
 
 const POLYGON_RADIUS = 990;
 const MAX_FILL_SEGMENT_DEGREES = 7;
+
+const disposeFillGeometry = (geometry: BufferGeometry) => geometry.dispose();
 
 export type PolygonValidationCode =
   | "too_few_vertices"
@@ -427,7 +430,7 @@ export function PolygonHotspot({
   useEffect(() => {
     if (!valid) onInvalid?.(issues);
   }, [issues, issuesKey, onInvalid, valid]);
-  useEffect(() => () => fillGeometry?.dispose(), [fillGeometry]);
+  useDeferredDisposal(fillGeometry, disposeFillGeometry);
 
   if (!valid || !center || !fillGeometry || !strokePoints || strokePoints.length < 2) {
     return null;

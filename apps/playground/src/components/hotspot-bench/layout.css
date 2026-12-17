@@ -1,0 +1,81 @@
+.hotspot-compact {
+  display: none;
+}
+
+.hotspot-panel .hotspot-inspector-heading {
+  position: static;
+  min-height: 0;
+  padding-block: 0.75rem;
+}
+
+.hotspot-panel .hotspot-inspector-heading p {
+  display: none;
+}
+
+.hotspot-panel .hotspot-inspector-heading h2 {
+  max-width: none;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hotspot-panel .hotspot-inspector-heading > div {
+  min-width: 0;
+}
+
+.hotspot-panel :is(input, select, textarea):not([type="checkbox"], [type="range"], [type="color"]) {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.hotspot-panel :is(input[type="range"], input[type="color"], button) {
+  min-height: 44px;
+}
+
+.hotspot-panel .hotspot-inspector-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hotspot-panel .hotspot-inspector-fields .hotspot-field-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (width < 760px), (width <= 960px) and (height <= 500px) and (orientation: landscape) {
+  #workspace.hotspot-workspace,
+  .hotspot-compact {
+    display: block;
+  }
+
+  .hotspot-desktop {
+    display: none;
+  }
+
+  .hotspot-workspace-section {
+    margin-top: 1rem;
+  }
+
+  .hotspot-workspace-section > :first-child {
+    gap: 0.25rem;
+    padding: 0.75rem;
+  }
+
+  .hotspot-workspace-section > :first-child h1 {
+    font-size: 1.25rem;
+  }
+
+  .hotspot-workspace-section > :first-child > p {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .hotspot-canvas {
+    height: clamp(300px, 55svh, 560px);
+  }
+}
+
+@media (width <= 960px) and (height <= 500px) and (orientation: landscape) {
+  .hotspot-canvas {
+    height: clamp(220px, 67svh, 335px);
+  }
+}
