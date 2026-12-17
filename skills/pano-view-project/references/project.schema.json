@@ -955,6 +955,13 @@
                   ],
                   "additionalProperties": false,
                   "description": "Looped image motion. Distinct from callout reveal animation."
+                },
+                "hitArea": {
+                  "enum": [
+                    "alpha",
+                    "content"
+                  ],
+                  "description": "Pointer hit shape. content uses the padded opaque bounding box; alpha keeps only opaque texels."
                 }
               },
               "required": [

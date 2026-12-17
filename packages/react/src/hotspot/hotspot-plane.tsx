@@ -90,14 +90,7 @@ function chromaCacheKey(key: ResolvedChromaKey | undefined): string {
   if (!key) {
     return "none";
   }
-  return [
-    key.color.r,
-    key.color.g,
-    key.color.b,
-    key.similarity,
-    key.smoothness,
-    key.spill,
-  ].join(":");
+  return [key.cb, key.cr, key.threshold, key.smoothing].join(":");
 }
 
 function contentHitBoundsFor(
