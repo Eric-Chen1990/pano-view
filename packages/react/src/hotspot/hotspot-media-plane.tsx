@@ -6,6 +6,7 @@ import { vector3ToPanoPosition } from "./coordinates";
 import { createSurfaceQuaternion, HotspotAnchor } from "./hotspot-anchor";
 import { HotspotPlane } from "./hotspot-plane";
 import { HotspotStrokeLine, type HotspotStrokePoint } from "./hotspot-stroke-line";
+import type { HotspotHitArea } from "./content-hit-bounds";
 import type { ImageHotspotAnimation } from "./image-animation";
 import type { HotspotCommonProps, HotspotCornerProps, HotspotCorners } from "./types";
 
@@ -15,6 +16,11 @@ type Props = HotspotCommonProps & HotspotCornerProps & {
   map: Texture | null;
   chromaKey?: HotspotChromaKey;
   animation?: ImageHotspotAnimation;
+  /**
+   * Pointer hit shape on the texture. `"alpha"` keeps only opaque texels;
+   * `"content"` uses the padded opaque bounding box. Defaults to `"alpha"`.
+   */
+  hitArea?: HotspotHitArea;
 };
 
 export function createCornerMediaQuad(corners: HotspotCorners) {
@@ -31,13 +37,31 @@ export function createCornerMediaQuad(corners: HotspotCorners) {
   return { position, distance: fit.center.length(), geometry, outline };
 }
 
-export function HotspotMediaPlane({ corners, onCornersChange, opacity, map, chromaKey, ...anchorProps }: Props) {
+export function HotspotMediaPlane({
+  corners,
+  onCornersChange,
+  opacity,
+  map,
+  chromaKey,
+  hitArea,
+  ...anchorProps
+}: Props) {
   if (corners) {
-    return <CornerMediaPlane {...anchorProps} corners={corners} onCornersChange={onCornersChange} opacity={opacity} map={map} chromaKey={chromaKey} />;
+    return (
+      <CornerMediaPlane
+        {...anchorProps}
+        corners={corners}
+        onCornersChange={onCornersChange}
+        opacity={opacity}
+        map={map}
+        chromaKey={chromaKey}
+        hitArea={hitArea}
+      />
+    );
   }
   return (
     <HotspotAnchor {...anchorProps} captureRectangle>
-      <HotspotPlane map={map} chromaKey={chromaKey} opacity={opacity} />
+      <HotspotPlane map={map} chromaKey={chromaKey} opacity={opacity} hitArea={hitArea} />
     </HotspotAnchor>
   );
 }
@@ -51,6 +75,7 @@ function CornerMediaPlane({
   opacity,
   map,
   chromaKey,
+  hitArea,
   renderOrder = 0,
   // Corner quads use their own geometry center; image anchors and presets do not apply.
   animation: _animation,
@@ -96,7 +121,13 @@ function CornerMediaPlane({
         onDragEnd?.(event);
       }}
     >
-      <HotspotPlane geometry={quad.geometry} map={map} chromaKey={chromaKey} opacity={opacity} />
+      <HotspotPlane
+        geometry={quad.geometry}
+        map={map}
+        chromaKey={chromaKey}
+        opacity={opacity}
+        hitArea={hitArea}
+      />
     </HotspotAnchor>
   );
 }

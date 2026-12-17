@@ -102,7 +102,7 @@ const point = [
   "opacity",
 ];
 const fields = {
-  image: ["src", "corners", "chromaKey", "animation"],
+  image: ["src", "corners", "chromaKey", "animation", "hitArea"],
   portal: ["shape", "frame", "enterOnZoom", "arrivalView"],
   graphic: ["graphic"],
   sequence: ["src", "frameCount", "frameDirection", "playing", "fps", "loop"],
@@ -266,6 +266,7 @@ const enums: Record<string, readonly string[]> = {
   whiteSpace: ["normal", "nowrap"],
   loading: ["eager", "lazy"],
   pointerPolicy: ["hotspot", "content"],
+  hitArea: ["alpha", "content"],
   trigger: ["click", "hover", "look", "always"],
   referrerPolicy: [
     "",

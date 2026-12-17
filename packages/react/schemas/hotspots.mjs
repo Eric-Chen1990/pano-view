@@ -174,6 +174,11 @@ export const hotspotDefinitions = {
           ...imageAnimation,
           description: "Looped image motion. Distinct from callout reveal animation.",
         },
+        hitArea: {
+          ...choice("alpha", "content"),
+          description:
+            "Pointer hit shape. content uses the padded opaque bounding box; alpha keeps only opaque texels.",
+        },
       }, ["src"]),
       hotspot("portal", {
         ...placement,

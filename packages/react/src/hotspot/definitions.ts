@@ -97,6 +97,11 @@ export type ImageHotspotDefinition = PointHotspotDefinitionBase & {
    * `corners` are set. Callout uses a different `animation` shape.
    */
   animation?: ImageHotspotAnimation;
+  /**
+   * Pointer hit shape. `"content"` uses the padded opaque bounding box.
+   * Defaults to `"alpha"`.
+   */
+  hitArea?: "alpha" | "content";
 };
 
 export type PortalHotspotDefinition = Omit<
