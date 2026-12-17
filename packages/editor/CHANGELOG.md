@@ -1,5 +1,19 @@
 # @ericchen1990/pano-editor
 
+## 4.1.0
+
+### Minor Changes
+
+- Use a compact bottom dock and collapsible library and inspector sheets when the editor is narrower than 950px. Toolbar groups and touch targets are sized for narrow viewports.
+- Enlarge small floating hotspots on touch devices and narrow viewers. The built-in default targets a 44px short side and scales by at most 2×, without shrinking hotspots that are already large enough. Surface, portal, corner, polygon, polyline, and VR hotspots stay unchanged.
+
+  Set `hotspotSizing` on `PanoViewer` or the project, or `sizing` on a hotspot. Omit a level to inherit the next one. `false` restores the uncompensated size. The tour editor can set the project default and override individual hotspots.
+
+### Patch Changes
+
+- Leave panel widths to the narrow layout below 950px, and show scene load progress while a scene is opening.
+- Ignore browser pinch-zoom and touch callouts on the viewer surface. A touch counts as a tap only within the movement and hold limits, so a long press or a second finger no longer toggles playback or places a hotspot.
+
 ## 4.0.0
 
 ### Patch Changes
