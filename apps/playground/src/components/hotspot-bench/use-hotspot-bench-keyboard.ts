@@ -1,4 +1,3 @@
-import { message } from "../../i18n/locale";
 import { useEffect } from "react";
 import { selectDrawingPath, useHotspotBenchStore } from "./store";
 
@@ -8,29 +7,19 @@ export function useHotspotBenchKeyboard() {
   useEffect(() => {
     if (!drawingPath) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLSelectElement ||
-        target instanceof HTMLTextAreaElement
-      ) {
-        return;
-      }
-      const drawingPolyline = useHotspotBenchStore.getState().tool === "polyline";
+      if (event.defaultPrevented || (
+        event.target instanceof Element &&
+        event.target.closest('input, select, textarea, [contenteditable="true"], [role="dialog"]')
+      )) return;
+
+      const { cancelPolygonDraft, undoDraftVertex } = useHotspotBenchStore.getState();
       if (event.key === "Escape") {
         event.preventDefault();
-        useHotspotBenchStore.setState({
-          draftVertices: [],
-          tool: "navigate",
-          lastAction: message("{type} draft cancelled.", { type: drawingPolyline ? "Polyline" : "Polygon" }),
-        });
+        cancelPolygonDraft();
       }
       if (event.key === "Backspace") {
         event.preventDefault();
-        useHotspotBenchStore.setState((state) => ({
-          draftVertices: state.draftVertices.slice(0, -1),
-          lastAction: message("Last {type} vertex removed.", { type: drawingPolyline ? "polyline" : "polygon" }),
-        }));
+        undoDraftVertex();
       }
     };
     window.addEventListener("keydown", handleKeyDown);

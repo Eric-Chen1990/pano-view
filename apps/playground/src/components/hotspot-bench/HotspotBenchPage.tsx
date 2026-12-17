@@ -12,6 +12,7 @@ import { Inspector } from "./Inspector";
 import { useHotspotBenchStore } from "./store";
 import { ToolRail } from "./ToolRail";
 import { useHotspotBenchKeyboard } from "./use-hotspot-bench-keyboard";
+import "./layout.css";
 
 export function HotspotBenchPage() {
   const { t } = usePlaygroundLanguage();
@@ -41,18 +42,23 @@ export function HotspotBenchPage() {
 
       <section
         aria-labelledby="page-title"
-        className={`${pageSectionClassName} mt-8`}
+        className={`${pageSectionClassName} hotspot-workspace-section mt-8`}
       >
         <ExamplePageHeading
           id="page-title"
           title={t("Place hotspots on the panorama")}
-          description={t("Choose a ready-made preset for any of the nine hotspot types, then place media, draw regions or paths and edit their properties. Preset selection preserves your edits.")}
+          description={
+            <>
+              <span className="hotspot-compact">{t("Try a preset or add a hotspot to the panorama.")}</span>
+              <span className="hotspot-desktop">{t("Choose a ready-made preset for any of the nine hotspot types, then place media, draw regions or paths and edit their properties. Preset selection preserves your edits.")}</span>
+            </>
+          }
         />
 
         <section
           id="workspace"
           aria-label={t("Hotspot authoring workspace")}
-          className="grid grid-cols-[132px_minmax(0,1fr)_340px] bg-[#071316]/80 max-[1180px]:grid-cols-[132px_minmax(0,1fr)] max-[760px]:block"
+          className="hotspot-workspace grid grid-cols-[132px_minmax(0,1fr)_340px] bg-canvas/80 max-[1180px]:grid-cols-[132px_minmax(0,1fr)]"
         >
           <ToolRail />
           <CanvasPanel />

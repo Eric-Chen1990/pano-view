@@ -4,6 +4,7 @@ import { validatePolygonVertices, type GraphicDefinition, type HotspotMode } fro
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../cn";
+import type { HotspotPosition } from "@ericchen1990/pano-view";
 import type { EditorHotspot } from "../../types";
 import { formatPosition, hotspotTypeCode, numberValue, polygonIssueSummary } from "../../utils";
 import {
@@ -46,18 +47,27 @@ import {
 
 export function Inspector() {
   const { t } = usePlaygroundLanguage();
+  return (
+    <aside
+      aria-label={t("Hotspot inspector")}
+      className="hotspot-desktop min-w-0 border-l border-line-2 bg-canvas/70 max-[1180px]:col-span-full max-[1180px]:border-t max-[1180px]:border-l-0 min-[1181px]:h-0 min-[1181px]:min-h-full min-[1181px]:overflow-y-auto"
+    >
+      <HotspotProperties />
+      <HotspotList />
+    </aside>
+  );
+}
+
+export function HotspotProperties() {
+  const { t } = usePlaygroundLanguage();
   const {
     selected,
     selectedPolygon,
     selectedPolyline,
-    selectedId,
     drawingPath,
     drawingPolygon,
     drawingPolyline,
     draftVertices,
-    hotspots,
-    polygons,
-    polylines,
     updateHotspot,
     updateGraphic,
     updateImageSource,
@@ -69,21 +79,15 @@ export function Inspector() {
     updatePolygon,
     updatePolyline,
     deleteSelected,
-    resetDemo,
-    selectItem,
   } = useHotspotBenchStore(
     useShallow((state) => ({
       selected: selectSelected(state),
       selectedPolygon: selectSelectedPolygon(state),
       selectedPolyline: selectSelectedPolyline(state),
-      selectedId: state.selectedId,
       drawingPath: selectDrawingPath(state),
       drawingPolygon: selectDrawingPolygon(state),
       drawingPolyline: selectDrawingPolyline(state),
       draftVertices: state.draftVertices,
-      hotspots: state.hotspots,
-      polygons: state.polygons,
-      polylines: state.polylines,
       updateHotspot: state.updateHotspot,
       updateGraphic: state.updateGraphic,
       updateImageSource: state.updateImageSource,
@@ -95,8 +99,6 @@ export function Inspector() {
       updatePolygon: state.updatePolygon,
       updatePolyline: state.updatePolyline,
       deleteSelected: state.deleteSelected,
-      resetDemo: state.resetDemo,
-      selectItem: state.selectItem,
     })),
   );
   const draftIssues = useMemo(
@@ -106,11 +108,8 @@ export function Inspector() {
   );
 
   return (
-    <aside
-      aria-label={t("Hotspot inspector")}
-      className="min-w-0 border-l border-[#27454d] bg-[#071316]/70 max-[1180px]:col-span-full max-[1180px]:border-t max-[1180px]:border-l-0 min-[1181px]:h-0 min-[1181px]:min-h-full min-[1181px]:overflow-y-auto"
-    >
-      <div className="flex min-h-[92px] items-center justify-between gap-3 border-b border-[#27454d] bg-[#071316] p-[17px] min-[1181px]:sticky min-[1181px]:top-0 min-[1181px]:z-10">
+    <>
+      <div className="hotspot-inspector-heading flex min-h-[92px] items-center justify-between gap-3 border-b border-[#27454d] bg-[#071316] p-[17px] min-[1181px]:sticky min-[1181px]:top-0 min-[1181px]:z-10">
         <div>
           <p className={panelLabelClassName}>{t("INSPECTOR")}</p>
           <h2 className="mt-[7px] max-w-[210px] overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] leading-[1.2] text-[#f1f8fa]">
@@ -169,71 +168,87 @@ export function Inspector() {
         <p className="m-0 p-[18px] text-[0.78rem] leading-[1.55] text-[#88a6ac]">{t("Choose a hotspot tool, then click the panorama to place it.")}</p>
       )}
 
-      <div className="mt-1 border-t border-[#27454d] max-[1180px]:grid max-[1180px]:grid-cols-2 max-[1180px]:gap-0 max-[1180px]:max-[760px]:block">
-        <div className="flex items-center justify-between px-[17px] py-[13px] max-[1180px]:col-span-full">
-          <p className={panelLabelClassName}>{t("IN THIS VIEW")}</p>
-          <button
-            className="border border-transparent px-0 py-0 text-[0.7rem] text-[#75cbd3]"
-            onClick={resetDemo}
-            type="button"
-          >{t("Restore demo")}</button>
-        </div>
-        {hotspots.map((hotspot) => (
-          <button
-            className={cn(listRowClassName, selectedId === hotspot.id && listRowActiveClassName)}
-            key={hotspot.id}
-            onClick={() => selectItem(hotspot.id, message("{hotspot} selected.", { hotspot: hotspot.label }))}
-            type="button"
-          >
-            <span className="row-span-2 pt-0.5 font-mono text-[0.57rem] text-[#df6b42]">
-              {hotspotTypeCode(hotspot.type)}
-            </span>
-            <b className="overflow-hidden text-ellipsis whitespace-nowrap text-[0.73rem] text-[#dcecef]">
-              {hotspot.label}
-            </b>
-            <small className="font-mono text-[0.57rem] text-[#739097]">
-              {formatPosition(hotspot.position)}
-            </small>
-          </button>
-        ))}
-        {polygons.map((polygon) => (
-          <button
-            className={cn(listRowClassName, selectedId === polygon.id && listRowActiveClassName)}
-            key={polygon.id}
-            onClick={() => selectItem(
-              polygon.id,
-              message("{hotspot} selected. Drag the polygon or a vertex handle.", { hotspot: polygon.label }),
-            )}
-            type="button"
-          >
-            <span className="row-span-2 pt-0.5 font-mono text-[0.57rem] text-[#df6b42]">{t("POLY")}</span>
-            <b className="overflow-hidden text-ellipsis whitespace-nowrap text-[0.73rem] text-[#dcecef]">
-              {t(polygon.label)}
-            </b>
-            <small className="font-mono text-[0.57rem] text-[#739097]">
-              {polygon.vertices.length}{" " + t("vertices")}</small>
-          </button>
-        ))}
-        {polylines.map((polyline) => (
-          <button
-            className={cn(listRowClassName, selectedId === polyline.id && listRowActiveClassName)}
-            key={polyline.id}
-            onClick={() => selectItem(
-              polyline.id,
-              message("{hotspot} selected. Drag the path or a vertex handle.", { hotspot: polyline.label }),
-            )}
-            type="button"
-          >
-            <span className="row-span-2 pt-0.5 font-mono text-[0.57rem] text-[#df6b42]">{t("LINE")}</span>
-            <b className="overflow-hidden text-ellipsis whitespace-nowrap text-[0.73rem] text-[#dcecef]">
-              {t(polyline.label)}
-            </b>
-            <small className="font-mono text-[0.57rem] text-[#739097]">
-              {polyline.vertices.length}{" " + t("vertices")}</small>
-          </button>
-        ))}
+    </>
+  );
+}
+
+export function HotspotList({
+  onLocate,
+}: {
+  onLocate?: (position: HotspotPosition | undefined) => void;
+}) {
+  const { t } = usePlaygroundLanguage();
+  const { hotspots, polygons, polylines, selectedId, selectItem, resetDemo } =
+    useHotspotBenchStore(
+      useShallow((state) => ({
+        hotspots: state.hotspots,
+        polygons: state.polygons,
+        polylines: state.polylines,
+        selectedId: state.selectedId,
+        selectItem: state.selectItem,
+        resetDemo: state.resetDemo,
+      })),
+    );
+  const entries = [
+    ...hotspots.map((hotspot) => ({
+      id: hotspot.id,
+      label: hotspot.label,
+      code: hotspotTypeCode(hotspot.type),
+      detail: formatPosition(hotspot.position),
+      position: hotspot.position,
+      action: message("{hotspot} selected.", { hotspot: hotspot.label }),
+    })),
+    ...[...polygons, ...polylines].map((path) => {
+      const polygon = "fill" in path;
+      return {
+        id: path.id,
+        label: t(path.label),
+        code: t(polygon ? "POLY" : "LINE"),
+        detail: t("{count} vertices", { count: path.vertices.length }),
+        position: path.vertices[0],
+        action: message(
+          polygon
+            ? "{hotspot} selected. Drag the polygon or a vertex handle."
+            : "{hotspot} selected. Drag the path or a vertex handle.",
+          { hotspot: path.label },
+        ),
+      };
+    }),
+  ];
+
+  return (
+    <div className={cn(
+      "border-line-2",
+      onLocate ? "border-t" : "mt-1 border-t max-[1180px]:grid max-[1180px]:grid-cols-2",
+    )}>
+      <div className="col-span-full flex items-center justify-between gap-2 px-[17px] py-2">
+        <p className={panelLabelClassName}>{t("IN THIS VIEW")}</p>
+        <button
+          className={cn("px-1 text-xs text-accent", onLocate && "min-h-11")}
+          onClick={() => {
+            resetDemo();
+            onLocate?.(undefined);
+          }}
+          type="button"
+        >{t("Restore demo")}</button>
       </div>
-    </aside>
+      {entries.map(({ id, label, code, detail, position, action }) => (
+        <button
+          aria-current={selectedId === id || undefined}
+          className={cn(listRowClassName, selectedId === id && listRowActiveClassName, onLocate && "min-h-11")}
+          key={id}
+          onClick={() => {
+            selectItem(id, action);
+            onLocate?.(position);
+          }}
+          type="button"
+        >
+          <span className="row-span-2 pt-0.5 font-mono text-[0.57rem] text-brand">{code}</span>
+          <b className="truncate text-xs text-ink">{label}</b>
+          <small className="font-mono text-[0.57rem] text-muted">{detail}</small>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -262,7 +277,7 @@ function SelectedHotspotFields({
 }) {
   const { t } = usePlaygroundLanguage();
   return (
-    <div className="grid gap-[14px] p-[17px] max-[1180px]:grid-cols-2 max-[760px]:block">
+    <div className="hotspot-inspector-fields grid gap-[14px] p-[17px] max-[1180px]:grid-cols-2">
       <label className={fieldWideClassName}>
         <span className={fieldLabelClassName}>{t("Accessible label")}</span>
         <input
@@ -272,7 +287,7 @@ function SelectedHotspotFields({
         />
       </label>
 
-      <div className={fieldGridClassName}>
+      <div className={`hotspot-field-grid ${fieldGridClassName}`}>
         <label className={fieldClassName}>
           <span className={fieldLabelClassName}>{t("Yaw")}</span>
           <input

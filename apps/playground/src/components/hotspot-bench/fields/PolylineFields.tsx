@@ -24,7 +24,7 @@ export function PolylineFields({
 }) {
   const { t } = usePlaygroundLanguage();
   return (
-    <div className="grid gap-[14px] p-[17px] max-[1180px]:grid-cols-2 max-[760px]:block">
+    <div className="hotspot-inspector-fields grid gap-[14px] p-[17px] max-[1180px]:grid-cols-2">
       <label className={fieldWideClassName}>
         <span className={fieldLabelClassName}>{t("Accessible label")}</span>
         <input
@@ -33,7 +33,7 @@ export function PolylineFields({
           value={polyline.label}
         />
       </label>
-      <div className={fieldGridClassName}>
+      <div className={`hotspot-field-grid ${fieldGridClassName}`}>
         <label className={fieldClassName}>
           <span className={fieldLabelClassName}>{t("Stroke")}</span>
           <input
