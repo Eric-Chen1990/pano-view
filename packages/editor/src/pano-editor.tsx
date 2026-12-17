@@ -2053,6 +2053,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 customActions={props.customActions}
                 key={selected.id}
                 hotspot={selected}
+                projectHotspotSizing={project.hotspotSizing}
                 scenes={selected.type === "portal" ? project.scenes.filter((scene) => scene.id !== active?.id) : project.scenes}
                 popups={project.popups}
                 getView={() => viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 }}
@@ -2102,6 +2103,13 @@ export function PanoEditor(props: PanoEditorProps) {
                 key={active.id}
                 scene={active}
                 initialSceneId={project.initialSceneId}
+                hotspotSizing={project.hotspotSizing}
+                onHotspotSizingChange={(hotspotSizing) => {
+                  const next = { ...project };
+                  if (hotspotSizing === undefined) delete next.hotspotSizing;
+                  else next.hotspotSizing = hotspotSizing;
+                  publish(next);
+                }}
                 busy={busy}
                 t={t}
                 onBegin={begin}

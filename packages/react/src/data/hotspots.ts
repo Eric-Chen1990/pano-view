@@ -1,5 +1,6 @@
 import { parseHotspotChromaKey } from "../../../../shared/chroma-key";
 import { mapCursorAssets } from "../../../../shared/cursor-assets";
+import type { HotspotSizing, HotspotSizingOptions } from "../../../../shared/hotspot-rendering";
 import { isRecord, requiredString } from "../../../../shared/viewer-config";
 import type { HotspotDefinition } from "../hotspot/definitions";
 import type { PanoViewerState } from "../types";
@@ -7,6 +8,8 @@ import { validateHotspotCorners } from "../hotspot/corner-geometry";
 import type { HotspotCorners, HotspotPosition } from "../hotspot/types";
 import { PanoDataError } from "./errors";
 import { mapResource, resolveResource, type AssetUrlResolver } from "./viewer";
+
+export type { HotspotSizing, HotspotSizingOptions };
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
 export type JsonObject = { [key: string]: JsonValue };
@@ -92,6 +95,7 @@ const point = [
   "distance",
   "scaleMode",
   "referenceFov",
+  "sizing",
   "rotation",
   "opacity",
 ];
@@ -276,6 +280,24 @@ function finite(value: unknown, field: string): number {
   if (typeof value !== "number" || !Number.isFinite(value))
     throw new Error(`${field}: expected a finite number`);
   return value;
+}
+
+export function parseHotspotSizing(value: unknown, field: string): HotspotSizing {
+  if (value === false) return false;
+  if (!isRecord(value) || Array.isArray(value))
+    throw new Error(`${field}: expected false or an object`);
+  const result: HotspotSizingOptions = {};
+  if (value.targetSizePx !== undefined) {
+    const n = finite(value.targetSizePx, `${field}.targetSizePx`);
+    if (!(n > 0)) throw new Error(`${field}.targetSizePx: expected a positive number`);
+    result.targetSizePx = n;
+  }
+  if (value.maxScale !== undefined) {
+    const n = finite(value.maxScale, `${field}.maxScale`);
+    if (n < 1) throw new Error(`${field}.maxScale: expected a number >= 1`);
+    result.maxScale = n;
+  }
+  return result;
 }
 
 function parsePortalFrame(value: unknown) {
@@ -549,6 +571,7 @@ export function parseHotspot(
         result[key] = parseCalloutAnimation(item);
       else if (key === "marker" && kind === "callout")
         result[key] = parseCalloutMarker(item);
+      else if (key === "sizing") result[key] = parseHotspotSizing(item, key);
       else if (booleanFields.has(key)) {
         if (typeof item !== "boolean")
           throw new Error(`${key}: expected a boolean`);

@@ -14,10 +14,12 @@ import type { PanoViewerState } from "../types";
 import { PanoDataError, aborted } from "./errors";
 import {
   parseHotspot,
+  parseHotspotSizing,
   projectHotspotTriggers,
   hotspotAction,
   parsePosition,
   resolveHotspotAssets,
+  type HotspotSizing,
   type ProjectHotspotDefinition,
 } from "./hotspots";
 import {
@@ -57,6 +59,12 @@ export type PanoProjectDefinition = {
   title?: string;
   initialSceneId?: string;
   scenes: PanoProjectSceneDefinition[];
+  /**
+   * Cross-device floating hotspot size compensation for every scene.
+   * Omit for the built-in default. `false` disables. An object sets options.
+   * Individual hotspots may override with `sizing`.
+   */
+  hotspotSizing?: HotspotSizing;
   popups?: ProjectPopupDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
@@ -71,6 +79,7 @@ export type LoadedPanoProject = {
   title?: string;
   initialSceneId: string;
   scenes: LoadedProjectScene[];
+  hotspotSizing?: HotspotSizing;
   popups?: ProjectPopupDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
@@ -247,11 +256,16 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
     }
     const map = parsePanoMap(value.map, ids, options);
     const geoMap = parsePanoGeoMap(value.geoMap, ids);
+    const hotspotSizing =
+      value.hotspotSizing === undefined
+        ? undefined
+        : parseHotspotSizing(value.hotspotSizing, "hotspotSizing");
     return {
       schemaVersion: 1,
       title: optionalString(value, "title"),
       initialSceneId,
       scenes,
+      ...(hotspotSizing === undefined ? {} : { hotspotSizing }),
       ...(popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
@@ -378,6 +392,9 @@ export async function loadPanoProject(
       title: definition.title,
       initialSceneId: definition.initialSceneId!,
       scenes,
+      ...(definition.hotspotSizing === undefined
+        ? {}
+        : { hotspotSizing: definition.hotspotSizing }),
       ...(definition.popups === undefined ? {} : { popups: definition.popups.map((popup) => resolveProjectPopupAssets(popup, root, options.resolvePopupAssetUrl)) }),
       ...(definition.geoMap === undefined ? {} : {
         geoMap: resolvePanoGeoMapAssets(definition.geoMap, root, options.resolveAssetUrl),

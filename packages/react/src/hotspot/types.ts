@@ -1,4 +1,7 @@
 import type { CSSProperties } from "react";
+import type { HotspotSizing } from "../../../../shared/hotspot-rendering";
+
+export type { HotspotSizing, HotspotSizingOptions, ResolvedHotspotSizing } from "../../../../shared/hotspot-rendering";
 
 export const MAX_HOTSPOT_PITCH = 90;
 
@@ -141,6 +144,12 @@ export type HotspotCommonProps = {
   scaleMode?: HotspotScaleMode;
   /** Reference FOV for fixed hotspot size and tooltip styling. Defaults to 75. */
   referenceFov?: number;
+  /**
+   * Cross-device size compensation for floating point hotspots.
+   * Omit to inherit project / viewer / built-in defaults. `false` restores
+   * the uncompensated size. An object re-enables and overrides options.
+   */
+  sizing?: HotspotSizing;
   /** Clockwise rotation around the hotspot normal in degrees. */
   rotation?: number;
   opacity?: number;

@@ -3,7 +3,12 @@ import { toLeveledPanoPosition, toSourcePanoPosition } from "../level-correction
 import { HotspotLevelCorrectionContext, useLevelRotation } from "../level-rotation";
 import { pointerInput, pointerStick } from "../webvr/input";
 import { dispatchGazeHotspotClick, GAZE_POINTER_ID, isGazeHotspotClick } from "../webvr/gaze-target";
-import { hotspotScaleMode, tooltipScaleMode as resolveTooltipScaleMode } from "../../../../shared/hotspot-rendering";
+import {
+  hotspotScaleMode,
+  hotspotSizingScaleFactor,
+  resolveHotspotSizing,
+  tooltipScaleMode as resolveTooltipScaleMode,
+} from "../../../../shared/hotspot-rendering";
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
 import { SpatialHostContext } from "../spatial/host";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -17,6 +22,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { useHotspotSizingContext } from "./sizing-context";
 import {
   Box3,
   Camera,
@@ -79,6 +85,14 @@ const PANORAMA_SURFACE_INSET = 4;
 const DEFAULT_REFERENCE_FOV = 75;
 const MIN_ANGULAR_SIZE = 0.01;
 const MAX_ANGULAR_SIZE = 179;
+const COARSE_POINTER_QUERY = "(pointer: coarse)";
+
+function readCoarsePointer(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(COARSE_POINTER_QUERY).matches;
+}
 const DRAG_EPSILON_DEGREES = 0.001;
 const SELECTION_BORDER_WIDTH = 3;
 /** Clear CSS pixels between the hotspot image and the inner edge of the border. */
@@ -549,6 +563,7 @@ export function HotspotAnchor({
   allowTouchZoom = false,
   scaleMode,
   referenceFov = DEFAULT_REFERENCE_FOV,
+  sizing,
   rotation = 0,
   renderOrder = 0,
   visible = true,
@@ -582,6 +597,22 @@ export function HotspotAnchor({
   const cursorApi = usePanoCursor();
   const { camera, gl, size } = useThree();
   const compareHost = useContext(CompareHostContext);
+  const sizingContext = useHotspotSizingContext();
+  const resolvedSizing = useMemo(
+    () => resolveHotspotSizing(sizing, sizingContext.project, sizingContext.viewer),
+    [sizing, sizingContext.project, sizingContext.viewer],
+  );
+  const [coarsePointer, setCoarsePointer] = useState(readCoarsePointer);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const media = window.matchMedia(COARSE_POINTER_QUERY);
+    const sync = () => setCoarsePointer(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const aimPointer = (event: { clientX: number; clientY: number }, side?: PanoCompareSide) => {
     const pane = aimComparePointer(compareHost, event, gl.domElement, camera, size, gl.getPixelRatio(), DRAG_POINTER, side);
     if (!pane) return { valid: aimDragRaycaster(event, gl.domElement, camera) };
@@ -658,6 +689,23 @@ export function HotspotAnchor({
   );
   const worldWidth = angularSizeToWorldSize(scaledWidth, resolvedDistance);
   const worldHeight = angularSizeToWorldSize(scaledHeight, resolvedDistance);
+  const sizingFactorForViewport = (viewport: ViewportSize) => {
+    if (!floatingBillboard || inVR || resolvedSizing === false) {
+      return 1;
+    }
+    return hotspotSizingScaleFactor({
+      widthDeg: scaledWidth,
+      heightDeg: scaledHeight,
+      referenceFov,
+      viewportWidth: viewport.width,
+      viewportHeight: viewport.height,
+      coarsePointer,
+      sizing: resolvedSizing,
+    });
+  };
+  const layoutSizingFactor = sizingFactorForViewport(size);
+  const sizedWorldWidth = worldWidth * layoutSizingFactor;
+  const sizedWorldHeight = worldHeight * layoutSizingFactor;
   const focusGeometry = useMemo(() => {
     const planeGeometry = new PlaneGeometry(1, 1);
     const geometry = new EdgesGeometry(planeGeometry);
@@ -791,8 +839,8 @@ export function HotspotAnchor({
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
-      worldWidth,
-      worldHeight,
+      sizedWorldWidth,
+      sizedWorldHeight,
       resolvedDistance,
     );
     placeSelectionFrame(selectionFrameRef.current, group, camera, size.height);
@@ -808,21 +856,23 @@ export function HotspotAnchor({
     }
   }, [
     camera,
+    coarsePointer,
     floatingBillboard,
     inVR,
     orientation,
     referenceFov,
     resolvedDistance,
+    resolvedSizing,
     rotation,
     effectiveScaleMode,
     size,
     selected,
+    sizedWorldHeight,
+    sizedWorldWidth,
     surfaceQuaternion,
     tooltipOpen,
     tooltipPlacement,
     useAngularScale,
-    worldHeight,
-    worldWidth,
   ]);
 
   useFrame((state) => {
@@ -837,6 +887,8 @@ export function HotspotAnchor({
     group.visible = visible && (!presenting || !floatingBillboard || Boolean(readyView));
     if (presenting && !readyView) return;
     const view = readyView?.camera ?? state.camera;
+    const viewport = pane?.rect ?? state.size;
+    const frameSizingFactor = sizingFactorForViewport(viewport);
     applyHotspotTransform(
       group,
       view,
@@ -846,8 +898,8 @@ export function HotspotAnchor({
       effectiveScaleMode,
       referenceFov,
       useAngularScale,
-      worldWidth,
-      worldHeight,
+      worldWidth * frameSizingFactor,
+      worldHeight * frameSizingFactor,
       resolvedDistance,
       floatingBillboard ? readyView?.projectionScaleY ?? undefined : undefined,
     );
@@ -855,7 +907,7 @@ export function HotspotAnchor({
       selectionFrameRef.current,
       group,
       state.camera,
-      pane?.rect.height ?? state.size.height,
+      viewport.height,
     );
     if (tooltipOpen && tooltipAnchorRef.current) {
       updateTooltipAnchor(
@@ -864,7 +916,7 @@ export function HotspotAnchor({
         tooltipPlacement,
         useAngularScale,
         readyView ? view : pane?.camera ?? view,
-        pane?.rect ?? state.size,
+        viewport,
       );
     }
     // Native XR pointers update at -50. For split-screen, stereo cameras update at -0.75.
@@ -958,7 +1010,7 @@ export function HotspotAnchor({
       userData={screenshotHotspot}
       position={worldPosition}
       renderOrder={renderOrder}
-      scale={[worldWidth, worldHeight, 1]}
+      scale={[sizedWorldWidth, sizedWorldHeight, 1]}
       visible={visible && !(floatingBillboard && inVR)}
       onClick={acceptsPointer ? (event) => {
         if (spatialHost?.mode && !isGazeHotspotClick(event.nativeEvent)) {

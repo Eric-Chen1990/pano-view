@@ -442,6 +442,9 @@ export function EditorViewer({
       title: project.title,
       initialSceneId: project.initialSceneId ?? scenes[0]?.scene.id ?? "",
       scenes,
+      ...(project.hotspotSizing === undefined
+        ? {}
+        : { hotspotSizing: project.hotspotSizing }),
       ...(project.popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
@@ -545,6 +548,7 @@ export function EditorViewer({
             ref={viewerRef}
             className="pne-viewer"
             aria-label={t("Tour editor")}
+            hotspotSizing={project.hotspotSizing}
             controls={
               placing || Boolean(draftKind)
                 ? false

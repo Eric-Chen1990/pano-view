@@ -144,6 +144,10 @@ export const projectSchema = {
     schemaVersion: version,
     title: nonblank,
     initialSceneId: { ...nonblank, description: "ID of an existing scene. Defaults to the first scene." },
+    hotspotSizing: {
+      ...ref("HotspotSizing"),
+      description: "Default cross-device floating hotspot size compensation for every scene. Individual hotspots may override with sizing.",
+    },
     scenes: array(ref("Scene"), { minItems: 1 }),
     popups: array(ref("Popup")),
     map: ref("Map"),

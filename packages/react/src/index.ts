@@ -363,6 +363,19 @@ export {
 } from "./hotspot/corners";
 export { hotspotSurfaceDistance } from "./hotspot/hotspot-anchor";
 export { MAX_HOTSPOT_PITCH } from "./hotspot/types";
+export {
+  DEFAULT_HOTSPOT_SIZING,
+  HOTSPOT_SIZING_BLEND_SHORT_SIDE,
+  hotspotSizingDeviceBlend,
+  hotspotSizingScaleFactor,
+  projectedHotspotPixels,
+  resolveHotspotSizing,
+} from "../../../shared/hotspot-rendering";
+export type {
+  HotspotSizing,
+  HotspotSizingOptions,
+  ResolvedHotspotSizing,
+} from "./hotspot/types";
 export type {
   HotspotDragEvent,
   HotspotInputSource,

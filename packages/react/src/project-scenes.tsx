@@ -25,6 +25,7 @@ import { PolygonHotspot } from "./hotspot/polygon-hotspot";
 import { PolylineHotspot } from "./hotspot/polyline-hotspot";
 import { PortalHotspot } from "./hotspot/portal-hotspot";
 import { PortalHostContext } from "./hotspot/portal-host";
+import { HotspotSizingProvider } from "./hotspot/sizing-context";
 
 export type ProjectHotspotClickEvent = {
   sceneId: string;
@@ -348,41 +349,43 @@ export function ProjectScenes({
     onActiveSceneIdChange?.(id);
   };
   return (
-    <Scenes
-      {...options}
-      scenes={scenes}
-      activeSceneId={currentId}
-      onActiveSceneIdChange={navigate}
-      onSceneReady={onSceneReady}
-      renderHotspots={(scene) =>
-        entries
-          .get(scene.id)
-          ?.hotspots.map((hotspot) => (
-            <ProjectHotspot
-              key={`${scene.id}:${hotspot.id}`}
-              hotspot={hotspot}
-              sceneId={scene.id}
-              navigate={navigate}
-              execute={(action, event) => {
-                if (action.type === "view") {
-                  return controls.current?.lookTo(action.view, { fov: action.view.fov, duration: action.duration }).then(() => {});
-                } else if (action.type === "custom") {
-                  if (!onCustomAction) throw new Error("Custom action requires an onCustomAction handler");
-                  return onCustomAction({ ...event, action });
-                } else {
-                  const popup = project.popups?.find((entry) => entry.id === action.popupId);
-                  if (!popup) throw new Error(`Popup does not exist: ${action.popupId}`);
-                  if (!onPopupRequest) throw new Error("Popup action requires an onPopupRequest handler");
-                  onPopupRequest({ sceneId: scene.id, hotspot, popup });
-                }
-              }}
-              onHotspotEvent={onHotspotEvent}
-              onHotspotClick={onHotspotClick}
-              onHotspotError={onHotspotError}
-              renderHotspot={renderHotspot}
-            />
-          ))
-      }
-    />
+    <HotspotSizingProvider project={project.hotspotSizing}>
+      <Scenes
+        {...options}
+        scenes={scenes}
+        activeSceneId={currentId}
+        onActiveSceneIdChange={navigate}
+        onSceneReady={onSceneReady}
+        renderHotspots={(scene) =>
+          entries
+            .get(scene.id)
+            ?.hotspots.map((hotspot) => (
+              <ProjectHotspot
+                key={`${scene.id}:${hotspot.id}`}
+                hotspot={hotspot}
+                sceneId={scene.id}
+                navigate={navigate}
+                execute={(action, event) => {
+                  if (action.type === "view") {
+                    return controls.current?.lookTo(action.view, { fov: action.view.fov, duration: action.duration }).then(() => {});
+                  } else if (action.type === "custom") {
+                    if (!onCustomAction) throw new Error("Custom action requires an onCustomAction handler");
+                    return onCustomAction({ ...event, action });
+                  } else {
+                    const popup = project.popups?.find((entry) => entry.id === action.popupId);
+                    if (!popup) throw new Error(`Popup does not exist: ${action.popupId}`);
+                    if (!onPopupRequest) throw new Error("Popup action requires an onPopupRequest handler");
+                    onPopupRequest({ sceneId: scene.id, hotspot, popup });
+                  }
+                }}
+                onHotspotEvent={onHotspotEvent}
+                onHotspotClick={onHotspotClick}
+                onHotspotError={onHotspotError}
+                renderHotspot={renderHotspot}
+              />
+            ))
+        }
+      />
+    </HotspotSizingProvider>
   );
 }

@@ -1,5 +1,9 @@
-import { hotspotScaleMode } from "../../../../shared/hotspot-rendering";
-import { useEffect, useRef, useState } from "react";
+import {
+  hotspotScaleMode,
+  hotspotSizingScaleFactor,
+  resolveHotspotSizing,
+} from "../../../../shared/hotspot-rendering";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   CanvasTexture,
@@ -13,6 +17,7 @@ import {
 import { cssFontFamily } from "../css-font-family";
 import { HotspotAnchor } from "./hotspot-anchor";
 import { HotspotPlane } from "./hotspot-plane";
+import { useHotspotSizingContext } from "./sizing-context";
 import type { HotspotCommonProps, HotspotScaleMode } from "./types";
 
 const TEXT_TEXTURE_LONG_SIDE = 1024;
@@ -400,6 +405,7 @@ function useRasterLongSide(
   scale: number | undefined,
   scaleMode: HotspotScaleMode | undefined,
   referenceFov: number | undefined,
+  sizingFactor: number,
 ): number {
   const size = useThree((state) => state.size);
   const camera = useThree((state) => state.camera);
@@ -409,6 +415,7 @@ function useRasterLongSide(
     const viewportHeight =
       size.height * (Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1);
     const cameraFov = camera instanceof PerspectiveCamera ? camera.fov : DEFAULT_REFERENCE_FOV;
+    const boost = Number.isFinite(sizingFactor) && sizingFactor > 0 ? sizingFactor : 1;
     const screenLong = Math.max(
       projectedDevicePixels(
         width * resolveScale(scale),
@@ -420,7 +427,7 @@ function useRasterLongSide(
         projectionFov(scaleMode, cameraFov, referenceFov),
         viewportHeight,
       ),
-    );
+    ) * boost;
     const layout = textureSize(width, height);
     return snapRasterLongSide(
       screenLong,
@@ -448,10 +455,18 @@ function useTextTexture(
   scale: number | undefined,
   scaleMode: HotspotScaleMode | undefined,
   referenceFov: number | undefined,
+  sizingFactor: number,
   onLoad: TextHotspotProps["onLoad"],
   onError: TextHotspotProps["onError"],
 ) {
-  const rasterLong = useRasterLongSide(width, height, scale, scaleMode, referenceFov);
+  const rasterLong = useRasterLongSide(
+    width,
+    height,
+    scale,
+    scaleMode,
+    referenceFov,
+    sizingFactor,
+  );
   const [texture, setTexture] = useState<Texture | null>(null);
   const onLoadRef = useRef(onLoad);
   const onErrorRef = useRef(onError);
@@ -557,6 +572,58 @@ export function TextHotspot({
     verticalAlign,
     whiteSpace,
   };
+  const sizingContext = useHotspotSizingContext();
+  const size = useThree((state) => state.size);
+  const [coarsePointer, setCoarsePointer] = useState(() =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const media = window.matchMedia("(pointer: coarse)");
+    const sync = () => setCoarsePointer(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const sizingFactor = useMemo(() => {
+    const mode = anchorProps.mode ?? "billboard";
+    if (mode !== "billboard") return 1;
+    const resolved = resolveHotspotSizing(
+      anchorProps.sizing,
+      sizingContext.project,
+      sizingContext.viewer,
+    );
+    if (resolved === false) return 1;
+    const resolvedScale =
+      Number.isFinite(anchorProps.scale) && (anchorProps.scale as number) > 0
+        ? (anchorProps.scale as number)
+        : 1;
+    return hotspotSizingScaleFactor({
+      widthDeg: width * resolvedScale,
+      heightDeg: height * resolvedScale,
+      referenceFov: anchorProps.referenceFov ?? DEFAULT_REFERENCE_FOV,
+      viewportWidth: size.width,
+      viewportHeight: size.height,
+      coarsePointer,
+      sizing: resolved,
+    });
+  }, [
+    anchorProps.mode,
+    anchorProps.referenceFov,
+    anchorProps.scale,
+    anchorProps.sizing,
+    coarsePointer,
+    height,
+    size.height,
+    size.width,
+    sizingContext.project,
+    sizingContext.viewer,
+    width,
+  ]);
   const texture = useTextTexture(
     text,
     width,
@@ -565,6 +632,7 @@ export function TextHotspot({
     anchorProps.scale,
     hotspotScaleMode(anchorProps.mode, anchorProps.scaleMode),
     anchorProps.referenceFov,
+    sizingFactor,
     onLoad,
     onError,
   );

@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Matrix4, Object3D, PerspectiveCamera, Vector3 } from "three";
 import {
+  DEFAULT_HOTSPOT_SIZING,
   hotspotScaleMode,
+  hotspotSizingDeviceBlend,
+  hotspotSizingScaleFactor,
+  projectedHotspotPixels,
+  resolveHotspotSizing,
   tooltipScaleMode,
 } from "../../../shared/hotspot-rendering";
 import {
@@ -24,6 +29,150 @@ test("surface scaling is mandatory; floating defaults and tooltip overrides reso
     assert.equal(tooltipScaleMode("billboard", "fov", scale), "fov");
     assert.equal(tooltipScaleMode("surface", "fixed", scale), "fov");
   }
+});
+
+test("hotspot sizing resolves priority, defaults, and device blend", () => {
+  assert.deepEqual(resolveHotspotSizing(), {
+    targetSizePx: DEFAULT_HOTSPOT_SIZING.targetSizePx,
+    maxScale: DEFAULT_HOTSPOT_SIZING.maxScale,
+  });
+  assert.equal(resolveHotspotSizing(false), false);
+  assert.equal(resolveHotspotSizing(undefined, false, { targetSizePx: 60 }), false);
+  assert.deepEqual(resolveHotspotSizing(undefined, { targetSizePx: 50 }, false), {
+    targetSizePx: 50,
+    maxScale: DEFAULT_HOTSPOT_SIZING.maxScale,
+  });
+  assert.deepEqual(resolveHotspotSizing({ maxScale: 0.5 }), {
+    targetSizePx: DEFAULT_HOTSPOT_SIZING.targetSizePx,
+    maxScale: 1,
+  });
+  assert.equal(hotspotSizingDeviceBlend(390, 844, true), 1);
+  assert.equal(hotspotSizingDeviceBlend(1280, 800, false), 0);
+  assert.equal(hotspotSizingDeviceBlend(480, 800, false), 1);
+  assert.ok(
+    Math.abs(hotspotSizingDeviceBlend(624, 800, false) - 0.5) < 1e-8,
+  );
+});
+
+test("hotspot sizing boosts small floating markers and leaves large ones alone", () => {
+  const referenceFov = 75;
+  const shortAngle = 5;
+  const tall = projectedHotspotPixels(shortAngle, referenceFov, 420);
+  assert.ok(tall > 0 && tall < 44);
+  const boosted = hotspotSizingScaleFactor({
+    widthDeg: shortAngle,
+    heightDeg: shortAngle,
+    referenceFov,
+    viewportWidth: 390,
+    viewportHeight: 420,
+    coarsePointer: true,
+    sizing: resolveHotspotSizing(),
+  });
+  assert.ok(boosted > 1);
+  assert.ok(boosted <= 2);
+  assert.ok(Math.abs(tall * boosted - 44) < 1e-6 || boosted === 2);
+
+  const wide = hotspotSizingScaleFactor({
+    widthDeg: 20,
+    heightDeg: 20,
+    referenceFov,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    coarsePointer: false,
+    sizing: resolveHotspotSizing(),
+  });
+  assert.equal(wide, 1);
+
+  assert.equal(
+    hotspotSizingScaleFactor({
+      widthDeg: shortAngle,
+      heightDeg: shortAngle,
+      referenceFov,
+      viewportWidth: 390,
+      viewportHeight: 420,
+      coarsePointer: true,
+      sizing: false,
+    }),
+    1,
+  );
+
+  const alreadyWide = hotspotSizingScaleFactor({
+    widthDeg: 120,
+    heightDeg: 5,
+    referenceFov,
+    viewportWidth: 200,
+    viewportHeight: 420,
+    coarsePointer: true,
+    sizing: { targetSizePx: 44, maxScale: 2 },
+  });
+  assert.equal(alreadyWide, 1);
+
+  const limited = hotspotSizingScaleFactor({
+    widthDeg: 10,
+    heightDeg: 5,
+    referenceFov,
+    viewportWidth: 50,
+    viewportHeight: 420,
+    coarsePointer: true,
+    sizing: { targetSizePx: 44, maxScale: 2 },
+  });
+  const shortPx = projectedHotspotPixels(5, referenceFov, 420);
+  const longPx = projectedHotspotPixels(10, referenceFov, 420);
+  const uncapped = Math.min(2, Math.max(1, 44 / shortPx));
+  assert.ok(uncapped > limited);
+  assert.ok(limited > 1);
+  assert.ok(longPx * limited <= 50 + 1e-6);
+});
+
+test("project and hotspot sizing round-trip through parsePanoProject", () => {
+  const project = {
+    schemaVersion: 1 as const,
+    hotspotSizing: { targetSizePx: 48, maxScale: 1.75 },
+    scenes: [
+      {
+        id: "s",
+        source: { viewerUrl: "viewer.json" },
+        hotspots: [
+          {
+            type: "graphic" as const,
+            id: "g",
+            position: { yaw: 0, pitch: 0 },
+            graphic: { kind: "circle" as const },
+            sizing: false as const,
+          },
+          {
+            type: "image" as const,
+            id: "i",
+            src: "a.webp",
+            position: { yaw: 10, pitch: 0 },
+            sizing: { targetSizePx: 40 },
+          },
+        ],
+      },
+    ],
+  };
+  const parsed = parsePanoProject(project);
+  assert.deepEqual(parsed.hotspotSizing, project.hotspotSizing);
+  assert.equal(parsed.scenes[0]!.hotspots![0]!.sizing, false);
+  assert.deepEqual(parsed.scenes[0]!.hotspots![1]!.sizing, { targetSizePx: 40 });
+  assert.deepEqual(parsePanoProject(JSON.parse(JSON.stringify(parsed))), parsed);
+  assert.throws(() =>
+    parsePanoProject({
+      ...project,
+      hotspotSizing: { targetSizePx: 0 },
+    }),
+  );
+  assert.throws(() =>
+    parsePanoProject({
+      ...project,
+      hotspotSizing: { maxScale: 0.5 },
+    }),
+  );
+  const omitted = parsePanoProject({
+    schemaVersion: 1,
+    scenes: [{ id: "s", source: { viewerUrl: "viewer.json" }, hotspots: [] }],
+  });
+  assert.equal(omitted.hotspotSizing, undefined);
 });
 
 test("tooltip pixels remain fixed at edges and fov tooltips grow on zoom despite parent transforms", () => {

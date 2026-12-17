@@ -19,6 +19,7 @@ import type {
   HotspotPointerEvents,
   HotspotPosition,
   HotspotScaleMode,
+  HotspotSizing,
   HotspotTooltipAppearance,
   HotspotTooltipContent,
   HotspotTooltipPlacement,
@@ -59,6 +60,11 @@ export type PointHotspotDefinitionBase = HotspotDefinitionBase & {
   distance?: number;
   scaleMode?: HotspotScaleMode;
   referenceFov?: number;
+  /**
+   * Cross-device size compensation. Omit to inherit project / viewer defaults.
+   * `false` disables for this hotspot; an object re-enables with overrides.
+   */
+  sizing?: HotspotSizing;
   rotation?: number;
   opacity?: number;
 };

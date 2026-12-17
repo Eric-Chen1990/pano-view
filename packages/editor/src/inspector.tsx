@@ -9,6 +9,7 @@ import {
   DEFAULT_HOTSPOT_TOOLTIP_APPEARANCE,
   type HotspotCorners,
   type HotspotPosition,
+  type HotspotSizing,
   type PanoViewerState,
   type ProjectPopupDefinition,
   type ProjectHotspotDefinition,
@@ -16,6 +17,7 @@ import {
 } from "@ericchen1990/pano-view";
 import { hotspotFieldSpec } from "./hotspot-field-specs";
 import { hotspotFieldDefault } from "./hotspot-defaults";
+import { HotspotSizingFields } from "./hotspot-sizing-fields";
 import {
   Field,
   commonFields,
@@ -33,6 +35,7 @@ import { IconTrash } from "./icons";
 export function HotspotInspector({
   hotspot,
   scenes,
+  projectHotspotSizing,
   onChange,
   onBegin,
   onEnd,
@@ -52,6 +55,7 @@ export function HotspotInspector({
 }: {
   hotspot: ProjectHotspotDefinition;
   scenes: PanoProjectSceneDefinition[];
+  projectHotspotSizing?: HotspotSizing;
   onChange: (hotspot: ProjectHotspotDefinition) => void;
   onBegin: () => void;
   onEnd: () => void;
@@ -331,6 +335,23 @@ export function HotspotInspector({
               <div className="pne-fields">
                 {fields("corners" in hotspot && hotspot.corners ? pointFields.filter(({ name }) => name === "opacity") : pointFields)}
               </div>
+              {"position" in hotspot && hotspot.type !== "portal" ? (
+                <HotspotSizingFields
+                  scope="hotspot"
+                  value={"sizing" in hotspot ? hotspot.sizing : undefined}
+                  parent={projectHotspotSizing}
+                  disabled={surface || Boolean("corners" in hotspot && hotspot.corners)}
+                  onBegin={onBegin}
+                  onEnd={onEnd}
+                  onChange={(sizing) => {
+                    const next = { ...hotspot };
+                    if (sizing === undefined) delete next.sizing;
+                    else next.sizing = sizing;
+                    onChange(next);
+                  }}
+                  t={t}
+                />
+              ) : null}
             </>
           ) : (
             <div className="pne-fields">
