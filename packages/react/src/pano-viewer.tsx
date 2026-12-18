@@ -80,6 +80,8 @@ import {
 } from "./keyboard-controls";
 import { MouseControls } from "./mouse-controls";
 import { createLittlePlanetIntroHost, LittlePlanetIntroContext } from "./little-planet/host";
+import { createProjectionRefs, PanoramaProjectionContext } from "./projection/host";
+import { FisheyePass } from "./projection/fisheye-pass";
 import { LittlePlanetIntro } from "./little-planet/pass";
 import type { PanoLittlePlanetIntroOptions } from "./little-planet/options";
 import {
@@ -216,6 +218,14 @@ export type PanoViewerProps = Omit<
   navigation?: PanoViewNavigationDefaults;
   /** Camera-center limits; scene limits override individual axes. */
   viewLimits?: PanoViewLimits;
+  /** Perspective, vertical-preserving architectural view, or interactive fisheye. */
+  viewProjection?: "perspective" | "architectural" | "fisheye";
+  /** Architectural correction from 0 to 1. Defaults to 1 in that mode. */
+  architectural?: number;
+  /** Fisheye amount from 0 to 1. Defaults to 1 in that mode. */
+  fisheye?: number;
+  /** Keep the viewport inside a cropped panorama when the image is large enough. */
+  containCoverage?: boolean;
   minFov?: number;
   maxFov?: number;
   controls?: boolean | PanoramaControlsOptions;
@@ -368,6 +378,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       littlePlanetIntro = false,
       navigation,
       viewLimits,
+      viewProjection = "perspective",
+      architectural = 1,
+      fisheye = 1,
+      containCoverage = false,
       minFov = 30,
       maxFov = 100,
       controls = true,
@@ -444,6 +458,22 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => false,
     );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
+    const projectionRefs = useMemo(createProjectionRefs, []);
+    const projectionKey = `${viewProjection}:${architectural}:${fisheye}:${containCoverage}:${initialView?.fov ?? ""}`;
+    const projectionKeyRef = useRef(projectionKey);
+    if (projectionKeyRef.current !== projectionKey) {
+      projectionKeyRef.current = projectionKey;
+      projectionRefs.settings.current.revision += 1;
+    }
+    projectionRefs.settings.current = {
+      ...projectionRefs.settings.current,
+      mode: viewProjection,
+      architectural: Math.min(1, Math.max(0, architectural)),
+      fisheye: Math.min(1, Math.max(0, fisheye)),
+      containCoverage,
+      initialHorizontalFov: undefined,
+      fovLocked: initialView?.fov !== undefined,
+    };
     const introEnabled = littlePlanetIntro !== false;
     const annotationsBlocked = vrActive || modalOpen || compareActive;
     const annotationContext = useMemo(() => ({ host: annotationHost, blocked: annotationsBlocked }), [annotationHost, annotationsBlocked]);
@@ -1146,6 +1176,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   <ScenesHostContext.Provider value={scenesHost}>
                   <SceneLoadProgressContext.Provider value={sceneLoadProgress}>
                   <LittlePlanetIntroContext.Provider value={introEnabled ? introHost : null}>
+                  <PanoramaProjectionContext.Provider value={projectionRefs}>
                   <BackgroundAudioHostContext.Provider value={bgmHost}>
                   <PanoMediaActivationHostContext.Provider value={mediaActivationHost}>
                   <CompareHostContext.Provider value={compareHost}>
@@ -1199,6 +1230,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                       userControlsEnabled={userControlsEnabled}
                     />
                     {introEnabled && <LittlePlanetIntro options={littlePlanetIntro} blocked={vrActive || modalOpen} />}
+                    {viewProjection === "fisheye" && <FisheyePass />}
                   </ControlClaimsContext.Provider>
                   <ScreenshotFrame host={screenshot} gpuDraw={rendererRuntime.runtime?.passes.render} isComparing={isComparing} />
                   <PanoPerformanceCollector host={performanceHost} />
@@ -1211,6 +1243,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </CompareHostContext.Provider>
                   </PanoMediaActivationHostContext.Provider>
                   </BackgroundAudioHostContext.Provider>
+                  </PanoramaProjectionContext.Provider>
                   </LittlePlanetIntroContext.Provider>
                   </SceneLoadProgressContext.Provider>
                   </ScenesHostContext.Provider>

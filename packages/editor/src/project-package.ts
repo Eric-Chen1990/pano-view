@@ -3,6 +3,7 @@ import {
   loadPanoProject,
   parsePanoProject,
   sceneFromViewerConfig,
+  viewerDocument,
   type LoadPanoProjectOptions,
   type PanoProjectDefinition,
   type ViewerConfig,
@@ -396,12 +397,11 @@ export async function buildProjectPackage(
               add(target, () => read(url));
             }
       }
-      const output = {
+      const output = viewerDocument({
         ...config,
-        schemaVersion: 1,
         previewUrl: preview,
         urlTemplate: template,
-      };
+      });
       add(
         prefix + "viewer.json",
         async () =>
@@ -409,6 +409,17 @@ export async function buildProjectPackage(
             type: "application/json",
           }),
       );
+      const calibration = {
+        ...(scene.northYaw === undefined ? {} : { northYaw: scene.northYaw }),
+        ...(scene.levelCorrection === undefined ? {} : { levelCorrection: scene.levelCorrection }),
+        ...(scene.initialView === undefined ? {} : { initialView: { yaw: scene.initialView.yaw, pitch: scene.initialView.pitch } }),
+        ...(scene.initialHorizontalFov === undefined ? {} : { initialHorizontalFov: scene.initialHorizontalFov }),
+      };
+      if (Object.keys(calibration).length)
+        add(prefix + "calibration.json", async () => new Blob(
+          [JSON.stringify(calibration, null, 2)],
+          { type: "application/json" },
+        ));
       scene.source = { viewerUrl: prefix + "viewer.json" };
       scene.hotspots = scene.hotspots
         ? await Promise.all(

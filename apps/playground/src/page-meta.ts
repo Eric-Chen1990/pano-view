@@ -170,6 +170,11 @@ export const PAGE_META = {
     description:
       "Try artistic filters and color adjustments on 360° panoramas and video with a draggable original comparison.",
   },
+  "/projection": {
+    title: "Cropped Panorama and Projection Demo | Pano View",
+    description:
+      "Place a cropped equirectangular image on the sphere, then compare perspective, architectural, and fisheye views.",
+  },
 } as const;
 
 export type PlaygroundPath = keyof typeof PAGE_META;

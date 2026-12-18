@@ -1,3 +1,5 @@
+import type { EquirectCoverage } from "../../../../shared/equirect-coverage";
+import type { StereoFrame } from "../../../../shared/stereo-frame";
 import type { PanoBlurRegion } from "../blur/regions";
 import type { PanoLevelCorrection } from "../level-correction";
 import type { TileLoadProgress } from "../tile/types";
@@ -45,6 +47,12 @@ export type SphereTileProps = {
   resolveTileUrl?: (address: SphereTileAddress) => string;
   /** Horizontal source rotation in degrees. Defaults to 0. */
   yawOffset?: number;
+  /** Cropped equirectangular placement. Omit for a full 2:1 sphere. */
+  coverage?: EquirectCoverage;
+  /** Packed left/right or top/bottom eyes. Omit for a monoscopic image. */
+  stereo?: StereoFrame;
+  /** Eye shown on a normal screen. Defaults to the left eye. */
+  stereoPreview?: "left" | "right";
   /** Tile cache budget in MiB. Defaults to 128. Preview memory is separate. */
   maxTextureMemoryMb?: number;
   /** Defaults to 4. */

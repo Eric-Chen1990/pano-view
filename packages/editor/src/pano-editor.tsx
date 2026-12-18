@@ -1,7 +1,7 @@
 import { GeoMapInspector, GeoMapLibrary } from "./geo-map-panels";
 import { basemapBlockReason, basemapSessionFromSources, editorBasemapSource } from "./editor-basemap";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
-import { hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import { applyPanoramaCalibration, hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { customActionIssue, validateCustomActions } from "./custom-actions";
 import { siteExportImpacts } from "./site-export";
 import { PopupLibrary, PopupInspector } from "./popup-panels";
@@ -549,14 +549,17 @@ export function PanoEditor(props: PanoEditorProps) {
         documentToken !== generation.current
       )
         return;
-      const additions = paths.map((path) => ({
-        id: newId(),
-        title: path
-          .slice(prefix.length)
-          .replace(/\/viewer\.json$/, "")
-          .replace(/^viewer\.json$/, selectedFiles!.name),
-        source: { viewerUrl: LocalFiles.reference(path) },
-        hotspots: [],
+      const additions = await Promise.all(paths.map(async (path) => {
+        const scene = {
+          id: newId(),
+          title: path
+            .slice(prefix.length)
+            .replace(/\/viewer\.json$/, "")
+            .replace(/^viewer\.json$/, selectedFiles!.name),
+          source: { viewerUrl: LocalFiles.reference(path) },
+          hotspots: [],
+        };
+        return applyPanoramaCalibration(scene, await selectedFiles!.calibration(path));
       }));
       if (replace) addScene(additions[0]!.source, additions[0]!.title, replace);
       else {

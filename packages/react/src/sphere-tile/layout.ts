@@ -1,3 +1,4 @@
+import { croppedUvToSphere, type EquirectCoverage } from "../../../../shared/equirect-coverage";
 import {
   Box3,
   BufferGeometry,
@@ -119,7 +120,13 @@ export function spherePoint(
   v: number,
   yawOffset = 0,
   radius = DEFAULT_PANORAMA_RADIUS,
+  coverage?: EquirectCoverage,
 ): Vector3 {
+  if (coverage) {
+    const mapped = croppedUvToSphere(u, v, coverage);
+    u = mapped.u;
+    v = mapped.v;
+  }
   const yaw = (u - 0.5) * Math.PI * 2 + MathUtils.degToRad(yawOffset);
   const pitch = (0.5 - v) * Math.PI;
   return new Vector3(
@@ -132,6 +139,7 @@ export function spherePoint(
 export function sphereTileBounds(
   address: SphereTileAddress,
   yawOffset: number,
+  coverage?: EquirectCoverage,
 ): Box3 {
   const { left, right, top, bottom } = sphereTileRange(address);
   const us = [left, right];
@@ -142,7 +150,7 @@ export function sphereTileBounds(
   }
   const vs = top < 0.5 && bottom > 0.5 ? [top, 0.5, bottom] : [top, bottom];
   return new Box3().setFromPoints(
-    us.flatMap((u) => vs.map((v) => spherePoint(u, v, yawOffset))),
+    us.flatMap((u) => vs.map((v) => spherePoint(u, v, yawOffset, DEFAULT_PANORAMA_RADIUS, coverage))),
   );
 }
 
@@ -159,6 +167,7 @@ export function sphereTileGeometry(
   address: SphereTileAddress,
   yawOffset: number,
   radius = DEFAULT_PANORAMA_RADIUS,
+  coverage?: EquirectCoverage,
 ): BufferGeometry {
   const { left, right, top, bottom } = sphereTileRange(address);
   const columns = sphereTileSegments(right - left, 360, top, bottom);
@@ -175,6 +184,7 @@ export function sphereTileGeometry(
         top + (bottom - top) * v,
         yawOffset,
         radius,
+        coverage,
       );
       positions.push(point.x, point.y, point.z);
       uvs.push(u, 1 - v);
@@ -207,6 +217,7 @@ export function preferredSphereLevel(
   verticalFov: number,
   width = height,
   currentLevel?: number,
+  coverage?: EquirectCoverage,
 ): number {
   const pixelHeight = Math.max(1, height) * dpr;
   const pixelWidth = Math.max(1, width) * dpr;
@@ -218,8 +229,9 @@ export function preferredSphereLevel(
   // (usually the left and right edges on a wide screen) and let mipmaps
   // filter the minified center.
   const edgeScale = 1 + Math.max(tanHalfV, tanHalfH) ** 2;
+  const verticalFraction = coverage ? coverage.height / coverage.fullHeight : 1;
   const needed =
-    ((pixelHeight * 0.5) / tanHalfV) * Math.PI * edgeScale;
+    ((pixelHeight * 0.5) / tanHalfV) * Math.PI * edgeScale * verticalFraction;
   return preferredSphereLevelForHeight(levels, needed, currentLevel);
 }
 

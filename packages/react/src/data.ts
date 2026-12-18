@@ -44,7 +44,18 @@ export type {
   ViewerDocument,
   CubemapViewerConfig,
   SphereViewerConfig,
+  EquirectCoverage,
 } from "../../../shared/viewer-config";
+export { viewerDocument } from "../../../shared/viewer-config";
+export {
+  applyPanoramaCalibration,
+  calibrationFromGPano,
+  parseGPanoXmp,
+  parsePanoramaCalibration,
+  readJpegContainer,
+  verticalFovFromHorizontal,
+  type PanoramaCalibration,
+} from "../../../shared/equirect-coverage";
 
 export { resolveProjectPopupAssets } from "./data/popups";
 export type { ProjectPopupDefinition, ProjectPopupBlock, PopupAssetUrlContext, PopupAssetUrlResolver } from "./data/popups";

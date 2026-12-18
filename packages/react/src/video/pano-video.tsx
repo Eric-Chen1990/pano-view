@@ -1,4 +1,10 @@
-import { getTextureAnisotropy, getMaxTextureSize, fitImageTexture } from "../renderer-capabilities";
+import { applyEquirectStereo, stereoEyeFromRender } from "../projection/stereo-texture";
+import { useRegisterCoverage } from "../projection/host";
+import { sphereTileGeometry } from "../sphere-tile/layout";
+import { fitImageTexture, getMaxTextureSize, getTextureAnisotropy } from "../renderer-capabilities";
+import type { EquirectCoverage } from "../../../../shared/equirect-coverage";
+import type { StereoFrame } from "../../../../shared/stereo-frame";
+import type { WebGLRenderer } from "three";
 import { probeMediaHasAudio, subscribeMediaAudio } from "../controls/media-audio";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
@@ -114,6 +120,12 @@ export type PanoVideoProps = {
   showCenterPlayButton?: boolean;
   /** Horizontal video offset in degrees. */
   yawOffset?: number;
+  /** Cropped equirectangular placement for pre-unwrapped 180° or partial video. */
+  coverage?: EquirectCoverage;
+  /** Side-by-side or top-bottom packed eyes. Both eyes share this decoder. */
+  stereo?: StereoFrame;
+  /** Eye shown outside VR. Defaults to left. */
+  stereoPreview?: "left" | "right";
   loop?: boolean;
   muted?: boolean;
   volume?: number;
@@ -337,6 +349,9 @@ export function PanoVideo({
   clickToTogglePlayback = true,
   showCenterPlayButton = true,
   yawOffset = 0,
+  coverage,
+  stereo,
+  stereoPreview = "left",
   loop = false,
   muted = true,
   volume = 1,
@@ -363,6 +378,21 @@ export function PanoVideo({
     () => resolvePanoVideoVariants({ poster, src, variants: variantsProp }),
     [poster, src, variantsProp],
   );
+  const videoGeometry = useMemo(() => {
+    if (!coverage) return null;
+    return sphereTileGeometry({
+      level: 0,
+      col: 0,
+      row: 0,
+      imageWidth: coverage.width,
+      imageHeight: coverage.height,
+      tileSize: Math.max(coverage.width, coverage.height),
+      width: coverage.width,
+      height: coverage.height,
+    }, yawOffset, DEFAULT_PANORAMA_RADIUS, coverage);
+  }, [coverage, yawOffset]);
+  useEffect(() => () => { videoGeometry?.dispose(); }, [videoGeometry]);
+  useRegisterCoverage(coverage, visible);
   const mobile = isMobileVRDevice();
   const fileLadder = useMemo(() => autoQuality ? fileQualityLadder(variants) : [], [autoQuality, variants]);
   const [higherFiles, setHigherFiles] = useState<ReadonlySet<PanoVideoVariant>>(() => new Set());
@@ -1433,10 +1463,18 @@ export function PanoVideo({
       {activeTexture ? (
         <mesh
           ref={meshRef}
-          rotation={[0, MathUtils.degToRad(90 + yawOffset), 0]}
+          rotation={coverage ? undefined : [0, MathUtils.degToRad(90 + yawOffset), 0]}
+          geometry={coverage ? videoGeometry ?? undefined : undefined}
           visible={visible}
+          onBeforeRender={(renderer, _scene, camera) => {
+            if (activeTexture) applyEquirectStereo(
+              activeTexture,
+              stereo,
+              stereoEyeFromRender(renderer as WebGLRenderer, camera, stereoPreview === "right" ? 1 : 0),
+            );
+          }}
         >
-          <sphereGeometry args={[DEFAULT_PANORAMA_RADIUS, 128, 64]} />
+          {coverage ? null : <sphereGeometry args={[DEFAULT_PANORAMA_RADIUS, 128, 64]} />}
           <PanoBasicMaterial
             map={activeTexture}
             side={BackSide}

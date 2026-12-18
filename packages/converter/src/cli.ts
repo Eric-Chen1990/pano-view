@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { convertImage } from "./convert";
 import { restoreImage } from "./restore";
 import { ConverterError, failure } from "./errors";
-import type { ConvertOptions, ImageFormat, Projection } from "./types";
+import type { ConvertOptions, FisheyeLens, ImageFormat, Projection } from "./types";
 import { version } from "../package.json";
 
 const HELP = `pano-convert ${version}
@@ -35,6 +35,13 @@ Conversion options (not accepted by restore):
                                Default other: tiles/%l/%h_%v.%e
   --face-size <pixels>          cubemap only; even integer 2..12288
                                Default approx. input width / 4, capped at 12288
+  --ignore-gpano                Do not read GPano/XMP crop or pose metadata
+  --lens <fisheye|dual-fisheye> Unfold a calibrated fisheye before tiling
+  --lens-fov <degrees>          Lens field of view, default 180
+  --lens-yaw <degrees>          Lens yaw, default 0
+  --lens-pitch <degrees>        Lens pitch, default 0
+  --lens-roll <degrees>         Lens roll, default 0
+  --secondary-yaw <degrees>     Second lens yaw for dual-fisheye, default 180
 
 Restore options (not accepted by conversion):
   --level <number>              Actual stored level, not array offset; default highest
@@ -95,6 +102,13 @@ async function main(): Promise<void> {
       "tile-template": { type: "string" },
       "face-size": { type: "string" },
       "ffmpeg-path": { type: "string" },
+      "ignore-gpano": { type: "boolean" },
+      lens: { type: "string" },
+      "lens-fov": { type: "string" },
+      "lens-yaw": { type: "string" },
+      "lens-pitch": { type: "string" },
+      "lens-roll": { type: "string" },
+      "secondary-yaw": { type: "string" },
       concurrency: { type: "string" },
       timeout: { type: "string" },
       "limit-input-pixels": { type: "string" },
@@ -136,6 +150,13 @@ async function main(): Promise<void> {
         "pyramid-downscale",
         "tile-template",
         "face-size",
+        "ignore-gpano",
+        "lens",
+        "lens-fov",
+        "lens-yaw",
+        "lens-pitch",
+        "lens-roll",
+        "secondary-yaw",
       ]
     : ["level", "output-width", "export-faces"];
   for (const key of invalid)
@@ -193,6 +214,17 @@ async function main(): Promise<void> {
             })
           : parts.map(Number);
       }
+      const lensModel = values.lens;
+      const lens: FisheyeLens | undefined = lensModel === undefined ? undefined : {
+        model: lensModel === "dual-fisheye" ? "dual-fisheye" : "fisheye",
+        fov: number(values["lens-fov"]) ?? 180,
+        yaw: number(values["lens-yaw"]),
+        pitch: number(values["lens-pitch"]),
+        roll: number(values["lens-roll"]),
+        secondaryYaw: number(values["secondary-yaw"]),
+      };
+      if (lensModel !== undefined && lensModel !== "fisheye" && lensModel !== "dual-fisheye")
+        throw new ConverterError("INVALID_OPTIONS", "--lens must be fisheye or dual-fisheye.");
       result = await convertImage(input, {
         ...common,
         projection: values.projection as Projection | undefined,
@@ -202,6 +234,8 @@ async function main(): Promise<void> {
         tilePathTemplate: values["tile-template"],
         faceSize: number(values["face-size"]),
         levels,
+        ignoreGPano: values["ignore-gpano"],
+        lens,
       });
     }
     if (!values.quiet && process.stderr.isTTY) process.stderr.write("\n");

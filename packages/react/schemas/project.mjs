@@ -60,6 +60,12 @@ const definitions = {
       pitch: viewRange(range(-90, 90)),
       fov: viewRange(range(1, 179)),
     }),
+    initialHorizontalFov: {
+      ...positive,
+      maximum: 360,
+      description: "Initial horizontal field of view in degrees. Ignored when initialView.fov is set; the viewer converts it with the viewport aspect.",
+    },
+    containCoverage: { ...boolean, description: "Keep the viewport inside a cropped panorama when it fits. WebXR keeps the device pose." },
     northYaw: { ...number, description: "Viewer yaw when facing true north, in degrees." },
     levelCorrection: object({ pitch: range(-90, 90), roll: range(-180, 180) }),
     hotspots: array(ref("Hotspot")),

@@ -763,3 +763,82 @@ test("cubemap projection streams six faces with legacy pixel orientation", { ski
     assert.ok(total / actual.length < 0.1, `${face} projection orientation`);
   }
 });
+
+async function jpegWithXmp(width, height, xml) {
+  const jpeg = await sharp({
+    create: { width, height, channels: 3, background: { r: 20, g: 40, b: 80 } },
+  }).jpeg().toBuffer();
+  const packet = Buffer.from(`http://ns.adobe.com/xap/1.0/\0${xml}`, "latin1");
+  const segment = Buffer.alloc(4 + packet.length);
+  segment[0] = 0xff;
+  segment[1] = 0xe1;
+  segment.writeUInt16BE(packet.length + 2, 2);
+  packet.copy(segment, 4);
+  return Buffer.concat([jpeg.subarray(0, 2), segment, jpeg.subarray(2)]);
+}
+
+test("GPano crops stay on the partial sphere and restore to the cropped image", async (t) => {
+  const root = await workspace(t);
+  const xml = `
+    <GPano:ProjectionType>equirectangular</GPano:ProjectionType>
+    <GPano:PoseHeadingDegrees>20</GPano:PoseHeadingDegrees>
+    <GPano:FullPanoWidthPixels>80</GPano:FullPanoWidthPixels>
+    <GPano:FullPanoHeightPixels>40</GPano:FullPanoHeightPixels>
+    <GPano:CroppedAreaImageWidthPixels>40</GPano:CroppedAreaImageWidthPixels>
+    <GPano:CroppedAreaImageHeightPixels>20</GPano:CroppedAreaImageHeightPixels>
+    <GPano:CroppedAreaLeftPixels>8</GPano:CroppedAreaLeftPixels>
+    <GPano:CroppedAreaTopPixels>4</GPano:CroppedAreaTopPixels>
+  `;
+  const input = await jpegWithXmp(40, 20, xml);
+  const result = await convertImage(input, {
+    outputDir: join(root, "partial"),
+    format: "png",
+    tileSize: 16,
+    levels: [{ width: 40, height: 20 }],
+  });
+  assert.equal(result.viewerConfig.type, "sphereTile");
+  assert.equal(result.viewerConfig.coverage.x, 8);
+  assert.equal(result.calibration.northYaw, -20);
+  const document = JSON.parse(await readFile(join(result.outputDir, "viewer.json"), "utf8"));
+  assert.equal(document.type, "partialSphereTile");
+  assert.equal(document.coverage.width, 40);
+  const restored = await restoreImage(join(result.outputDir, "manifest.json"), {
+    outputDir: join(root, "restored"),
+    format: "png",
+  });
+  assert.equal(restored.width, 40);
+  assert.equal(restored.height, 20);
+  await assert.rejects(
+    convertImage(await jpegWithXmp(30, 20, ""), { outputDir: join(root, "plain"), projection: "equirectangular" }),
+    code("INVALID_PROJECTION"),
+  );
+});
+
+test("calibrated fisheye input becomes a partial sphere and dual fisheye covers the full sphere", { skip: !ffmpegAvailable }, async (t) => {
+  const root = await workspace(t);
+  const single = await sharp({
+    create: { width: 32, height: 32, channels: 3, background: { r: 10, g: 80, b: 200 } },
+  }).png().toBuffer();
+  const partial = await convertImage(single, {
+    outputDir: join(root, "one"),
+    format: "png",
+    tileSize: 16,
+    projection: "equirectangular",
+    lens: { model: "fisheye", fov: 180 },
+  });
+  assert.equal(partial.viewerConfig.coverage.width, 32);
+  assert.equal(JSON.parse(await readFile(join(partial.outputDir, "viewer.json"), "utf8")).type, "partialSphereTile");
+  const dual = await sharp({
+    create: { width: 64, height: 32, channels: 3, background: { r: 200, g: 40, b: 10 } },
+  }).png().toBuffer();
+  const full = await convertImage(dual, {
+    outputDir: join(root, "two"),
+    format: "png",
+    tileSize: 32,
+    projection: "equirectangular",
+    lens: { model: "dual-fisheye", fov: 180 },
+  });
+  assert.equal(full.viewerConfig.coverage, undefined);
+  assert.deepEqual(full.manifest.source, { width: 64, height: 32 });
+});
+

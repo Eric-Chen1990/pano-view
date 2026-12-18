@@ -49,6 +49,10 @@ export type PanoProjectSceneDefinition = {
     | { viewerConfig: ViewerConfig; viewerUrl?: never }
   ) & { baseUrl?: string };
   initialView?: Partial<PanoViewerState>;
+  /** Initial horizontal field of view. Ignored when `initialView.fov` is set. */
+  initialHorizontalFov?: number;
+  /** Keep the viewport inside a cropped panorama when it fits. */
+  containCoverage?: boolean;
   viewLimits?: PanoViewLimits;
   /** Viewer yaw when facing true north, in degrees. */
   northYaw?: number;
@@ -344,6 +348,12 @@ function parseSceneDefinition(
         );
       initialView = { ...position, fov };
     }
+    const initialHorizontalFov = entry.initialHorizontalFov;
+    if (initialHorizontalFov !== undefined && (typeof initialHorizontalFov !== "number" ||
+      !Number.isFinite(initialHorizontalFov) || initialHorizontalFov <= 0 || initialHorizontalFov > 360))
+      throw new Error("initialHorizontalFov: expected a number from 0 to 360");
+    if (entry.containCoverage !== undefined && typeof entry.containCoverage !== "boolean")
+      throw new Error("containCoverage: expected a boolean");
     const floorId = optionalString(entry, "floorId");
     const zone = optionalString(entry, "zone");
     if (entry.hotspots !== undefined && !Array.isArray(entry.hotspots))
@@ -367,6 +377,8 @@ function parseSceneDefinition(
       title: optionalString(entry, "title"),
       source,
       initialView,
+      ...(initialHorizontalFov === undefined ? {} : { initialHorizontalFov }),
+      ...(entry.containCoverage === undefined ? {} : { containCoverage: entry.containCoverage }),
       ...(viewLimits === undefined ? {} : { viewLimits }),
       ...(northYaw === undefined ? {} : { northYaw: normalizePanoYaw(northYaw) }),
       ...(levelCorrection === undefined ? {} : { levelCorrection }),
@@ -645,6 +657,8 @@ async function materializeProjectScene(
     if (item.viewLimits !== undefined) scene.viewLimits = item.viewLimits;
     if (item.northYaw !== undefined) scene.northYaw = item.northYaw;
     if (item.levelCorrection !== undefined) scene.levelCorrection = item.levelCorrection;
+    if (item.initialHorizontalFov !== undefined) scene.initialHorizontalFov = item.initialHorizontalFov;
+    if (item.containCoverage !== undefined) scene.containCoverage = item.containCoverage;
     return {
       scene,
       title: item.title,

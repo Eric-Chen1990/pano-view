@@ -1,3 +1,5 @@
+export type { EquirectCoverage, PanoramaCalibration } from "../../../shared/equirect-coverage";
+import type { EquirectCoverage, PanoramaCalibration } from "../../../shared/equirect-coverage";
 import type { ViewerConfig } from "../../../shared/viewer-config";
 export type Projection = "cubemap" | "equirectangular" | "planar";
 export type ImageFormat = "webp" | "jpeg" | "png";
@@ -26,10 +28,28 @@ export type PreviewDescriptor = ImageDescriptor & {
   faceOrder?: CubeFace[];
 };
 
+export type FisheyeLens = {
+  model: "fisheye" | "dual-fisheye";
+  /** Circular field of view in degrees. */
+  fov: number;
+  /** Second lens field of view. Defaults to `fov` for a back-to-back pair. */
+  secondaryFov?: number;
+  center?: { x: number; y: number };
+  radius?: number;
+  secondaryCenter?: { x: number; y: number };
+  secondaryRadius?: number;
+  yaw?: number;
+  pitch?: number;
+  roll?: number;
+  /** Yaw of the second lens relative to the first. Defaults to 180. */
+  secondaryYaw?: number;
+};
+
 export type ConversionManifest = {
   schemaVersion: 1;
   projection: Projection;
   source: ImageSize;
+  coverage?: EquirectCoverage;
   tiles: {
     layout: "custom" | "deepzoom";
     format: ImageFormat;
@@ -102,12 +122,18 @@ export type ConvertOptions = JobOptions & {
   tilePathTemplate?: string;
   /** Even cube-face edge. Default approximately source width / 4, capped at 12288. */
   faceSize?: number;
+  /** Read GPano XMP. Defaults to true for panoramic projections. */
+  ignoreGPano?: boolean;
+  /** Calibrated fisheye or back-to-back dual fisheye. Output remains an equirectangular image. */
+  lens?: FisheyeLens;
 };
 export type ConversionResult = {
   outputDir: string;
   manifest: ConversionManifest;
   /** Null for planar images. No id, host, cloud credentials, or database fields. */
   viewerConfig: ViewerConfig | null;
+  /** Pose and initial view copied from GPano. Existing scene values take precedence. */
+  calibration?: PanoramaCalibration;
   assets: OutputAsset[];
 };
 export type RestoreOptions = JobOptions & {

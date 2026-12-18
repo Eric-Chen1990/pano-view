@@ -3,7 +3,10 @@ import { SpatialHostContext } from "./spatial/host";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useThree } from "@react-three/fiber";
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { BackSide, Mesh, Raycaster, Sphere, Vector2, Vector3, type Intersection } from "three";
+import { BackSide, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector2, Vector3, type Intersection } from "three";
+import { coverageContainsDirection } from "../../../shared/equirect-coverage";
+import { fisheyeDirection } from "../../../shared/view-projection";
+import { PanoramaProjectionContext } from "./projection/host";
 import { vector3ToPanoPosition } from "./hotspot/coordinates";
 import type { PanoramaDropEvent, PanoramaPointerEvent } from "./hotspot/types";
 import { PanoEventBusContext } from "./pano-event-bus";
@@ -63,6 +66,7 @@ export function PanoramaEventSurface({
   const videoHost = useContext(PanoVideoHostContext);
   const { camera, gl, size } = useThree();
   const compareHost = useContext(CompareHostContext);
+  const projection = useContext(PanoramaProjectionContext);
   const [tap] = useState(createPanoramaTap);
   const clickToTogglePlayback = useSyncExternalStore(
     useCallback(
@@ -112,7 +116,17 @@ export function PanoramaEventSurface({
         -((clientY - rect.top) / rect.height) * 2 + 1,
       );
       raycaster.setFromCamera(ndc, pane?.camera ?? camera);
-      return vector3ToPanoPosition(raycaster.ray.direction);
+      const settings = projection?.settings.current;
+      const activeCamera = pane?.camera ?? camera;
+      let direction: Vector3;
+      if (settings?.mode === "fisheye" && !gl.xr.isPresenting && activeCamera instanceof PerspectiveCamera) {
+        const local = fisheyeDirection(ndc.x, ndc.y, rect.width / rect.height, activeCamera.fov, settings.fisheye);
+        direction = new Vector3(local.x, local.y, local.z).applyQuaternion(activeCamera.quaternion);
+      } else direction = raycaster.ray.direction;
+      const position = vector3ToPanoPosition(direction);
+      const coverage = projection?.coverage.current;
+      if (coverage && !coverageContainsDirection(position.yaw, position.pitch, coverage)) return;
+      return position;
     }
 
     const handleContextMenu = (nativeEvent: MouseEvent) => {
@@ -146,7 +160,7 @@ export function PanoramaEventSurface({
       element.removeEventListener("contextmenu", handleContextMenu);
       if (onDrop) element.removeEventListener("drop", handleDrop);
     };
-  }, [camera, compareHost, eventBus, gl, onDrop, size, spatialHost, tap]);
+  }, [camera, compareHost, eventBus, gl, onDrop, projection, size, spatialHost, tap]);
 
   if (!eventBus) {
     return null;
@@ -158,7 +172,30 @@ export function PanoramaEventSurface({
   ) => {
     event.stopPropagation();
     if (spatialHost?.mode && spatialHost.surfaces.size) return;
-    eventBus.emit(type, makePanoramaPointerEvent(event));
+    const settings = projection?.settings.current;
+    const coverage = projection?.coverage.current;
+    const base = vector3ToPanoPosition(event.ray.direction);
+    const position = settings?.mode === "fisheye"
+      ? undefined
+      : coverage && !coverageContainsDirection(base.yaw, base.pitch, coverage) ? undefined : base;
+    const resolved = settings?.mode === "fisheye" ? undefined : position;
+    if (!resolved && settings?.mode !== "fisheye") return;
+    const pointer = settings?.mode === "fisheye" ? undefined : makePanoramaPointerEvent(event);
+    if (settings?.mode === "fisheye") {
+      const rect = gl.domElement.getBoundingClientRect();
+      const nativeEvent = event.nativeEvent;
+      const ndcX = ((nativeEvent.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -((nativeEvent.clientY - rect.top) / rect.height) * 2 + 1;
+      if (!(camera instanceof PerspectiveCamera) || rect.width <= 0) return;
+      const local = fisheyeDirection(ndcX, ndcY, rect.width / rect.height, camera.fov, settings.fisheye);
+      const direction = new Vector3(local.x, local.y, local.z).applyQuaternion(camera.quaternion);
+      const fisheyePosition = vector3ToPanoPosition(direction);
+      if (coverage && !coverageContainsDirection(fisheyePosition.yaw, fisheyePosition.pitch, coverage)) return;
+      eventBus.emit(type, { ...makePanoramaPointerEvent(event), position: fisheyePosition });
+      return;
+    }
+    if (!pointer || !resolved) return;
+    eventBus.emit(type, { ...pointer, position: resolved });
   };
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {

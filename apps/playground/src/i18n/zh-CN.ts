@@ -22,6 +22,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "VR & Spatial": "VR 与空间交互",
   "Projects & Tools": "项目与工具",
   "Panorama basics": "全景基础",
+  "Image and projection": "图像与投影",
   "Tiled flat image": "平面切片图",
   "View controls": "视角控制",
   "Static JSON tour": "静态 JSON 导览",

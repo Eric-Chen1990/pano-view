@@ -9,8 +9,9 @@ import {
   type ImageSize,
   type Projection,
   type TileLevel,
-  type ViewerConfig,
 } from "./types";
+import { assertEquirectCoverage, type EquirectCoverage } from "../../../shared/equirect-coverage";
+import type { ViewerConfig } from "../../../shared/viewer-config";
 
 export const MAX_TILES = 100000;
 
@@ -283,6 +284,7 @@ export function toViewerConfig(
     urlTemplate: manifest.tiles.urlTemplate,
     previewUrl: preview.path,
     indexBase: manifest.tiles.indexBase,
+    ...(manifest.coverage ? { coverage: manifest.coverage } : {}),
   };
 }
 
@@ -379,6 +381,22 @@ export function validateManifest(
     )
       throw new Error("Invalid levels.");
     let previous: ImageSize | undefined;
+    let coverage: EquirectCoverage | undefined;
+    if (value.coverage !== undefined) {
+      if (value.projection !== "equirectangular" || !record(value.coverage))
+        throw new Error("Coverage is only valid for an equirectangular panorama.");
+      const item = value.coverage;
+      coverage = assertEquirectCoverage({
+        fullWidth: positiveInteger(item.fullWidth, "coverage.fullWidth"),
+        fullHeight: positiveInteger(item.fullHeight, "coverage.fullHeight"),
+        width: positiveInteger(item.width, "coverage.width"),
+        height: positiveInteger(item.height, "coverage.height"),
+        x: Number(item.x),
+        y: Number(item.y),
+      });
+      if (!Number.isSafeInteger(coverage.x) || coverage.x < 0 || !Number.isSafeInteger(coverage.y) || coverage.y < 0)
+        throw new Error("Invalid coverage origin.");
+    }
     tiles.levels.forEach((level: unknown, index: number) => {
       dimensions(level);
       checkPixels(level.width, level.height, pixelLimit);
@@ -402,9 +420,15 @@ export function validateManifest(
         throw new Error("Cube faces must be square.");
       if (
         value.projection === "equirectangular" &&
+        !coverage &&
         Math.abs(data.width - 2 * data.height) > 2
       )
         throw new Error("Sphere levels must be full 2:1 images.");
+      if (
+        coverage &&
+        Math.abs(data.width * coverage.height - data.height * coverage.width) > 2 * Math.max(coverage.width, coverage.height)
+      )
+        throw new Error("Sphere levels must keep the cropped aspect.");
       previous = data;
     });
     if (tiles.layout === "deepzoom") {

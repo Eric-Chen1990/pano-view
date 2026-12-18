@@ -70,6 +70,9 @@ import { matchesPortalSelection, PortalHostContext, type PortalHost, type Portal
 import { PortalPreviewPass } from "./hotspot/portal-preview-pass";
 import { PortalEntry } from "./hotspot/portal-entry";
 import { DEFAULT_PORTAL_VIEW, PORTAL_LOAD_TIMEOUT_MS } from "./hotspot/portal-projection";
+import { coverageAngles, type EquirectCoverage } from "../../../shared/equirect-coverage";
+import { PanoramaProjectionContext } from "./projection/host";
+import type { StereoFrame } from "../../../shared/stereo-frame";
 import type { PanoViewerState } from "./types";
 import { SphereTile } from "./sphere-tile/sphere-tile";
 import type { SphereTileProps } from "./sphere-tile/types";
@@ -82,9 +85,21 @@ import type { TileProps } from "./tile/types";
 
 export type { SceneTransition, SceneTransitionPreset } from "./scene-transitions/presets";
 
+function landingView(scene: Scene): Partial<PanoViewerState> | undefined {
+  const coverage = "coverage" in scene ? scene.coverage : undefined;
+  const center = coverage ? coverageAngles(coverage) : undefined;
+  const base = center ? { yaw: center.centerYaw, pitch: center.centerPitch } : undefined;
+  if (!scene.initialView && !base) return undefined;
+  return { ...base, ...scene.initialView };
+}
+
 type SceneViewOptions = {
   viewLimits?: PanoViewLimits;
   initialView?: Partial<PanoViewerState>;
+  /** Initial horizontal field of view. Ignored when `initialView.fov` is set. */
+  initialHorizontalFov?: number;
+  /** Keep the viewport inside cropped imagery when it fits. WebXR keeps the device pose. */
+  containCoverage?: boolean;
   /** Viewer yaw when facing true north, in degrees. */
   northYaw?: number;
 };
@@ -97,6 +112,10 @@ export type SphereScene = SceneViewOptions & {
   blurRegions?: readonly PanoBlurRegion[];
   yawOffset?: number;
   levelCorrection?: PanoLevelCorrection;
+  coverage?: EquirectCoverage;
+  gpano?: false | "jpeg";
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
 };
 
 export type TileScene = Omit<
@@ -224,6 +243,10 @@ export function SceneSource({
           yawOffset={scene.yawOffset}
           levelCorrection={scene.levelCorrection}
           blurRegions={scene.blurRegions}
+          coverage={scene.coverage}
+          gpano={scene.gpano}
+          stereo={scene.stereo}
+          stereoPreview={scene.stereoPreview}
           visible={visible}
           previewOnly={previewOnly}
           onReady={onReady}
@@ -234,7 +257,7 @@ export function SceneSource({
       break;
     }
     case "tile": {
-      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, northYaw: _northYaw, ...tileProps } = scene;
+      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, ...tileProps } = scene;
       content = (
         <Tile
           {...tileProps}
@@ -247,7 +270,7 @@ export function SceneSource({
       break;
     }
     case "sphereTile": {
-      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, northYaw: _northYaw, ...tileProps } = scene;
+      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, ...tileProps } = scene;
       content = (
         <SphereTile
           {...tileProps}
@@ -489,6 +512,7 @@ function ScenesController({
   requestSceneChange,
 }: ScenesControllerProps) {
   const controlsRef = useContext(PanoramaViewContext);
+  const projection = useContext(PanoramaProjectionContext);
   const scenesHost = useContext(ScenesHostContext);
   const mediaRecovery = useContext(MediaRecoveryContext);
   const loadStore = useContext(SceneLoadProgressContext);
@@ -594,9 +618,13 @@ function ScenesController({
     if (ready) {
       const metadata = sceneMap.get(ready.id);
       controlsRef?.current?.setSceneViewLimits(metadata?.viewLimits);
-      controlsRef?.current?.setSceneInitialView(metadata?.initialView);
+      controlsRef?.current?.setSceneInitialView(metadata ? landingView(metadata) : undefined);
+      if (projection) {
+        projection.sceneContain.current = metadata?.containCoverage;
+        projection.sceneHorizontalFov.current = metadata?.initialView?.fov === undefined ? metadata?.initialHorizontalFov : undefined;
+      }
     }
-  }, [controlsRef, sceneMap]);
+  }, [controlsRef, projection, sceneMap]);
   useEffect(() => () => {
     controlsRef?.current?.setSceneViewLimits(undefined);
     controlsRef?.current?.setSceneInitialView(undefined);
@@ -806,9 +834,14 @@ function ScenesController({
     const metadata = sceneMap.get(scene.id) ?? scene;
     const controls = controlsRef?.current;
     controls?.setSceneViewLimits(metadata.viewLimits);
-    controls?.setSceneInitialView(metadata.initialView);
+    const landingTarget = landingView(metadata);
+    controls?.setSceneInitialView(landingTarget);
+    if (projection) {
+      projection.sceneContain.current = metadata.containCoverage;
+      projection.sceneHorizontalFov.current = metadata.initialView?.fov === undefined ? metadata.initialHorizontalFov : undefined;
+    }
     const view = landing ?? (
-      shouldPreserveRecoveredView(scenesHost?.recovery?.id, scene.id) ? undefined : metadata.initialView
+      shouldPreserveRecoveredView(scenesHost?.recovery?.id, scene.id) ? undefined : landingTarget
     );
     if (view) controls?.setView(view, { immediate: true });
     if (scenesHost) {
@@ -817,7 +850,7 @@ function ScenesController({
     }
     if (loadAttempt.current?.id === scene.id) loadAttempt.current.attempt.ready();
     onSceneReady?.(scene.id);
-  }, [controlsRef, onSceneReady, sceneMap, scenesHost, xrAudioPose]);
+  }, [controlsRef, onSceneReady, projection, sceneMap, scenesHost, xrAudioPose]);
 
   const finishPortal = useCallback(() => {
     const run = portalRun.current;
@@ -1123,8 +1156,21 @@ function ScenesController({
     // Slots own the textures and load lifecycle. Calibration is live metadata.
     if (latest?.type !== source.type ||
         (latest.levelCorrection === source.levelCorrection && latest.northYaw === source.northYaw &&
-          latest.blurRegions === source.blurRegions)) return source;
-    return { ...source, levelCorrection: latest.levelCorrection, northYaw: latest.northYaw, blurRegions: latest.blurRegions };
+          latest.blurRegions === source.blurRegions &&
+          (!("coverage" in latest) || latest.coverage === ("coverage" in source ? source.coverage : undefined)) &&
+          (!("stereo" in latest) || latest.stereo === ("stereo" in source ? source.stereo : undefined)))) return source;
+    return {
+      ...source,
+      levelCorrection: latest.levelCorrection,
+      northYaw: latest.northYaw,
+      blurRegions: latest.blurRegions,
+      ...("coverage" in latest ? {
+        coverage: latest.coverage,
+        stereo: latest.stereo,
+        stereoPreview: latest.stereoPreview,
+        ...(latest.type === "sphere" ? { gpano: latest.gpano } : {}),
+      } : {}),
+    };
   };
   const renderedScene = currentSource(slots[liveSlot]);
   const snapshotVisible = snapshot !== null && (

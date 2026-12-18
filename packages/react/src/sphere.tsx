@@ -6,7 +6,17 @@ import { getTextureAnisotropy, fitImageTexture } from "./renderer-capabilities";
 import { useFrame, useThree, type RootState } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
+  applyPanoramaCalibration,
+  calibrationFromGPano,
+  parseGPanoXmp,
+  readJpegContainer,
+  type EquirectCoverage,
+  type PanoramaCalibration,
+} from "../../../shared/equirect-coverage";
+import type { StereoFrame } from "../../../shared/stereo-frame";
+import {
   BackSide,
+  ClampToEdgeWrapping,
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
@@ -16,7 +26,12 @@ import {
   SRGBColorSpace,
   Texture,
   TextureLoader,
+  type WebGLRenderer,
 } from "three";
+import { sphereTileGeometry } from "./sphere-tile/layout";
+import type { SphereTileAddress } from "./sphere-tile/types";
+import { useRegisterCoverage, useRegisterSurface } from "./projection/host";
+import { applyEquirectStereo, stereoEyeFromRender } from "./projection/stereo-texture";
 import { resolveUrlAgainstFile } from "./asset-url";
 import { PanoBasicMaterial } from "./pano-filter/pano-basic-material";
 import { DEFAULT_PANORAMA_RADIUS } from "./panorama-radius";
@@ -41,6 +56,14 @@ export type SphereProps = {
   previewUrl: string;
   /** Horizontal image offset in degrees. */
   yawOffset?: number;
+  /** Cropped placement. Takes precedence over JPEG GPano discovery. */
+  coverage?: EquirectCoverage;
+  /** Read GPano XMP from a JPEG, reusing that download for the texture. Defaults to off. */
+  gpano?: false | "jpeg";
+  /** Called when JPEG discovery finds panorama metadata. It does not replace an explicit view. */
+  onGPano?: (metadata: { coverage?: EquirectCoverage; calibration: PanoramaCalibration }) => void;
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
   levelCorrection?: PanoLevelCorrection;
   blurRegions?: readonly PanoBlurRegion[];
   /** Called once the first paintable texture (preview or `src`) is ready. */
@@ -57,9 +80,11 @@ function configureEquirectTexture(
   texture: Texture,
   gl: RootState["gl"],
   generateMipmaps: boolean,
+  partial = false,
 ) {
   texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
+  texture.wrapS = partial ? ClampToEdgeWrapping : RepeatWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
   texture.repeat.x = -1;
   texture.offset.x = 1;
   texture.anisotropy = getTextureAnisotropy(gl);
@@ -69,21 +94,45 @@ function configureEquirectTexture(
   texture.needsUpdate = true;
 }
 
-function configureSpherePreview(texture: Texture, gl: RootState["gl"]) {
-  configureEquirectTexture(texture, gl, false);
-}
-
 const UP = new Vector3(0, 1, 0);
 
-function SphereSurface({ texture, preview, yawOffset, levelCorrection, visible = true, root, blurRegions }: {
+function imageAddress(coverage: EquirectCoverage): SphereTileAddress {
+  return {
+    level: 0,
+    col: 0,
+    row: 0,
+    imageWidth: coverage.width,
+    imageHeight: coverage.height,
+    tileSize: Math.max(coverage.width, coverage.height),
+    width: coverage.width,
+    height: coverage.height,
+  };
+}
+
+function SphereSurface({ texture, preview, yawOffset, levelCorrection, coverage, stereo, stereoPreview = "left", visible = true, root, blurRegions }: {
   texture: Texture; yawOffset: number; visible?: boolean;
   root: RefObject<Group | null>;
   preview: Texture | null;
   blurRegions?: readonly PanoBlurRegion[];
   levelCorrection?: PanoLevelCorrection;
+  coverage?: EquirectCoverage;
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
 }) {
   const levelRotation = useLevelRotation(levelCorrection);
-  const rotation = useMemo(() => new Quaternion().setFromAxisAngle(UP, MathUtils.degToRad(90 + yawOffset)), [yawOffset]);
+  const partial = Boolean(coverage);
+  const rotation = useMemo(() => partial
+    ? new Quaternion()
+    : new Quaternion().setFromAxisAngle(UP, MathUtils.degToRad(90 + yawOffset)), [partial, yawOffset]);
+  const geometry = useMemo(
+    () => coverage ? sphereTileGeometry(imageAddress(coverage), yawOffset, DEFAULT_PANORAMA_RADIUS, coverage) : null,
+    [coverage, yawOffset],
+  );
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  const previewEye = stereoPreview === "right" ? 1 : 0;
+  const bindStereo = (renderer: WebGLRenderer, camera: { userData?: Record<string, unknown> }) => {
+    applyEquirectStereo(texture, stereo, stereoEyeFromRender(renderer, camera, previewEye));
+  };
   const sphereArgs = useMemo(() => {
     // Stronger GPUs can afford a denser mesh so wide FOV views stay smoother.
     const strong = devicePerformance().strong;
@@ -91,11 +140,16 @@ function SphereSurface({ texture, preview, yawOffset, levelCorrection, visible =
   }, []);
   return (
     <group ref={root} quaternion={levelRotation ?? [0, 0, 0, 1]} visible={visible}>
-      <mesh quaternion={rotation} renderOrder={blurRegions?.length ? -10 : 0}>
-        <sphereGeometry args={[...sphereArgs]} />
+      <mesh
+        quaternion={rotation}
+        geometry={geometry ?? undefined}
+        renderOrder={blurRegions?.length ? -10 : 0}
+        onBeforeRender={(renderer, _scene, camera) => bindStereo(renderer as WebGLRenderer, camera)}
+      >
+        {geometry ? null : <sphereGeometry args={[...sphereArgs]} />}
         <PanoBasicMaterial map={texture} side={BackSide} toneMapped={false} />
       </mesh>
-      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} /> : null}
+      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} coverage={coverage} /> : null}
     </group>
   );
 }
@@ -105,6 +159,7 @@ function useEquirectTexture(
   gl: RootState["gl"],
   onLoad?: (texture: Texture) => void,
   onError?: (error: unknown) => void,
+  partial = false,
 ) {
   const [loaded, setLoaded] = useState<{ url: string; gl: RootState["gl"]; texture: Texture }>();
   const [failed, setFailed] = useState<{ url: string; gl: RootState["gl"]; error: unknown }>();
@@ -130,7 +185,7 @@ function useEquirectTexture(
         }
 
         fitImageTexture(gl, loadedTexture);
-        configureEquirectTexture(loadedTexture, gl, true);
+        configureEquirectTexture(loadedTexture, gl, true, partial);
         setLoaded({ url, gl, texture: loadedTexture });
         onLoadRef.current?.(loadedTexture);
       },
@@ -146,7 +201,7 @@ function useEquirectTexture(
     return () => {
       active = false;
     };
-  }, [gl, url]);
+  }, [gl, partial, url]);
 
   useEffect(
     () => () => {
@@ -165,6 +220,11 @@ export function SphereSource({
   src,
   previewUrl,
   yawOffset = 0,
+  coverage,
+  gpano = false,
+  onGPano,
+  stereo,
+  stereoPreview = "left",
   levelCorrection,
   blurRegions,
   onReady,
@@ -179,6 +239,54 @@ export function SphereSource({
   const qualitySceneId = useContext(PanoQualitySceneContext);
   const compareSide = useContext(CompareSourceSideContext);
   const introDetail = useContext(CompareIntroDetailContext);
+  const [discovered, setDiscovered] = useState<{ src: string; url: string; coverage?: EquirectCoverage }>();
+  const onGPanoRef = useRef(onGPano);
+  const onErrorRef = useRef(onError);
+  onGPanoRef.current = onGPano;
+  onErrorRef.current = onError;
+  useEffect(() => {
+    if (gpano !== "jpeg" || coverage || !src) return;
+    const controller = new AbortController();
+    let blobUrl = "";
+    let published = false;
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch(src, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Panorama image returned HTTP ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const jpeg = readJpegContainer(bytes);
+        let detected: EquirectCoverage | undefined;
+        if (jpeg?.xmp) {
+          const metadata = parseGPanoXmp(jpeg.xmp, jpeg.width, jpeg.height, jpeg.orientation);
+          if (metadata?.usePanoramaViewer !== false) {
+            detected = metadata?.coverage;
+            if (metadata) onGPanoRef.current?.({
+              coverage: detected,
+              calibration: applyPanoramaCalibration({}, calibrationFromGPano(metadata)),
+            });
+          }
+        }
+        blobUrl = URL.createObjectURL(new Blob([bytes]));
+        if (!active) return;
+        published = true;
+        setDiscovered({ src, url: blobUrl, coverage: detected });
+      } catch (error) {
+        if (active && !controller.signal.aborted) onErrorRef.current?.(error);
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+      if (!published && blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [coverage, gpano, src]);
+  useEffect(() => () => {
+    if (discovered?.url.startsWith("blob:")) URL.revokeObjectURL(discovered.url);
+  }, [discovered]);
+  const discoveredMatch = discovered?.src === src ? discovered : undefined;
+  const activeCoverage = coverage ?? discoveredMatch?.coverage;
+  const textureUrl = gpano === "jpeg" && !coverage ? (discoveredMatch?.url ?? "") : src;
   const resolvedPreviewUrl = useMemo(
     () => previewUrl ? resolveUrlAgainstFile(src, previewUrl) : "",
     [previewUrl, src],
@@ -186,10 +294,14 @@ export function SphereSource({
   const loadKey = useMemo(() => ({ src, resolvedPreviewUrl, gl }), [src, resolvedPreviewUrl, gl]);
   const load = useStandaloneSceneLoad(loadKey, visible && !previewOnly && Boolean(src || resolvedPreviewUrl));
   const sceneLoad = useContext(SceneLoadSourceContext);
-  const { texture, failure } = useEquirectTexture(previewOnly ? "" : src, gl, onLoad, onError);
+  const { texture, failure } = useEquirectTexture(previewOnly ? "" : textureUrl, gl, onLoad, onError, Boolean(activeCoverage));
+  const configurePreview = useMemo(
+    () => (previewTexture: Texture, renderer: RootState["gl"]) => configureEquirectTexture(previewTexture, renderer, false, Boolean(activeCoverage)),
+    [activeCoverage],
+  );
   const { texture: previewTexture, failure: previewFailure, showDetail } = usePreviewTexture(
     resolvedPreviewUrl,
-    configureSpherePreview,
+    configurePreview,
     onPreviewError,
     { showPreviewFirst: visible && !compareSide, discardPreview: texture !== null && !previewOnly && !blurRegions?.length },
   );
@@ -251,11 +363,27 @@ export function SphereSource({
     });
   });
 
+  useRegisterCoverage(activeCoverage, visible);
+  useRegisterSurface(root, visible && displayTexture !== null);
+
   if (!displayTexture) {
     return null;
   }
 
-  return <SphereSurface root={root} texture={displayTexture} preview={previewTexture} blurRegions={blurRegions} yawOffset={yawOffset} levelCorrection={levelCorrection} visible={visible} />;
+  return (
+    <SphereSurface
+      root={root}
+      texture={displayTexture}
+      preview={previewTexture}
+      blurRegions={blurRegions}
+      yawOffset={yawOffset}
+      levelCorrection={levelCorrection}
+      coverage={activeCoverage}
+      stereo={stereo}
+      stereoPreview={stereoPreview}
+      visible={visible}
+    />
+  );
 }
 
 export const Sphere: (props: SphereProps) => ReturnType<typeof SphereSource> = SphereSource;
