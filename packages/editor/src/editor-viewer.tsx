@@ -1,4 +1,6 @@
 import type { PanoBlurRegion } from "@ericchen1990/pano-view/data";
+import { RehearsalView } from "./rehearsal-view";
+import type { RehearsalFrame } from "./tour-schedule";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
 import { customActionIssue } from "./custom-actions";
 import { hotspotAction, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
@@ -167,6 +169,8 @@ export function EditorViewer({
   onSelectedMapSpotIdChange,
   onMapSpotsChange,
   t,
+  rehearsalRef,
+  previewChrome,
 }: {
   project: PanoProjectDefinition;
   local?: LocalFiles;
@@ -218,6 +222,8 @@ export function EditorViewer({
   onSelectedMapSpotIdChange?: (id: string | null) => void;
   onMapSpotsChange?: (spots: PanoMapSpotDefinition[], selectedSpotId?: string | null) => void;
   t: Translate;
+  rehearsalRef?: RefObject<RehearsalFrame | null>;
+  previewChrome?: ReactNode;
 }) {
   const [popupSelection, setPopupSelection] = useState<{ id?: string; sceneId?: string; preview: boolean }>({ sceneId: activeId, preview });
   if (popupSelection.sceneId !== activeId || popupSelection.preview !== preview)
@@ -515,7 +521,7 @@ export function EditorViewer({
     // ProjectScenes applies the starting view or a portal's arrival view in Preview.
     if (startTest) {
       viewerRef.current?.setView(testRequest.fromView, { immediate: true });
-    } else if (!preview) {
+    } else if (!preview && !rehearsalRef?.current?.enabled) {
       viewerRef.current?.setView(initialView ?? { yaw: 0, pitch: 0, fov: 75 }, { immediate: true });
     }
     onReady?.(id);
@@ -669,10 +675,20 @@ export function EditorViewer({
                     onEnd={onEnd}
                     onError={onError}
                     t={t}
+                    sceneId={active.scene.id}
+                    rehearsalRef={rehearsalRef}
                   />
                 ) : null}
               />
             )}
+            {!preview && rehearsalRef ? (
+              <RehearsalView
+                rehearsal={rehearsalRef}
+                sceneId={activeId}
+                keyframes={project.scenes.find((scene) => scene.id === activeId)?.timeline?.keyframes ?? []}
+                viewerRef={viewerRef}
+              />
+            ) : null}
             <PanoOverlay>
               <PanoSceneLoadProgress
                 showDelayMs={300}
@@ -760,6 +776,7 @@ export function EditorViewer({
           </PanoUiTranslationProvider>
         </ViewerBoundary>
       )}
+      {previewChrome}
     </div>
   );
 }

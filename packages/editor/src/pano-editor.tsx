@@ -1,7 +1,7 @@
 import { GeoMapInspector, GeoMapLibrary } from "./geo-map-panels";
 import { basemapBlockReason, basemapSessionFromSources, editorBasemapSource } from "./editor-basemap";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
-import { applyPanoramaCalibration, actionReferencesScene, hotspotAction, hotspotCustomActions, sampleSceneKeyframes, setHotspotAction, projectHotspotTriggers, type PanoGeoCoordinateSystem, type PanoPlayerSkin, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import { applyPanoramaCalibration, actionReferencesScene, hotspotAction, hotspotCustomActions, setHotspotAction, projectHotspotTriggers, type PanoGeoCoordinateSystem, type PanoPlayerSkin, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { customActionIssue, validateCustomActions } from "./custom-actions";
 import { siteExportImpacts } from "./site-export";
 import { PopupLibrary, PopupInspector } from "./popup-panels";
@@ -11,7 +11,9 @@ import { validateCursorImage } from "./cursor-image";
 import { projectRoot } from "./sources";
 import { SceneSidebar, SceneSettings } from "./scene-panels";
 import { PlayerSkinPanel } from "./skin-panel";
-import { TourPanel } from "./tour-panel";
+import { TimelineInspector } from "./tour-panel";
+import { TourTimeline, type TimelineHandle, type TimelineSelection } from "./tour-timeline";
+import { emptyRehearsal, type RehearsalFrame } from "./tour-schedule";
 import {
   EditorDialog,
   type EditorDialogState as Dialog,
@@ -153,7 +155,8 @@ export function PanoEditor(props: PanoEditorProps) {
   const [blurSceneId, setBlurSceneId] = useState<string>();
   const [horizonSceneId, setHorizonSceneId] = useState<string>();
   const [sidebarMode, setSidebarMode] = useState<"scenes" | "popups" | "map">("scenes");
-  const [scenePane, setScenePane] = useState<"scenes" | "tour">("scenes");
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [selectedPopupId, setSelectedPopupId] = useState<string>();
   const selectedPopup = project.popups?.find((popup) => popup.id === selectedPopupId);
   const [selectedMapSpotId, setSelectedMapSpotId] = useState<string>();
@@ -210,6 +213,14 @@ export function PanoEditor(props: PanoEditorProps) {
   const [inspectorWidth, setInspectorWidth] = useState(286);
   const [customPanelWidths, setCustomPanelWidths] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportedSnapshot, setExportedSnapshot] = useState<string>();
+  const [timelineSelection, setTimelineSelection] = useState<TimelineSelection>();
+  const rehearsalRef = useRef<RehearsalFrame | null>(emptyRehearsal());
+  const timelineRef = useRef<TimelineHandle>(null);
+  const timelineScene = useRef<string | undefined>(undefined);
+  const previewFocus = useRef<HTMLElement | null>(null);
+  const exportRef = useRef<HTMLDivElement>(null);
   const [compactSheet, setCompactSheet] = useState<"library" | "inspector">();
   const compactLayout = () =>
     (rootRef.current?.clientWidth ?? EDITOR_CUSTOM_PANEL_MIN_WIDTH) <
@@ -335,13 +346,14 @@ export function PanoEditor(props: PanoEditorProps) {
     return () => focusBeforeDialog.current?.focus();
   }, [dialog?.kind]);
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!moreOpen && !exportOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false);
+      if (!exportRef.current?.contains(event.target as Node)) setExportOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [moreOpen]);
+  }, [moreOpen, exportOpen]);
 
   function publish(next: PanoProjectDefinition) {
     const checked = readDocument(next);
@@ -359,6 +371,8 @@ export function PanoEditor(props: PanoEditorProps) {
       const issue = hotspotCustomActions(action).map((item) => customActionIssue(item, props.customActions)).find(Boolean);
       if (issue) { report(new Error(issue)); return; }
     }
+    previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    timelineRef.current?.pause();
     previewOrigin.current = { sceneId: active.id, hotspotId: selectedId, view: viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 } };
     void viewerRef.current?.activateMedia().catch(report);
     setTestRequest(hotspotId ? {
@@ -377,6 +391,8 @@ export function PanoEditor(props: PanoEditorProps) {
       setActiveId(origin.sceneId); setSelectedId(origin.hotspotId);
     }
     previewOrigin.current = undefined;
+    const focus = previewFocus.current;
+    requestAnimationFrame(() => focus?.focus());
   }
   function updatePopup(popup: ProjectPopupDefinition) {
     publish({ ...history.current, popups: history.current.popups?.map((item) => item.id === popup.id ? popup : item) });
@@ -485,7 +501,14 @@ export function PanoEditor(props: PanoEditorProps) {
       report(cause);
     }
   }
+  function activateFromTimeline(id: string) {
+    timelineScene.current = id;
+    setActiveId(id);
+    setSelectedId(undefined);
+  }
   function navigate(id: string) {
+    const fromPlayhead = timelineScene.current === id;
+    timelineScene.current = undefined;
     history.end();
     pendingMediaDrop.current?.abort();
     setBlurSceneId(undefined);
@@ -497,6 +520,7 @@ export function PanoEditor(props: PanoEditorProps) {
     setTool(undefined);
     setDraft([]);
     closeCompactSheet();
+    if (!fromPlayhead) timelineRef.current?.seekScene(id);
   }
   function resetDocument(next: PanoProjectDefinition, files?: LocalFiles, options?: { markSaved?: boolean }) {
     generation.current++;
@@ -1202,6 +1226,7 @@ export function PanoEditor(props: PanoEditorProps) {
   function editHotspot(id: string) {
     selectHotspot(id);
     setSidebarMode("scenes");
+    setInspectorOpen(true);
     openCompactSheet("inspector");
     focusInspectorField();
   }
@@ -1382,6 +1407,23 @@ export function PanoEditor(props: PanoEditorProps) {
       )
     )
       return;
+    if (preview && event.key === "Escape") {
+      const fullscreenElement = document.fullscreenElement ??
+        (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement;
+      if (fullscreenElement) return;
+      event.preventDefault();
+      leavePreview();
+      return;
+    }
+    if (
+      !preview &&
+      event.key === " " &&
+      !(event.target as HTMLElement).closest("button, a, [role='slider']")
+    ) {
+      event.preventDefault();
+      timelineRef.current?.togglePlay();
+      return;
+    }
     if (!preview && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       undo(event.shiftKey);
@@ -1436,6 +1478,7 @@ export function PanoEditor(props: PanoEditorProps) {
       }
       if (alive.current && token === generation.current) {
         setSaved(snapshot);
+        if (download) setExportedSnapshot(snapshot);
         setError("");
       }
     } catch (cause) {
@@ -1504,6 +1547,7 @@ export function PanoEditor(props: PanoEditorProps) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setSaved(snapshot);
+      setExportedSnapshot(snapshot);
       if (options.includePlayer) {
         setExportNotice(
           t(
@@ -1586,6 +1630,7 @@ export function PanoEditor(props: PanoEditorProps) {
       onDrop={(event) => {
         if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
       }}
+      data-preview={preview ? "true" : "false"}
       tabIndex={-1}
       aria-label={t("Tour editor")}
     >
@@ -1644,16 +1689,13 @@ export function PanoEditor(props: PanoEditorProps) {
           <div className="pne-toolbar-group" role="group" aria-label={t("View")}>
             <button
               type="button"
-              className="pne-icon-button"
               disabled={!project.scenes.length}
               aria-pressed={preview}
-              title={t(preview ? "Edit" : "Preview")}
-              aria-label={t(preview ? "Edit" : "Preview")}
-              onClick={() => {
-                if (preview) leavePreview(); else enterPreview();
-              }}
+              title={t("Preview")}
+              onClick={() => enterPreview()}
             >
               <IconEye />
+              {t("Preview")}
             </button>
             <button
               type="button"
@@ -1675,20 +1717,34 @@ export function PanoEditor(props: PanoEditorProps) {
                 {t("Save")}
               </button>
             ) : null}
-            <button type="button" className="pne-primary" disabled={!project.scenes.length || saving || Boolean(exportProgress)} onClick={() => void exportPackage()}>
-              <IconDownload />
-              {t("Export project package")}
-            </button>
-            <button
-              type="button"
-              disabled={!project.scenes.length || saving || Boolean(exportProgress)}
-              title={t("Download a complete static site with a built-in player. Upload the unzipped folder to any HTTP(S) host.")}
-              onClick={() => void exportPackage({ includePlayer: true })}
-            >
-              {t("Export static site")}
-            </button>
+            <div className="pne-more" ref={exportRef}>
+              <button
+                type="button"
+                className="pne-primary"
+                disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+                aria-haspopup="menu"
+                aria-expanded={exportOpen}
+                onClick={() => setExportOpen((open) => !open)}
+              >
+                <IconDownload />
+                {t("Export")}
+              </button>
+              {exportOpen ? (
+                <div className="pne-more-menu" role="menu">
+                  <button type="button" role="menuitem" disabled={!project.scenes.length || saving || Boolean(exportProgress)} onClick={() => { setExportOpen(false); void exportPackage(); }}>
+                    {t("Export project package")}
+                  </button>
+                  <button type="button" role="menuitem" disabled={!project.scenes.length || saving || Boolean(exportProgress)} title={t("Download a complete static site with a built-in player. Upload the unzipped folder to any HTTP(S) host.")} onClick={() => { setExportOpen(false); void exportPackage({ includePlayer: true }); }}>
+                    {t("Export static site")}
+                  </button>
+                  <button type="button" role="menuitem" disabled={!project.scenes.length || saving || Boolean(exportProgress)} title={t("Export configuration only; assets are not included.")} onClick={() => { setExportOpen(false); void save(true); }}>
+                    {t("Export JSON")}
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
-          <div className="pne-toolbar-group">
+          <div className="pne-toolbar-group pne-compact-only">
             <div className="pne-more" ref={moreRef}>
               <button
                 type="button"
@@ -1772,6 +1828,7 @@ export function PanoEditor(props: PanoEditorProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    className="pne-compact-only"
                     disabled={!project.scenes.length || saving || Boolean(exportProgress)}
                     title={t("Export configuration only; assets are not included.")}
                     onClick={() => {
@@ -1852,7 +1909,11 @@ export function PanoEditor(props: PanoEditorProps) {
                   "Select a project directory containing viewer.json and tiles. Nothing is uploaded or saved. Export project.json before leaving.",
                 )}
         </span>
-        <span>{t(dirty ? "Unsaved changes" : "No pending changes")}</span>
+        <span>
+          {dirty ? t("Unsaved changes") : drafts.savedAt ? t("Draft saved") : t("No pending changes")}
+          {" · "}
+          {t(exportedSnapshot && exportedSnapshot === JSON.stringify(project) ? "Exported" : "Project not exported")}
+        </span>
       </div>
       {error && dialog?.kind !== "asset" ? (
         <div className="pne-alert" role="alert">
@@ -1904,6 +1965,8 @@ export function PanoEditor(props: PanoEditorProps) {
       <div
         className={`pne-workspace ${preview ? "pne-preview" : ""}`}
         data-sheet={compactSheet}
+        data-library={libraryOpen ? "open" : "closed"}
+        data-inspector={inspectorOpen ? "open" : "closed"}
         style={
           customPanelWidths
             ? {
@@ -1934,10 +1997,15 @@ export function PanoEditor(props: PanoEditorProps) {
                 className="pne-icon-button"
                 title={item.label}
                 aria-label={item.label}
-                aria-pressed={sidebarMode === item.id}
+                aria-pressed={libraryOpen && sidebarMode === item.id}
                 onClick={() => {
                   end();
+                  if (!compactLayout() && libraryOpen && sidebarMode === item.id) {
+                    setLibraryOpen(false);
+                    return;
+                  }
                   setSidebarMode(item.id);
+                  setLibraryOpen(true);
                   if (item.id === "map") setSelectedId(undefined);
                 }}
               >
@@ -1953,10 +2021,9 @@ export function PanoEditor(props: PanoEditorProps) {
                 ? t("Map")
                 : sidebarMode === "popups"
                   ? t("Popup content")
-                  : scenePane === "tour"
-                    ? t("Tour")
-                    : t("Scenes")}
+                  : t("Scenes")}
             </span>
+            <span className="pne-library-section-actions">
             <button
               type="button"
               className="pne-icon-button pne-sheet-close"
@@ -1966,6 +2033,16 @@ export function PanoEditor(props: PanoEditorProps) {
             >
               ×
             </button>
+            <button
+              type="button"
+              className="pne-icon-button pne-wide-only"
+              title={t("Hide library")}
+              aria-label={t("Hide library")}
+              onClick={() => setLibraryOpen(false)}
+            >
+              <IconBack />
+            </button>
+            </span>
           </div>
           {sidebarMode === "map" && !preview ? (
             <div className="pne-segmented" role="group" aria-label={t("Map type")}>
@@ -2095,30 +2172,6 @@ export function PanoEditor(props: PanoEditorProps) {
                 t={t}
               />
             ) : null}
-            {!preview ? (
-              <div className="pne-segmented" role="group" aria-label={t("Scene library")}>
-                <button type="button" aria-pressed={scenePane === "scenes"} onClick={() => setScenePane("scenes")}>{t("Scenes")}</button>
-                <button type="button" aria-pressed={scenePane === "tour"} onClick={() => setScenePane("tour")}>{t("Tour")}</button>
-              </div>
-            ) : null}
-            {scenePane === "tour" && !preview ? (
-              <TourPanel
-                project={project}
-                activeSceneId={active?.id}
-                onChange={publish}
-                onBegin={begin}
-                onEnd={end}
-                getView={() => viewerRef.current?.getView()}
-                onPreviewTime={(time) => {
-                  const current = history.current.scenes.find((scene) => scene.id === active?.id);
-                  const sample = sampleSceneKeyframes(current?.timeline?.keyframes ?? [], time);
-                  const view = viewerRef.current?.getView();
-                  if (!sample || !view) return;
-                  viewerRef.current?.setView({ yaw: sample.yaw, pitch: sample.pitch, fov: sample.fov ?? view.fov }, { immediate: true });
-                }}
-                t={t}
-              />
-            ) : (
             <SceneSidebar
               project={project}
               activeId={active?.id}
@@ -2166,6 +2219,7 @@ export function PanoEditor(props: PanoEditorProps) {
               onEditHotspot={editHotspot}
               onDeleteHotspot={requestDeleteHotspot}
               onEditScene={(id) => {
+                setInspectorOpen(true);
                 history.end();
                 pendingMediaDrop.current?.abort();
                 setBlurSceneId(undefined);
@@ -2192,7 +2246,6 @@ export function PanoEditor(props: PanoEditorProps) {
                 publish(moveScene(history.current, id, beforeId));
               }}
             />
-            )}
             </>
           )}
         </div>
@@ -2231,6 +2284,9 @@ export function PanoEditor(props: PanoEditorProps) {
                     {t("Cancel placement")}
                   </button>
                 </>
+              ) : null}
+              {!inspectorOpen ? (
+                <button type="button" onClick={() => setInspectorOpen(true)}>{t("Properties")}</button>
               ) : null}
             </div>
           ) : null}
@@ -2292,7 +2348,23 @@ export function PanoEditor(props: PanoEditorProps) {
               if (selected !== undefined) setSelectedMapSpotId(selected ?? undefined);
             }}
             t={t}
+            rehearsalRef={rehearsalRef}
+            previewChrome={preview ? (
+              <div className="pne-preview-bar">
+                <button type="button" onClick={leavePreview}>{t("Back to editing")}</button>
+                <button
+                  type="button"
+                  className="pne-icon-button"
+                  title={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+                  aria-label={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+                  onClick={() => void toggleFullscreen()}
+                >
+                  <IconFullscreen />
+                </button>
+              </div>
+            ) : null}
           />
+          {readingMediaDrop || draftKind || placement || tool ? (
           <div className="pne-canvas-status" role="status">
             <span>
               {readingMediaDrop
@@ -2327,6 +2399,35 @@ export function PanoEditor(props: PanoEditorProps) {
               </button>
             ) : null}
           </div>
+          ) : null}
+          <TourTimeline
+              ref={timelineRef}
+              project={project}
+              activeSceneId={active?.id}
+              selectedHotspotId={selectedId}
+              suspended={preview}
+              rehearsalRef={rehearsalRef}
+              viewerRef={viewerRef}
+              onChange={publish}
+              onBegin={begin}
+              onEnd={end}
+              onActivateScene={activateFromTimeline}
+              onSelectHotspot={(sceneId, hotspotId) => {
+                if (sceneId !== active?.id) activateFromTimeline(sceneId);
+                setSidebarMode("scenes");
+                setInspectorOpen(true);
+                selectHotspot(hotspotId);
+                openCompactSheet("inspector");
+              }}
+              onSelectionChange={(selection) => {
+                setTimelineSelection(selection);
+                if (!selection || selection.kind === "hotspot") return;
+                setSelectedId(undefined);
+                if (selection.kind === "keyframe" && selection.sceneId !== active?.id) activateFromTimeline(selection.sceneId);
+              }}
+              getView={() => viewerRef.current?.getView()}
+              t={t}
+            />
         </section>
         {!preview ? (
           <PanelSplitter
@@ -2357,6 +2458,15 @@ export function PanoEditor(props: PanoEditorProps) {
                 ) : null}
               </span>
               <span className="pne-library-section-actions">
+                <button
+                  type="button"
+                  className="pne-icon-button pne-wide-only"
+                  title={t("Hide properties")}
+                  aria-label={t("Hide properties")}
+                  onClick={() => setInspectorOpen(false)}
+                >
+                  <IconBack />
+                </button>
                 <button
                   type="button"
                   className="pne-icon-button pne-sheet-close"
@@ -2451,6 +2561,18 @@ export function PanoEditor(props: PanoEditorProps) {
                 ) : null}
               </span>
             </div>
+            {timelineSelection && sidebarMode === "scenes" ? (
+              <TimelineInspector
+                project={project}
+                selection={timelineSelection}
+                onChange={publish}
+                onBegin={begin}
+                onEnd={end}
+                getView={() => viewerRef.current?.getView()}
+                onSelect={setTimelineSelection}
+                t={t}
+              />
+            ) : null}
             {sidebarMode === "map" ? mapKind === "online" ? project.geoMap ? <GeoMapInspector
               map={project.geoMap} scenes={project.scenes} sources={editorBasemap ? [editorBasemap] : []}
               activeSource={geoSource} basemapSession={basemapSession} onBasemapSession={changeBasemap}

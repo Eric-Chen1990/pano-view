@@ -4,15 +4,39 @@ import type {
   PanoHotspotTimeRange,
 } from "@ericchen1990/pano-view/data";
 
-function isVideoScene(scene: PanoProjectDefinition["scenes"][number]): boolean {
-  return "type" in scene.source && scene.source.type === "video";
+export function isVideoScene(scene: PanoProjectDefinition["scenes"][number] | undefined): boolean {
+  return Boolean(scene && "type" in scene.source && scene.source.type === "video");
+}
+
+function tourStep(project: PanoProjectDefinition, sceneId: string) {
+  const scene = project.scenes.find((item) => item.id === sceneId);
+  if (!scene) return undefined;
+  return isVideoScene(scene) ? { sceneId } : { sceneId, duration: 8 };
 }
 
 export function addTourStep(project: PanoProjectDefinition, sceneId: string): PanoProjectDefinition {
-  const scene = project.scenes.find((item) => item.id === sceneId);
-  if (!scene) return project;
-  const step = isVideoScene(scene) ? { sceneId } : { sceneId, duration: 8 };
-  return { ...project, tour: { steps: [...project.tour?.steps ?? [], step] } };
+  return insertTourStep(project, sceneId, project.tour?.steps.length ?? 0);
+}
+
+/** Insert a scene before `index`. The scene library order stays unchanged. */
+export function insertTourStep(project: PanoProjectDefinition, sceneId: string, index: number): PanoProjectDefinition {
+  const step = tourStep(project, sceneId);
+  if (!step) return project;
+  const steps = project.tour?.steps.slice() ?? [];
+  steps.splice(Math.max(0, Math.min(index, steps.length)), 0, step);
+  return { ...project, tour: { steps } };
+}
+
+/** Move a step to its index after removal. An unchanged position returns the same project. */
+export function reorderTourStep(project: PanoProjectDefinition, from: number, to: number): PanoProjectDefinition {
+  const steps = project.tour?.steps.slice() ?? [];
+  const step = steps[from];
+  if (!step || to === from) return project;
+  const target = Math.max(0, Math.min(to, steps.length - 1));
+  if (target === from) return project;
+  steps.splice(from, 1);
+  steps.splice(target, 0, step);
+  return { ...project, tour: { steps } };
 }
 
 export function removeTourStep(project: PanoProjectDefinition, index: number): PanoProjectDefinition {

@@ -17,12 +17,22 @@ import { LocalFiles } from "../src/local-files";
 import { buildProjectPackage } from "../src/project-package";
 import { siteExportImpacts } from "../src/site-export";
 import {
+  insertTourStep,
   removeSceneKeyframe,
   removeTourStep,
+  reorderTourStep,
   sceneStepLimit,
+  setHotspotTimeRange,
   setSceneKeyframe,
   setTourStepDuration,
 } from "../src/tour-document";
+import {
+  locateTourTime,
+  rehearsalHotspotVisible,
+  scheduleTour,
+  snapTourTime,
+  tourTimeAt,
+} from "../src/tour-schedule";
 
 const config: ViewerConfig = {
   type: "tile",
@@ -137,6 +147,85 @@ test("keyframes, skin, and branches survive one undo gesture and a JSON reopen",
   assert.deepEqual(readDocument(saved).skin, project().skin);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).skin, undefined);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).tour, undefined);
+});
+
+test("clips can be inserted and reordered without changing scene order or shared timing", () => {
+  const original = project();
+  const inserted = readDocument(insertTourStep(original, "exit", 1));
+  assert.deepEqual(inserted.tour?.steps.map((step) => step.sceneId), ["entrance", "exit", "hall"]);
+  assert.deepEqual(inserted.scenes.map((scene) => scene.id), ["entrance", "hall", "exit"]);
+  assert.equal(inserted.scenes[0]?.timeline?.keyframes.length, 2);
+  const reordered = readDocument(reorderTourStep(inserted, 2, 0));
+  assert.deepEqual(reordered.tour?.steps.map((step) => step.sceneId), ["hall", "entrance", "exit"]);
+  assert.equal(reorderTourStep(reordered, 1, 1), reordered);
+
+  const repeated = readDocument(insertTourStep(reordered, "entrance", 3));
+  const schedule = scheduleTour(
+    repeated.tour?.steps ?? [],
+    (sceneId) => sceneId === "film",
+    () => undefined,
+  );
+  assert.deepEqual(schedule.clips.map((clip) => [clip.sceneId, clip.start, clip.duration]), [
+    ["hall", 0, 4],
+    ["entrance", 4, 8],
+    ["exit", 12, 8],
+    ["entrance", 20, 8],
+  ]);
+  assert.equal(schedule.complete, true);
+  assert.deepEqual(locateTourTime(schedule, 8), {
+    index: 1, sceneId: "entrance", localTime: 4, globalTime: 8, video: false, pending: false,
+  });
+  assert.equal(locateTourTime(schedule, 12)?.sceneId, "exit");
+  assert.equal(locateTourTime(schedule, 12)?.localTime, 0);
+  assert.equal(locateTourTime(schedule, 20)?.sceneId, "entrance");
+  assert.equal(locateTourTime(schedule, 20)?.localTime, 0);
+  assert.equal(locateTourTime(schedule, 28)?.localTime, 8);
+  assert.equal(tourTimeAt(schedule, 3, 2), 22);
+  assert.equal(snapTourTime(7.92, [8, 12], 0.15), 8);
+
+  const history = new DocumentHistory(repeated);
+  history.begin();
+  history.commit(readDocument(setTourStepDuration(history.current, 1, 5)));
+  history.commit(readDocument(setHotspotTimeRange(history.current, "entrance", "note", { start: 1, end: 6 })));
+  history.end();
+  assert.equal(history.undo().tour?.steps[1]?.duration, 8);
+  assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 5);
+  history.redo();
+  assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 6);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, false, true), false);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, true, true), true);
+  assert.equal(rehearsalHotspotVisible(undefined, 0, false, true), true);
+});
+
+test("an unknown video ending stops the global clock without inventing later times", () => {
+  const steps = [
+    { sceneId: "entrance", duration: 8 },
+    { sceneId: "film" },
+    { sceneId: "hall", duration: 4 },
+  ];
+  const pending = scheduleTour(steps, (sceneId) => sceneId === "film", () => undefined);
+  assert.equal(pending.knownDuration, 8);
+  assert.equal(pending.complete, false);
+  assert.deepEqual(pending.blocked.map((clip) => clip.sceneId), ["film", "hall"]);
+  assert.equal(locateTourTime(pending, 8)?.sceneId, "entrance");
+  const known = scheduleTour(steps, (sceneId) => sceneId === "film", () => 5);
+  assert.deepEqual(known.clips.map((clip) => [clip.sceneId, clip.duration]), [
+    ["entrance", 8],
+    ["film", 5],
+    ["hall", 4],
+  ]);
+  const authored = scheduleTour(
+    [{ sceneId: "film", duration: 3 }, { sceneId: "hall", duration: 4 }],
+    () => true,
+    () => undefined,
+  );
+  assert.equal(authored.complete, true);
+  assert.equal(authored.knownDuration, 7);
+  const video = {
+    ...project(),
+    scenes: project().scenes.map((scene) => scene.id === "exit" ? { ...scene, source: { type: "video" as const, src: "exit.mp4" } } : scene),
+  } as PanoProjectDefinition;
+  assert.equal(insertTourStep(video, "exit", 0).tour?.steps[0]?.duration, undefined);
 });
 
 test("a branch custom action is listed for the standalone site and the zip keeps the authored tour", async () => {

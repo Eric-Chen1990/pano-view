@@ -11,6 +11,7 @@ import { moveScene } from "./document";
 import type { Translate } from "./i18n";
 import { IconChevron, IconDrag, IconEdit, IconTrash } from "./icons";
 import { LibraryRow, LibrarySection } from "./library-list";
+import { SCENE_DRAG_TYPE } from "./tour-timeline";
 
 export type SceneBatchControls = {
   mode?: "scenes" | "hotspots";
@@ -277,10 +278,15 @@ export function SceneSidebar({
               <button
                 type="button"
                 className="pne-scene"
+                draggable={!preview && !busy}
                 aria-pressed={current}
                 aria-expanded={preview ? undefined : expanded}
                 aria-controls={expanded ? `${listId}-${index}` : undefined}
                 title={title}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
                 onClick={() => {
                   setCollapsedId(expanded && !selectedId ? scene.id : undefined);
                   onNavigate(scene.id);

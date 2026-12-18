@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { memo, useRef, useState, type RefObject } from "react";
+import { useFrame } from "@react-three/fiber";
 import { hotspotAction } from "@ericchen1990/pano-view/data";
 import {
   ImageHotspot,
@@ -21,6 +22,7 @@ import { PortalHandles } from "./portal-handles";
 import type { Translate } from "./i18n";
 import { type HotspotGeometryPatch, geometryIssue } from "./document";
 import { errorMessage } from "./errors";
+import { rehearsalHotspotVisible, type RehearsalFrame } from "./tour-schedule";
 
 type Props = {
   hotspots: ProjectHotspotDefinition[];
@@ -38,6 +40,8 @@ type Props = {
   onEnd: () => void;
   onError: (message: string) => void;
   t: Translate;
+  sceneId?: string;
+  rehearsalRef?: RefObject<RehearsalFrame | null>;
 };
 
 function renderProps<T extends ProjectHotspotDefinition>({
@@ -62,7 +66,31 @@ export const HotspotLayer = memo(function HotspotLayer({
   onEnd,
   onError,
   t,
+  sceneId,
+  rehearsalRef,
 }: Props) {
+  const [timedIds, setTimedIds] = useState<ReadonlySet<string>>();
+  const signature = useRef("");
+  useFrame(() => {
+    const frame = rehearsalRef?.current;
+    const enabled = Boolean(frame?.enabled && sceneId && frame.sceneId === sceneId);
+    if (!enabled || !frame) {
+      if (signature.current) {
+        signature.current = "";
+        setTimedIds(undefined);
+      }
+      return;
+    }
+    const visible = hotspots.filter((hotspot) => rehearsalHotspotVisible(
+      hotspot.timeRange,
+      frame.localTime,
+      hotspot.id === selectedId,
+      true,
+    )).map((hotspot) => hotspot.id).join("\0");
+    if (visible === signature.current) return;
+    signature.current = visible;
+    setTimedIds(new Set(visible ? visible.split("\0") : []));
+  });
   const selected = hotspots.find((hotspot) => hotspot.id === selectedId);
   const selectedPortal = !drawing && selected?.type === "portal" ? selected : undefined;
   const cornerHotspot = !drawing && (selected?.type === "image" || selected?.type === "video") && selected.corners
@@ -85,7 +113,7 @@ export const HotspotLayer = memo(function HotspotLayer({
         const common = {
           ariaLabel: hotspot.label || hotspot.id,
           id: hotspot.id,
-          visible: hotspot.id === selectedId || hotspot.visible !== false,
+          visible: (hotspot.id === selectedId || hotspot.visible !== false) && (!timedIds || timedIds.has(hotspot.id)),
           // A tooltip can cover nearby handles while editing corners.
           ...(cornerHotspot || selectedPortal ? { tooltip: undefined } : {}),
           interactive: !drawing,

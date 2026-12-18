@@ -78,3 +78,20 @@ body,
   margin: 0;
   flex: 1;
 }
+
+.pne-player-tour {
+  padding: 4px 8px;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.pne-player-tour button {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+.pne-player-menu {
+  width: max-content;
+  max-width: min(100%, 920px);
+}

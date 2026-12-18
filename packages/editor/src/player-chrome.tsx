@@ -44,10 +44,11 @@ export function PlayerChrome({
   }));
   return (
     <>
-      {project.tour?.steps.length ? <PanoTourControls anchor={chrome.tourAnchor} /> : null}
+      {project.tour?.steps.length ? <PanoTourControls className="pne-player-tour" anchor={chrome.tourAnchor} /> : null}
       {items.length > 1 ? (
         <PanoSceneMenu
           key={chrome.menuKey}
+          className="pne-player-menu"
           items={items}
           activeId={activeSceneId}
           onSelect={onSelectScene}
@@ -56,6 +57,7 @@ export function PlayerChrome({
           defaultExpanded={chrome.menuExpanded}
           anchor={chrome.menuAnchor}
           appearance={chrome.menuAppearance}
+          width="max-content"
         />
       ) : null}
     </>
