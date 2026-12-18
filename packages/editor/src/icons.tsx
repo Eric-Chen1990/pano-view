@@ -86,6 +86,24 @@ export function IconFullscreen(props: IconProps) {
   );
 }
 
+export function IconFolder(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+    </svg>
+  );
+}
+
+export function IconImage(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9" r="1.5" />
+      <path d="m21 16-5-5-9 9" />
+    </svg>
+  );
+}
+
 export function IconDownload(props: IconProps) {
   return (
     <svg {...icon(props)}>
@@ -195,6 +213,40 @@ export function IconPlay(props: IconProps) {
   return (
     <svg {...icon({ ...props, fill: "currentColor", stroke: "none" })}>
       <path d="M8 5v14l11-7Z" />
+    </svg>
+  );
+}
+
+export function IconPause(props: IconProps) {
+  return (
+    <svg {...icon({ ...props, fill: "currentColor", stroke: "none" })}>
+      <path d="M7 5h3v14H7zM14 5h3v14h-3z" />
+    </svg>
+  );
+}
+
+export function IconZoomIn(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M11 8v6M8 11h6M16 16l4 4" />
+    </svg>
+  );
+}
+
+export function IconZoomOut(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M8 11h6M16 16l4 4" />
+    </svg>
+  );
+}
+
+export function IconFit(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
     </svg>
   );
 }

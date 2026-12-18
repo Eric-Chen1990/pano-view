@@ -3,6 +3,7 @@ import type {
   PanoProjectDefinition,
   PanoSceneKeyframe,
 } from "@ericchen1990/pano-view/data";
+import { ConceptHelp } from "./field-help";
 import type { Translate } from "./i18n";
 import {
   isVideoScene,
@@ -27,6 +28,7 @@ export function TimelineInspector({
   onEnd,
   getView,
   onSelect,
+  onAddTiming,
   t,
 }: {
   project: PanoProjectDefinition;
@@ -36,6 +38,7 @@ export function TimelineInspector({
   onEnd: () => void;
   getView: () => PanoViewerState | undefined;
   onSelect?: (selection: TimelineSelection) => void;
+  onAddTiming?: (sceneId: string, hotspotId: string) => void;
   t: Translate;
 }) {
   const step = selection.kind === "step" ? project.tour?.steps[selection.index] : undefined;
@@ -52,7 +55,7 @@ export function TimelineInspector({
     return (
       <section className="pne-timeline-fields" aria-label={t("Tour step")}>
         <h3>{stepScene.title ?? stepScene.id}</h3>
-        {shared ? <p className="pne-hint">{t("This scene is shared by multiple steps. Camera and hotspot times apply to every step.")}</p> : null}
+        {shared ? <p className="pne-hint">{t("This scene is shared by multiple steps. Camera and hotspot times apply to every step.")} <ConceptHelp label={t("Shared")} help={t("Shared scenes use one camera and one hotspot timeline. Each step keeps its own stay.")} action={t("Field help")} /></p> : null}
         <label>
           {t("Stay (seconds)")}
           <input
@@ -72,6 +75,7 @@ export function TimelineInspector({
           />
         </label>
         <button type="button" onClick={() => onChange(removeTourStep(project, selection.index))}>{t("Remove from tour")}</button>
+        <p className="pne-hint">{t("Remove from tour keeps the scene.")}</p>
       </section>
     );
   }
@@ -79,7 +83,7 @@ export function TimelineInspector({
     const frames = stepScene.timeline?.keyframes ?? [];
     return (
       <section className="pne-timeline-fields" aria-label={t("Camera keyframes")}>
-        <h3>{t("Camera keyframes")}</h3>
+        <h3>{t("Camera keyframes")} <ConceptHelp label={t("Camera keyframes")} help={t("Camera keyframes move the view while this scene plays.")} action={t("Field help")} /></h3>
         {(["time", "yaw", "pitch", "fov"] as const).map((key) => (
           <label key={key}>
             {t(key === "time" ? "Time (seconds)" : key === "yaw" ? "Horizontal angle (°)" : key === "pitch" ? "Vertical angle (°)" : "Field of view (°)")}
@@ -121,7 +125,10 @@ export function TimelineInspector({
     return (
       <section className="pne-timeline-fields" aria-label={t("Hotspot timing")}>
         <h3>{hotspot.label || hotspot.id}</h3>
-        <p className="pne-hint">{t("A hotspot without times stays available. The end time is not included.")}</p>
+        <p className="pne-hint">{t("A hotspot without times stays available. The end time is not included.")} <ConceptHelp label={t("Hotspot timing")} help={t("A hotspot range includes the start and excludes the end.")} action={t("Field help")} /></p>
+        {!hotspot.timeRange ? (
+          <button type="button" onClick={() => onAddTiming?.(stepScene.id, hotspot.id)}>{t("Add timing")}</button>
+        ) : <>
         <label>
           {t("Start (seconds)")}
           <input
@@ -158,6 +165,8 @@ export function TimelineInspector({
           />
         </label>
         <button type="button" onClick={() => onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, undefined))}>{t("Clear timing")}</button>
+        <p className="pne-hint">{t("Clear timing keeps the hotspot available for the whole scene.")}</p>
+        </>}
       </section>
     );
   }

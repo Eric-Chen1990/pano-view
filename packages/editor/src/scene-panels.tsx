@@ -5,6 +5,7 @@ import type {
   PanoProjectSceneDefinition,
   PanoViewerState,
 } from "@ericchen1990/pano-view";
+import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
 import { Field, setField } from "./fields";
 import { HotspotSizingFields } from "./hotspot-sizing-fields";
 import { moveScene } from "./document";
@@ -80,6 +81,8 @@ export function SceneSidebar({
   const [announcement, setAnnouncement] = useState("");
   const sceneAnchor = useRef<string | undefined>(undefined);
   const hotspotAnchor = useRef<string | undefined>(undefined);
+  const [batchMenu, setBatchMenu] = useState(false);
+  const [sceneMenu, setSceneMenu] = useState<MenuState>();
   const activeHotspots = project.scenes.find((scene) => scene.id === activeId)?.hotspots ?? [];
   const selectedHotspots = activeHotspots.filter((hotspot) => batch?.hotspotIds.includes(hotspot.id));
   const flagState = (key: "visible" | "interactive") => {
@@ -180,21 +183,26 @@ export function SceneSidebar({
       </div>
       {!preview && batch ? (
         <div className="pne-batch-toggle">
-          <button
-            type="button"
-            aria-pressed={batch.mode === "scenes"}
-            onClick={() => batch.onMode(batch.mode === "scenes" ? undefined : "scenes")}
-          >
-            {t("Select scenes")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={batch.mode === "hotspots"}
-            disabled={!activeId}
-            onClick={() => batch.onMode(batch.mode === "hotspots" ? undefined : "hotspots")}
-          >
-            {t("Select hotspots")}
-          </button>
+          {batch.mode ? (
+            <button type="button" onClick={() => batch.onMode(undefined)}>{t("Exit batch")}</button>
+          ) : (
+            <div className="pne-batch-menu">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={batchMenu}
+                onClick={() => setBatchMenu((open) => !open)}
+              >
+                {t("Batch")}
+              </button>
+              {batchMenu ? (
+                <div className="pne-more-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setBatchMenu(false); batch.onMode("scenes"); }}>{t("Select scenes")}</button>
+                  <button type="button" role="menuitem" disabled={!activeId} onClick={() => { setBatchMenu(false); batch.onMode("hotspots"); }}>{t("Select hotspots")}</button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       ) : null}
       {batch?.mode === "scenes" ? (
@@ -229,7 +237,33 @@ export function SceneSidebar({
           const title = scene.title ?? scene.id;
           return (
             <li className="pne-scene-group" key={scene.id} data-active={current} data-dragging={drag?.id === scene.id} data-drop-before={Boolean(drag && drag.beforeId === scene.id)}>
-              <div className="pne-scene-header" data-scene-id={scene.id}>
+              <div
+                className="pne-scene-header"
+                data-scene-id={scene.id}
+                onContextMenu={(event) => {
+                  if (preview) return;
+                  onNavigate(scene.id);
+                  setSceneMenu(openMenuAt(event, [
+                    { id: "edit", label: `${t("Edit scene")}: ${title}`, onSelect: () => onEditScene(scene.id) },
+                    { id: "delete", label: `${t("Delete scene")}: ${title}`, onSelect: () => onDelete(scene.id) },
+                  ]));
+                }}
+                onKeyDown={(event) => {
+                  if (preview || event.key !== "F10" || !event.shiftKey) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  onNavigate(scene.id);
+                  setSceneMenu({
+                    x: rect.left,
+                    y: rect.bottom,
+                    items: [
+                      { id: "edit", label: `${t("Edit scene")}: ${title}`, onSelect: () => onEditScene(scene.id) },
+                      { id: "delete", label: `${t("Delete scene")}: ${title}`, onSelect: () => onDelete(scene.id) },
+                    ],
+                  });
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              >
                 {batch?.mode === "scenes" ? (
                   <input
                     className="pne-batch-check"
@@ -372,6 +406,7 @@ export function SceneSidebar({
           );
         })}
       </ul>
+      {sceneMenu ? <EditorMenu {...sceneMenu} label={t("Context menu")} onClose={() => setSceneMenu(undefined)} /> : null}
     </aside>
   );
 }
@@ -409,6 +444,11 @@ export function SceneSettings({
   onEnd: () => void;
   t: Translate;
 }) {
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const limitsInvalid = (["pitch", "fov"] as const).some((axis) => {
+    const range = scene.viewLimits?.[axis];
+    return Boolean(range && range.min > range.max);
+  });
   const setCorrection = (axis: "pitch" | "roll", value: number | undefined) => {
     const levelCorrection = { ...scene.levelCorrection, [axis]: value };
     onChange({ ...scene, levelCorrection: levelCorrection.pitch || levelCorrection.roll ? levelCorrection : undefined });
@@ -471,8 +511,8 @@ export function SceneSettings({
           />
         ))}
       </fieldset>
-      <fieldset>
-        <legend>{t("Virtual north")}</legend>
+      <details className="pne-fold">
+        <summary>{t("Virtual north")} <span>{t(scene.northYaw === undefined ? "Not configured" : "Configured")}</span></summary>
         <Field
           spec={{ name: "northYaw", label: "North yaw (°)", type: "number", disabled: busy }}
           value={scene.northYaw} onBegin={onBegin} onEnd={onEnd} t={t}
@@ -486,9 +526,9 @@ export function SceneSettings({
           <button type="button" disabled={busy || scene.northYaw === undefined}
             onClick={() => onChange({ ...scene, northYaw: undefined })}>{t("Clear north calibration")}</button>
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>{t("Horizon correction")}</legend>
+      </details>
+      <details className="pne-fold">
+        <summary>{t("Horizon correction")} <span>{t(scene.levelCorrection?.pitch || scene.levelCorrection?.roll ? "Configured" : "Not configured")}</span></summary>
         <label className="pne-check">
           <input type="checkbox" checked={showHorizon}
             onChange={(event) => onShowHorizonChange(event.currentTarget.checked)} />
@@ -522,9 +562,9 @@ export function SceneSettings({
         ))}
         <button type="button" disabled={busy || !scene.levelCorrection}
           onClick={() => onChange({ ...scene, levelCorrection: undefined })}>{t("Reset horizon correction")}</button>
-      </fieldset>
-      <fieldset>
-        <legend>{t("View limits")}</legend>
+      </details>
+      <details className="pne-fold" open={limitsOpen || limitsInvalid || undefined} onToggle={(event) => setLimitsOpen(event.currentTarget.open)}>
+        <summary>{t("View limits")} <span>{t(scene.viewLimits && Object.keys(scene.viewLimits).length ? "Configured" : "Not configured")}</span></summary>
         <p className="pne-field-help">{t("Limits apply to the center of the view in both editing and preview.")}</p>
         {(["yaw", "pitch", "fov"] as const).map((axis) => {
           const range = scene.viewLimits?.[axis];
@@ -555,15 +595,17 @@ export function SceneSettings({
                 onChange={(value) => {
                   if (typeof value !== "number") return;
                   const next = { ...range, [bound]: value };
-                  if (axis !== "yaw" && next.min > next.max)
+                  if (axis !== "yaw" && next.min > next.max) {
+                    setLimitsOpen(true);
                     throw new Error("Minimum must not exceed maximum.");
+                  }
                   onChange({ ...scene, viewLimits: { ...scene.viewLimits, [axis]: next } });
                 }} />)}
             </div> : null}
           </fieldset>;
         })}
         <p className="pne-field-help">{t("Yaw minimum greater than maximum crosses ±180° (for example, 170 to -170). Equal values lock an axis.")}</p>
-      </fieldset>
+      </details>
       <button type="button" disabled={busy} onClick={onReplace}>
         {t("Replace source")}
       </button>

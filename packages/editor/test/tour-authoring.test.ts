@@ -197,6 +197,40 @@ test("clips can be inserted and reordered without changing scene order or shared
   assert.equal(rehearsalHotspotVisible(undefined, 0, false, true), true);
 });
 
+test("clearing a hotspot time keeps the hotspot, while removing a step keeps the scene", () => {
+  const original = project();
+  const located = locateTourTime(
+    scheduleTour(original.tour!.steps, () => false, () => undefined),
+    10,
+  );
+  assert.equal(located?.sceneId, "hall");
+  assert.equal(located?.localTime, 2);
+  const timed = readDocument(setHotspotTimeRange(original, "hall", "again", {
+    start: located!.localTime,
+    end: located!.localTime + 2,
+  }));
+  assert.deepEqual(timed.scenes[1]?.hotspots?.[0]?.timeRange, { start: 2, end: 4 });
+  const cleared = readDocument(setHotspotTimeRange(timed, "hall", "again", undefined));
+  assert.equal(cleared.scenes[1]?.hotspots?.[0]?.id, "again");
+  assert.equal(cleared.scenes[1]?.hotspots?.[0]?.timeRange, undefined);
+  const withoutStep = readDocument(removeTourStep(original, 1));
+  assert.deepEqual(withoutStep.tour?.steps, [{ sceneId: "entrance", duration: 8 }]);
+  assert.equal(withoutStep.scenes.some((scene) => scene.id === "hall"), true);
+  const withoutScene = readDocument(removeScene(original, "hall"));
+  assert.equal(withoutScene.scenes.some((scene) => scene.id === "hall"), false);
+  assert.equal(withoutScene.tour?.steps.some((step) => step.sceneId === "hall"), false);
+
+  const history = new DocumentHistory(timed);
+  history.begin();
+  history.commit(readDocument(setHotspotTimeRange(history.current, "hall", "again", undefined)));
+  history.end();
+  assert.equal(history.current.scenes[1]?.hotspots?.[0]?.timeRange, undefined);
+  assert.equal(history.undo().scenes[1]?.hotspots?.[0]?.timeRange?.end, 4);
+  history.redo();
+  assert.equal(history.current.scenes[1]?.hotspots?.[0]?.id, "again");
+  assert.equal(history.current.scenes[1]?.hotspots?.[0]?.timeRange, undefined);
+});
+
 test("an unknown video ending stops the global clock without inventing later times", () => {
   const steps = [
     { sceneId: "entrance", duration: 8 },

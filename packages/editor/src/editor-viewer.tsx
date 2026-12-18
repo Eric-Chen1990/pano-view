@@ -32,6 +32,7 @@ import {
   ProjectScenes,
   type PanoViewerHandle,
   type PanoViewerState,
+  type HotspotInteractionEvent,
   type HotspotPosition,
   type ProjectHotspotDefinition,
   type ProjectHotspotRenderContext,
@@ -146,6 +147,7 @@ export function EditorViewer({
   viewerRef,
   onActive,
   onSelect,
+  onHotspotContextMenu,
   onUpdate,
   onBegin,
   onEnd,
@@ -190,6 +192,7 @@ export function EditorViewer({
   viewerRef: RefObject<PanoViewerHandle | null>;
   onActive: (id: string) => void;
   onSelect: (id: string) => void;
+  onHotspotContextMenu?: (id: string, event: HotspotInteractionEvent) => void;
   onUpdate: (
     id: string,
     patch: HotspotGeometryPatch,
@@ -570,6 +573,7 @@ export function EditorViewer({
           <PanoViewer
             ref={viewerRef}
             className="pne-viewer"
+            renderer={options.renderer}
             style={preview ? playerChromeStyle(project.skin) : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
@@ -670,6 +674,7 @@ export function EditorViewer({
                     draft={draft}
                     draftKind={draftKind}
                     onSelect={onSelect}
+                    onContextMenu={onHotspotContextMenu}
                     onUpdate={onUpdate}
                     onBegin={onBegin}
                     onEnd={onEnd}

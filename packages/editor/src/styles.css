@@ -8,6 +8,7 @@
   --pne-border: #27454d;
   --pne-accent: #75cbd3;
   --pne-brand: #df6b42;
+  --pne-lane: 112px;
   container: pano-editor / inline-size;
   color-scheme: dark;
   position: relative;
@@ -266,6 +267,28 @@
 .pne-root button.pne-icon-button[aria-expanded="true"] {
   color: var(--pne-text);
   background: #102b31;
+}
+.pne-root [data-tip] {
+  position: relative;
+}
+.pne-root [data-tip]:hover::after,
+.pne-root [data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 50%;
+  max-width: 220px;
+  padding: 4px 6px;
+  border: 1px solid var(--pne-border);
+  border-radius: 3px;
+  background: #102b31;
+  color: var(--pne-text);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 .pne-tour-ruler {
   width: 100%;
@@ -1616,7 +1639,7 @@
 .pne-timeline-ruler {
   position: relative;
   height: 22px;
-  margin-left: 72px;
+  margin-left: var(--pne-lane);
   border-bottom: 1px solid var(--pne-border);
   color: var(--pne-muted);
   font-size: 10px;
@@ -1632,7 +1655,7 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  margin-left: 72px;
+  margin-left: var(--pne-lane);
   background: var(--pne-brand);
   pointer-events: none;
 }
@@ -1649,15 +1672,24 @@
 .pne-timeline-hotspots {
   position: relative;
   min-height: 42px;
-  margin-left: 72px;
+  margin-left: var(--pne-lane);
 }
-.pne-timeline-label {
-  position: absolute;
-  left: -72px;
-  top: 8px;
-  width: 68px;
+.pne-timeline-label,
+.pne-timeline-row > span,
+.pne-timeline-name {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  display: block;
+  width: var(--pne-lane);
+  margin-left: calc(-1 * var(--pne-lane));
+  overflow: hidden;
+  padding: 8px 8px 0 8px;
+  background: #061316;
   color: var(--pne-muted);
   font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pne-timeline-lane[data-lane="clips"] {
   height: 58px;
@@ -1694,6 +1726,11 @@
 .pne-timeline-clip[data-drop="true"] {
   outline: 2px solid var(--pne-accent);
 }
+.pne-timeline-clip[data-selected="true"],
+.pne-timeline-key[data-selected="true"],
+.pne-timeline-range[data-selected="true"] {
+  outline: 2px solid var(--pne-brand);
+}
 .pne-timeline-key {
   width: 10px;
   height: 10px;
@@ -1711,23 +1748,112 @@
   position: relative;
   height: 28px;
 }
-.pne-timeline-row > span {
-  position: absolute;
-  left: -72px;
-  width: 68px;
-  overflow: hidden;
-  color: var(--pne-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .pne-timeline-range {
   height: 18px;
   background: #245860;
 }
-.pne-timeline-always {
-  position: static;
-  margin: 2px 0;
+.pne-hotspot-track-head {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+  margin-left: calc(-1 * var(--pne-lane));
+  padding: 4px 8px;
+  background: #061316;
+  color: var(--pne-muted);
+  font-size: 11px;
+}
+.pne-hotspot-track-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pne-timeline-inline {
+  margin: 4px 8px;
+}
+.pne-timeline-group {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.pne-timeline-overflow {
+  display: none;
+}
+.pne-context-menu,
+.pne-hotspot-picker {
+  position: absolute;
+  z-index: 32;
+  pointer-events: auto;
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--pne-border);
+  border-radius: 3px;
+  background: var(--pne-panel);
+  box-shadow: 0 8px 24px #0008;
+}
+.pne-hotspot-picker {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.pne-hotspot-picker-list {
+  min-height: 0;
+  overflow: auto;
+}
+.pne-context-menu button,
+.pne-hotspot-picker button {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.pne-context-menu button:hover,
+.pne-hotspot-picker button:hover,
+.pne-context-menu button:focus-visible,
+.pne-hotspot-picker button:focus-visible {
+  background: #102b31;
+}
+.pne-hotspot-picker input {
+  width: 100%;
+}
+.pne-hotspot-picker p {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--pne-muted);
+}
+.pne-fold {
+  border: 1px solid var(--pne-border);
+  border-radius: 3px;
+}
+.pne-fold summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pne-fold summary span {
+  color: var(--pne-muted);
+  font-weight: 400;
+}
+.pne-fold .pne-fields,
+.pne-fold fieldset,
+.pne-fold > .pne-button-grid,
+.pne-fold > button,
+.pne-fold > label,
+.pne-fold > p {
+  margin: 0 10px 8px;
+}
+.pne-batch-menu {
+  position: relative;
 }
 .pne-timeline-fields {
   display: grid;
@@ -1742,4 +1868,12 @@
 .pne-timeline-note,
 .pne-timeline-empty {
   color: var(--pne-muted);
+}
+@container pano-editor (max-width: 700px) {
+  .pne-timeline-secondary {
+    display: none;
+  }
+  .pne-timeline-overflow {
+    display: block;
+  }
 }

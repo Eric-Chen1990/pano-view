@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useLayoutEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -10,13 +11,18 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import type { PanoViewerHandle, PanoViewerState } from "@ericchen1990/pano-view";
 import type { PanoProjectDefinition, PanoSceneKeyframe } from "@ericchen1990/pano-view/data";
-import { IconPlay } from "./icons";
+import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
+import { ConceptHelp, useEditorOverlay } from "./field-help";
+import { IconChevron, IconFit, IconMore, IconPause, IconPlay, IconZoomIn, IconZoomOut } from "./icons";
 import type { Translate } from "./i18n";
 import {
   insertTourStep,
   isVideoScene,
+  removeSceneKeyframe,
+  removeTourStep,
   reorderTourStep,
   setHotspotTimeRange,
   setSceneKeyframe,
@@ -36,6 +42,7 @@ import {
 } from "./tour-schedule";
 
 export const SCENE_DRAG_TYPE = "application/x-pano-scene-id";
+const LANE = 112;
 
 export type TimelineSelection =
   | { kind: "step"; index: number }
@@ -47,6 +54,8 @@ export type TimelineHandle = {
   togglePlay: () => void;
   seekScene: (sceneId: string) => void;
   cancelDrag: () => void;
+  addHotspotTiming: (sceneId: string, hotspotId: string) => void;
+  clearHotspotSelection: () => void;
 };
 
 type Drag =
@@ -69,6 +78,12 @@ function sceneContentEnd(scene: PanoProjectDefinition["scenes"][number] | undefi
   const frames = scene?.timeline?.keyframes.map((frame) => frame.time) ?? [];
   const ends = scene?.hotspots?.flatMap((hotspot) => hotspot.timeRange ? [hotspot.timeRange.end] : []) ?? [];
   return Math.max(0, ...frames, ...ends);
+}
+
+function trackLocalX(clientX: number, canvas: HTMLElement | null): number {
+  const ruler = canvas?.querySelector(".pne-timeline-ruler");
+  const origin = ruler?.getBoundingClientRect().left ?? canvas?.getBoundingClientRect().left ?? 0;
+  return clientX - origin;
 }
 
 export const TourTimeline = forwardRef<TimelineHandle, {
@@ -102,8 +117,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   t,
 }, ref) {
   const helpId = useId();
+  const overlay = useEditorOverlay();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const overflowRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const [height, setHeight] = useState(248);
   const [pps, setPps] = useState(48);
@@ -115,6 +134,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const [announcement, setAnnouncement] = useState("");
   const [dropIndex, setDropIndex] = useState<number>();
   const [preview, setPreview] = useState<Drag>();
+  const [hotspotsOpen, setHotspotsOpen] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [hotspotQuery, setHotspotQuery] = useState("");
+  const [pickerBox, setPickerBox] = useState({ left: 0, top: 0, width: 220, maxHeight: 240 });
+  const [menu, setMenu] = useState<MenuState>();
+  const [overflowOpen, setOverflowOpen] = useState(false);
   const dragRef = useRef<Drag | undefined>(undefined);
   const keyboardRef = useRef<{ index: number; insert: number } | undefined>(undefined);
   const steps = project.tour?.steps ?? [];
@@ -138,9 +163,19 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     ? Math.max(focus.duration, sceneContentEnd(detailScene))
     : hasTour ? 0 : localSpan;
   const trackSpan = hasTour ? Math.max(schedule.knownDuration, detailOrigin + detailSpan, 1) : localSpan;
-  const trackWidth = Math.max(360, trackSpan * pps + 48);
+  const trackWidth = LANE + Math.max(320, trackSpan * pps + 48);
   const sharedCount = new Map<string, number>();
   for (const step of steps) sharedCount.set(step.sceneId, (sharedCount.get(step.sceneId) ?? 0) + 1);
+  const hotspots = detailScene?.hotspots ?? [];
+  const timedHotspots = hotspots.filter((hotspot) => hotspot.timeRange || (preview?.kind === "hotspot" && preview.hotspotId === hotspot.id));
+  const untimedHotspots = hotspots.filter((hotspot) => !hotspot.timeRange);
+  const timedCount = hotspots.filter((hotspot) => hotspot.timeRange).length;
+  const selectedUntimed = untimedHotspots.find((hotspot) => hotspot.id === selectedHotspotId);
+  const query = hotspotQuery.trim().toLowerCase();
+  const filteredUntimed = untimedHotspots.filter((hotspot) => {
+    const name = (hotspot.label || hotspot.id).toLowerCase();
+    return !query || name.includes(query) || hotspot.id.toLowerCase().includes(query);
+  });
 
   const api = useRef({
     time,
@@ -159,11 +194,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     onChange,
     onEnd,
     onActivateScene,
+    onSelectHotspot,
     onSelectionChange,
   });
   api.current = {
     time, playing, open, pps, hasTour, schedule, localSpan, detailOrigin, project, activeSceneId, suspended, t,
-    viewerRef, onChange, onEnd, onActivateScene, onSelectionChange,
+    viewerRef, onChange, onEnd, onActivateScene, onSelectHotspot, onSelectionChange,
   };
 
   const choose = (next: TimelineSelection | undefined) => {
@@ -208,6 +244,25 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     writeFrame(applyView, bump, api.current.playing);
   };
 
+  const addTiming = (sceneId: string, hotspotId: string) => {
+    const current = api.current;
+    const scene = current.project.scenes.find((item) => item.id === sceneId);
+    const hotspot = scene?.hotspots?.find((item) => item.id === hotspotId);
+    if (!hotspot || hotspot.timeRange) return;
+    const location = current.hasTour ? locateTourTime(current.schedule, current.time) : undefined;
+    const sameScene = !current.hasTour || location?.sceneId === sceneId;
+    const start = roundTourTime(sameScene ? (location?.localTime ?? current.time) : 0);
+    current.onEnd();
+    current.onChange(setHotspotTimeRange(current.project, sceneId, hotspotId, { start, end: roundTourTime(start + 2) }));
+    current.onSelectHotspot(sceneId, hotspotId);
+    setHotspotsOpen(true);
+    setPickerOpen(false);
+    const origin = sameScene ? (current.schedule.clips.find((clip) => clip.sceneId === sceneId)?.start ?? 0) : 0;
+    requestAnimationFrame(() => scrollInto(scrollRef.current, LANE + (origin + start) * current.pps));
+  };
+  const addTimingRef = useRef(addTiming);
+  addTimingRef.current = addTiming;
+
   useImperativeHandle(ref, () => ({
     pause,
     togglePlay: () => {
@@ -246,6 +301,14 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       keyboardRef.current = undefined;
       setPreview(undefined);
       setDropIndex(undefined);
+    },
+    addHotspotTiming: (sceneId: string, hotspotId: string) => addTimingRef.current(sceneId, hotspotId),
+    clearHotspotSelection: () => {
+      setSelection((current) => {
+        if (current?.kind !== "hotspot") return current;
+        api.current.onSelectionChange(undefined);
+        return undefined;
+      });
     },
   }), [rehearsalRef, t, viewerRef]);
 
@@ -360,13 +423,13 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       const current = api.current;
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const localX = event.clientX - canvas.getBoundingClientRect().left;
+      const localX = trackLocalX(event.clientX, canvas);
       if (drag.kind === "playhead") {
         const raw = snapTourTime(localX / current.pps, boundaries(current.schedule, current.project), Math.max(0.08, 8 / current.pps));
         current.time = current.hasTour ? Math.min(raw, current.schedule.knownDuration) : raw;
         setTime(current.time);
         writeFrame(true, false, false);
-        scrollInto(scrollRef.current, current.time * current.pps);
+        scrollInto(scrollRef.current, LANE + current.time * current.pps);
         return;
       }
       if (drag.kind === "move") {
@@ -471,6 +534,61 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (!pickerOpen || !overlay || !pickerButtonRef.current) return;
+    const place = () => {
+      if (!pickerButtonRef.current || !overlay) return;
+      const host = overlay.getBoundingClientRect();
+      const anchor = pickerButtonRef.current.getBoundingClientRect();
+      const viewport = document.documentElement;
+      const leftBound = Math.max(0, host.left) + 8;
+      const rightBound = Math.min(viewport.clientWidth, host.right) - 8;
+      const topBound = Math.max(0, host.top) + 8;
+      const bottomBound = Math.min(viewport.clientHeight, host.bottom) - 8;
+      const width = Math.min(240, Math.max(180, rightBound - leftBound));
+      const below = bottomBound - anchor.bottom - 8;
+      const above = anchor.top - topBound - 8;
+      const needed = pickerRef.current?.scrollHeight ?? 280;
+      const useBelow = below >= Math.min(needed, 160) && below >= above;
+      const maxHeight = Math.max(0, useBelow ? below : above);
+      const height = Math.min(needed, maxHeight);
+      setPickerBox({
+        width,
+        maxHeight,
+        left: Math.max(leftBound, Math.min(anchor.left, rightBound - width)) - host.left,
+        top: (useBelow ? anchor.bottom + 8 : Math.max(topBound, anchor.top - height - 8)) - host.top,
+      });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(overlay);
+    if (pickerRef.current) observer.observe(pickerRef.current);
+    const close = (event: PointerEvent) => {
+      if (pickerButtonRef.current?.contains(event.target as Node)) return;
+      if ((event.target as HTMLElement | null)?.closest?.(".pne-hotspot-picker")) return;
+      setPickerOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", escape, true);
+    window.addEventListener("resize", place);
+    const scroll = scrollRef.current;
+    scroll?.addEventListener("scroll", place);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", escape, true);
+      window.removeEventListener("resize", place);
+      scroll?.removeEventListener("scroll", place);
+    };
+  }, [overlay, pickerOpen, hotspotQuery, filteredUntimed.length]);
+
   const captureKeyframe = () => {
     const scene = detailScene ?? activeScene;
     const view = getView();
@@ -496,6 +614,21 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const totalLabel = !hasTour
     ? formatClock(localSpan)
     : schedule.complete ? formatClock(schedule.knownDuration) : `${formatClock(schedule.knownDuration)}+`;
+
+  const removeStep = (index: number) => {
+    onEnd();
+    onChange(removeTourStep(project, index));
+    choose(undefined);
+  };
+  const removeKeyframe = (sceneId: string, frameTime: number) => {
+    onEnd();
+    onChange(removeSceneKeyframe(project, sceneId, frameTime));
+    choose(undefined);
+  };
+  const clearTiming = (sceneId: string, hotspotId: string) => {
+    onEnd();
+    onChange(setHotspotTimeRange(project, sceneId, hotspotId, undefined));
+  };
 
   return (
     <section
@@ -525,42 +658,88 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         }}
       /> : null}
       <header className="pne-timeline-toolbar">
-        <button type="button" aria-pressed={open} onClick={() => setOpen((value) => !value)}>
-          {t(open ? "Hide timeline" : "Show timeline")}
-        </button>
         <button
           type="button"
           className="pne-icon-button"
-          aria-label={t(playing ? "Pause" : "Play")}
-          title={t(playing ? "Pause" : "Play")}
-          disabled={!activeScene && !hasTour}
-          onClick={() => {
-            if (playing) pause();
-            else {
-              if (hasTour && schedule.complete && time >= schedule.knownDuration) {
-                api.current.time = 0;
-                setTime(0);
-              }
-              setPlaying(true);
-            }
-          }}
+          aria-pressed={open}
+          aria-label={t(open ? "Hide timeline" : "Show timeline")}
+          data-tip={t(open ? "Hide timeline" : "Show timeline")}
+          onClick={() => setOpen((value) => !value)}
         >
-          {playing ? <span aria-hidden="true">II</span> : <IconPlay />}
+          <IconChevron className="pne-scene-chevron" data-expanded={open} />
         </button>
-        <span className="pne-timeline-clock">{formatClock(hasTour ? time : time)} / {totalLabel}</span>
-        <button type="button" onClick={() => setPps((value) => Math.max(16, value / 1.25))}>{t("Zoom out")}</button>
-        <button type="button" onClick={() => setPps((value) => Math.min(240, value * 1.25))}>{t("Zoom in")}</button>
-        <button type="button" onClick={() => {
-          const width = (scrollRef.current?.clientWidth ?? 640) - 72;
-          setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
-        }}>{t("Fit timeline")}</button>
-        <button type="button" disabled={!activeSceneId} onClick={() => {
-          if (!activeSceneId) return;
-          onEnd();
-          onChange(insertTourStep(project, activeSceneId, steps.length));
-          setOpen(true);
-        }}>{t("Insert current scene")}</button>
-        <button type="button" disabled={!detailScene && !activeScene} onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
+        <div className="pne-timeline-group" role="group" aria-label={t("Playback")}>
+          <button
+            type="button"
+            className="pne-icon-button"
+            aria-label={t(playing ? "Pause" : "Play")}
+            data-tip={`${t(playing ? "Pause" : "Play")} (Space)`}
+            disabled={!activeScene && !hasTour}
+            onClick={() => {
+              if (playing) pause();
+              else {
+                if (hasTour && schedule.complete && time >= schedule.knownDuration) {
+                  api.current.time = 0;
+                  setTime(0);
+                }
+                setPlaying(true);
+              }
+            }}
+          >
+            {playing ? <IconPause /> : <IconPlay />}
+          </button>
+          <span className="pne-timeline-clock">{formatClock(hasTour ? time : time)} / {totalLabel}</span>
+          <ConceptHelp
+            label={t("Rehearsal")}
+            help={t("Rehearsal previews the tour in the editor. It does not save or export.")}
+            action={t("Field help")}
+          />
+        </div>
+        <div className="pne-timeline-group" role="group" aria-label={t("Timeline scale")}>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => setPps((value) => Math.max(16, value / 1.25))}><IconZoomOut /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => setPps((value) => Math.min(240, value * 1.25))}><IconZoomIn /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={() => {
+            const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
+            setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
+          }}><IconFit /></button>
+        </div>
+        <div className="pne-timeline-group pne-timeline-secondary">
+          <button type="button" disabled={!activeSceneId} onClick={() => {
+            if (!activeSceneId) return;
+            onEnd();
+            onChange(insertTourStep(project, activeSceneId, steps.length));
+            setOpen(true);
+          }}>{t("Insert current scene")}</button>
+          <button type="button" disabled={!detailScene && !activeScene} onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
+        </div>
+        <div className="pne-more pne-timeline-overflow" ref={overflowRef}>
+          <button
+            type="button"
+            className="pne-icon-button"
+            aria-haspopup="menu"
+            aria-expanded={overflowOpen}
+            aria-label={t("More")}
+            data-tip={t("More")}
+            onClick={() => setOverflowOpen((value) => !value)}
+          >
+            <IconMore />
+          </button>
+          {overflowOpen ? (
+            <div className="pne-more-menu" role="menu">
+              <button type="button" role="menuitem" disabled={!activeSceneId} onClick={() => {
+                setOverflowOpen(false);
+                if (!activeSceneId) return;
+                onEnd();
+                onChange(insertTourStep(project, activeSceneId, steps.length));
+                setOpen(true);
+              }}>{t("Insert current scene")}</button>
+              <button type="button" role="menuitem" disabled={!detailScene && !activeScene} onClick={() => {
+                setOverflowOpen(false);
+                captureKeyframe();
+              }}>{t("Add keyframe from current view")}</button>
+            </div>
+          ) : null}
+        </div>
       </header>
       {open ? (
         <div
@@ -602,7 +781,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               onDrop={(event) => dropScene(event)}
               onDragLeave={() => setDropIndex(undefined)}
             >
-              <span className="pne-timeline-label">{t("Clips")}</span>
+              <span className="pne-timeline-label" title={t("Clips")}>{t("Clips")}</span>
               {!clips.length ? <p className="pne-timeline-empty">{t("Drag a scene here to start the tour.")}</p> : null}
               {clips.map((clip) => {
                 const title = project.scenes.find((scene) => scene.id === clip.sceneId)?.title ?? clip.sceneId;
@@ -621,6 +800,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                     data-drop={dropIndex === clip.index || (preview?.kind === "move" && preview.insert === clip.index)}
                     style={{ left, width: resizing === undefined ? width : Math.max(28, resizing * pps) }}
                     aria-describedby={helpId}
+                    title={title}
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
                       event.stopPropagation();
@@ -632,7 +812,35 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       dragRef.current = next;
                       setPreview(next);
                     }}
-                    onKeyDown={(event) => clipKey(event, clip.index)}
+                    onContextMenu={(event) => {
+                      choose({ kind: "step", index: clip.index });
+                      setMenu(openMenuAt(event, [{
+                        id: "remove",
+                        label: `${t("Remove from tour")}: ${title}`,
+                        onSelect: () => removeStep(clip.index),
+                      }]));
+                    }}
+                    onKeyDown={(event) => {
+                      if ((event.key === "Delete" || event.key === "Backspace") && !keyboardRef.current) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        removeStep(clip.index);
+                        return;
+                      }
+                      if (event.key === "F10" && event.shiftKey) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        choose({ kind: "step", index: clip.index });
+                        setMenu({
+                          x: rect.left,
+                          y: rect.bottom,
+                          items: [{ id: "remove", label: `${t("Remove from tour")}: ${title}`, onSelect: () => removeStep(clip.index) }],
+                        });
+                        return;
+                      }
+                      clipKey(event, clip.index);
+                    }}
                   >
                     <strong>{title}</strong>
                     <small>
@@ -646,7 +854,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             {!schedule.complete ? <p className="pne-timeline-note">{t("This part of the tour has no total duration yet.")}</p> : null}
             {canvasDiffers ? <p className="pne-timeline-note" role="status">{t("Playhead is in another scene.")}</p> : null}
             <div className="pne-timeline-lane" data-lane="camera">
-              <span className="pne-timeline-label">{t("Camera")}</span>
+              <span className="pne-timeline-label" title={t("Camera")}>{t("Camera")}</span>
               {(detailScene?.timeline?.keyframes ?? []).map((frame) => {
                 const shown = preview?.kind === "keyframe" && preview.origin === frame.time ? preview.time : frame.time;
                 const past = detailLimit !== undefined && shown > detailLimit;
@@ -667,51 +875,131 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       setPreview(next);
                       choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
                     }}
+                    onContextMenu={(event) => {
+                      if (!detailScene) return;
+                      choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
+                      setMenu(openMenuAt(event, [{
+                        id: "remove",
+                        label: `${t("Remove keyframe")} ${shown}`,
+                        onSelect: () => removeKeyframe(detailScene.id, frame.time),
+                      }]));
+                    }}
+                    onKeyDown={(event) => {
+                      if (!detailScene) return;
+                      if (event.key === "Delete" || event.key === "Backspace") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        removeKeyframe(detailScene.id, frame.time);
+                      } else if (event.key === "F10" && event.shiftKey) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
+                        setMenu({
+                          x: rect.left,
+                          y: rect.bottom,
+                          items: [{ id: "remove", label: `${t("Remove keyframe")} ${shown}`, onSelect: () => removeKeyframe(detailScene.id, frame.time) }],
+                        });
+                      }
+                    }}
                   />
                 );
               })}
             </div>
             <div className="pne-timeline-hotspots">
-              <span className="pne-timeline-label">{t("Hotspots")}</span>
-              {(detailScene?.hotspots ?? []).map((hotspot) => {
+              <div className="pne-hotspot-track-head">
+                <button
+                  type="button"
+                  className="pne-icon-button"
+                  aria-expanded={hotspotsOpen && timedCount > 0}
+                  aria-label={t(hotspotsOpen && timedCount ? "Collapse hotspot tracks" : "Expand hotspot tracks")}
+                  data-tip={t(hotspotsOpen && timedCount ? "Collapse hotspot tracks" : "Expand hotspot tracks")}
+                  disabled={!timedCount}
+                  onClick={() => setHotspotsOpen((value) => !value)}
+                >
+                  <IconChevron className="pne-scene-chevron" data-expanded={hotspotsOpen && timedCount > 0} />
+                </button>
+                <span title={`${t("Hotspots")} · ${t("Timed")} ${timedCount}/${hotspots.length}`}>
+                  {t("Hotspots")} · {t("Timed")} {timedCount}/{hotspots.length}
+                </span>
+                <button
+                  ref={pickerButtonRef}
+                  type="button"
+                  disabled={!untimedHotspots.length || !detailScene}
+                  onClick={() => {
+                    setPickerOpen((value) => !value);
+                    setHotspotQuery("");
+                  }}
+                >
+                  {t("Add timing")}
+                </button>
+              </div>
+              {selectedUntimed && detailScene ? (
+                <button type="button" className="pne-timeline-inline" onClick={() => addTiming(detailScene.id, selectedUntimed.id)}>
+                  {t("Add timing for the current hotspot")}
+                </button>
+              ) : null}
+              {hotspotsOpen ? timedHotspots.map((hotspot) => {
                 const draft = preview?.kind === "hotspot" && preview.hotspotId === hotspot.id ? preview : undefined;
                 const range = draft ? { start: draft.start, end: draft.end } : hotspot.timeRange;
+                if (!range) return null;
+                const name = hotspot.label || hotspot.id;
                 return (
                   <div className="pne-timeline-row" key={hotspot.id}>
-                    <span>{hotspot.label || hotspot.id}</span>
-                    {range ? (
-                      <button
-                        type="button"
-                        className="pne-timeline-range"
-                        data-overrun={detailLimit !== undefined && range.end > detailLimit ? "true" : "false"}
-                        data-selected={selectedHotspotId === hotspot.id}
-                        style={{ left: (detailOrigin + range.start) * pps, width: Math.max(8, (range.end - range.start) * pps) }}
-                        onPointerDown={(event) => {
-                          if (event.button !== 0 || !detailScene) return;
+                    <span className="pne-timeline-name" title={name}>{name}</span>
+                    <button
+                      type="button"
+                      className="pne-timeline-range"
+                      data-overrun={detailLimit !== undefined && range.end > detailLimit ? "true" : "false"}
+                      data-selected={selectedHotspotId === hotspot.id || (selection?.kind === "hotspot" && selection.hotspotId === hotspot.id)}
+                      style={{ left: (detailOrigin + range.start) * pps, width: Math.max(8, (range.end - range.start) * pps) }}
+                      aria-label={`${name} ${range.start}–${range.end}`}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0 || !detailScene) return;
+                        event.stopPropagation();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const edge = event.clientX <= rect.left + 8 ? "start" : event.clientX >= rect.right - 8 ? "end" : "move";
+                        const next: Drag = {
+                          kind: "hotspot", pointerId: event.pointerId, sceneId: detailScene.id, hotspotId: hotspot.id,
+                          edge, originX: event.clientX, start: range.start, end: range.end,
+                        };
+                        dragRef.current = next;
+                        setPreview(next);
+                        onSelectHotspot(detailScene.id, hotspot.id);
+                      }}
+                      onContextMenu={(event) => {
+                        if (!detailScene) return;
+                        onSelectHotspot(detailScene.id, hotspot.id);
+                        setMenu(openMenuAt(event, [
+                          { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => onSelectHotspot(detailScene.id, hotspot.id) },
+                          { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => clearTiming(detailScene.id, hotspot.id) },
+                        ]));
+                      }}
+                      onKeyDown={(event) => {
+                        if (!detailScene) return;
+                        if (event.key === "Delete" || event.key === "Backspace") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          clearTiming(detailScene.id, hotspot.id);
+                        } else if (event.key === "F10" && event.shiftKey) {
+                          event.preventDefault();
                           event.stopPropagation();
                           const rect = event.currentTarget.getBoundingClientRect();
-                          const edge = event.clientX <= rect.left + 8 ? "start" : event.clientX >= rect.right - 8 ? "end" : "move";
-                          const next: Drag = {
-                            kind: "hotspot", pointerId: event.pointerId, sceneId: detailScene.id, hotspotId: hotspot.id,
-                            edge, originX: event.clientX, start: range.start, end: range.end,
-                          };
-                          dragRef.current = next;
-                          setPreview(next);
                           onSelectHotspot(detailScene.id, hotspot.id);
-                        }}
-                      />
-                    ) : (
-                      <button type="button" className="pne-timeline-always" onClick={() => {
-                        if (!detailScene) return;
-                        const start = roundTourTime(focus && located ? located.localTime : time);
-                        onEnd();
-                        onChange(setHotspotTimeRange(project, detailScene.id, hotspot.id, { start, end: start + 2 }));
-                        onSelectHotspot(detailScene.id, hotspot.id);
-                      }}>{t("Add timing")}</button>
-                    )}
+                          setMenu({
+                            x: rect.left,
+                            y: rect.bottom,
+                            items: [
+                              { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => onSelectHotspot(detailScene.id, hotspot.id) },
+                              { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => clearTiming(detailScene.id, hotspot.id) },
+                            ],
+                          });
+                        }
+                      }}
+                    />
                   </div>
                 );
-              })}
+              }) : null}
             </div>
             {overrun ? <p className="pne-timeline-note" role="status">{t("Some camera or hotspot times extend past a step on this scene.")}</p> : null}
           </div>
@@ -720,6 +1008,40 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       {notice ? <p className="pne-timeline-note" role="status">{notice}</p> : null}
       <p className="pne-sr-only" id={helpId}>{t("Press Space or Enter to pick up a clip, arrow keys to move, and Space or Enter to drop. Escape cancels.")}</p>
       <span className="pne-sr-only" role="status">{announcement}</span>
+      {menu ? <EditorMenu {...menu} label={t("Context menu")} onClose={() => setMenu(undefined)} /> : null}
+      {pickerOpen && overlay ? createPortal(
+        <div
+          ref={pickerRef}
+          className="pne-hotspot-picker"
+          style={pickerBox}
+          role="dialog"
+          aria-label={t("Search hotspots")}
+        >
+          <input
+            autoFocus
+            value={hotspotQuery}
+            placeholder={t("Search hotspots")}
+            aria-label={t("Search hotspots")}
+            onChange={(event) => setHotspotQuery(event.currentTarget.value)}
+          />
+          <div className="pne-hotspot-picker-list" role="listbox" aria-label={t("Search hotspots")}>
+            {filteredUntimed.length ? filteredUntimed.map((hotspot) => {
+              const name = hotspot.label || hotspot.id;
+              return (
+                <button
+                  key={hotspot.id}
+                  type="button"
+                  role="option"
+                  onClick={() => detailScene && addTiming(detailScene.id, hotspot.id)}
+                >
+                  {name}
+                </button>
+              );
+            }) : <p>{t("No matching hotspots")}</p>}
+          </div>
+        </div>,
+        overlay,
+      ) : null}
     </section>
   );
 
@@ -729,7 +1051,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     viewerRef.current?.getVideo()?.pause();
     const next: Drag = { kind: "playhead", pointerId: event.pointerId };
     dragRef.current = next;
-    const localX = event.clientX - (canvasRef.current?.getBoundingClientRect().left ?? 0);
+    const localX = trackLocalX(event.clientX, canvasRef.current);
     commitTime(localX / pps, true);
   }
 

@@ -15,6 +15,7 @@ import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { pageSectionClassName, shellClassName } from "../../ui";
 import { ExamplePageHeading } from "../ExamplePageHeading";
+import { playgroundRenderMode } from "../../viewer-mode";
 
 const sampleProjectUrl = "/fixtures/projects/editor/v4/project.json";
 
@@ -132,6 +133,7 @@ export function EditorPage() {
             geoMapSources={GEO_MAP_SOURCES}
             baseUrl={new URL(".", new URL(sampleProjectUrl, window.location.href)).href}
             locale={locale}
+            renderer={playgroundRenderMode().renderer}
             style={{ height: editorWorkspaceHeight }}
           />
         ) : (

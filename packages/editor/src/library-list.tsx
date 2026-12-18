@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
 import { IconEdit, IconPlus, IconTrash } from "./icons";
 
 export function LibrarySection({
@@ -34,6 +35,7 @@ export function LibrarySection({
               className="pne-icon-button"
               title={addLabel}
               aria-label={addLabel}
+              data-tip={addLabel}
               onClick={onAdd}
             >
               <IconPlus />
@@ -45,6 +47,7 @@ export function LibrarySection({
               className="pne-icon-button"
               title={deleteLabel}
               aria-label={deleteLabel}
+              data-tip={deleteLabel}
               onClick={onDelete}
             >
               <IconTrash />
@@ -79,8 +82,31 @@ export function LibraryRow({
   deleteLabel?: string;
   leading?: ReactNode;
 }) {
+  const [menu, setMenu] = useState<MenuState>();
+  const items = [
+    ...(onEdit && editLabel ? [{ id: "edit", label: editLabel, onSelect: onEdit }] : []),
+    ...(onDelete && deleteLabel ? [{ id: "delete", label: deleteLabel, onSelect: onDelete }] : []),
+  ];
+  const open = (event: { clientX: number; clientY: number; preventDefault: () => void; stopPropagation: () => void }) => {
+    if (!items.length) return;
+    onSelect();
+    setMenu(openMenuAt(event, items));
+  };
   return (
-    <li className="pne-row" data-selected={selected ? "true" : undefined}>
+    <li
+      className="pne-row"
+      data-selected={selected ? "true" : undefined}
+      onContextMenu={open}
+      onKeyDown={(event) => {
+        if (event.key === "F10" && event.shiftKey && items.length) {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onSelect();
+          setMenu({ x: rect.left, y: rect.bottom, items });
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
       {leading}
       <button
         type="button"
@@ -99,6 +125,7 @@ export function LibraryRow({
             className="pne-icon-button"
             title={editLabel}
             aria-label={editLabel}
+            data-tip={editLabel}
             onClick={onEdit}
           >
             <IconEdit />
@@ -110,12 +137,14 @@ export function LibraryRow({
             className="pne-icon-button"
             title={deleteLabel}
             aria-label={deleteLabel}
+            data-tip={deleteLabel}
             onClick={onDelete}
           >
             <IconTrash />
           </button>
         ) : null}
       </div>
+      {menu ? <EditorMenu {...menu} label={label} onClose={() => setMenu(undefined)} /> : null}
     </li>
   );
 }

@@ -64,6 +64,8 @@ export type PanoEditorProps = {
   onPickAsset?: (request: PanoAssetRequest) => Promise<string | undefined>;
   onPickPopupAsset?: (request: PanoPopupAssetRequest) => Promise<string | undefined>;
   locale?: "en" | "zh-CN";
+  /** Viewer backend. `webgl` forces the WebGL path; `auto` uses WebGPU when available. */
+  renderer?: "auto" | "webgl";
   className?: string;
   style?: CSSProperties & { [variable: `--pne-${string}`]: string | number };
 };

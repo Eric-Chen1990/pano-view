@@ -13,6 +13,7 @@ import { SceneSidebar, SceneSettings } from "./scene-panels";
 import { PlayerSkinPanel } from "./skin-panel";
 import { TimelineInspector } from "./tour-panel";
 import { TourTimeline, type TimelineHandle, type TimelineSelection } from "./tour-timeline";
+import { setHotspotTimeRange } from "./tour-document";
 import { emptyRehearsal, type RehearsalFrame } from "./tour-schedule";
 import {
   EditorDialog,
@@ -24,7 +25,9 @@ import {
   IconDuplicate,
   IconEdit,
   IconEye,
+  IconFolder,
   IconFullscreen,
+  IconImage,
   IconMap,
   IconMore,
   IconPlay,
@@ -109,6 +112,7 @@ import { SceneSources } from "./sources";
 import { ImportTask } from "./import-task";
 import { translator } from "./i18n";
 import { getField, setField } from "./fields";
+import { EditorMenu, type MenuState } from "./context-menu";
 import { FieldHelpProvider } from "./field-help";
 import { HotspotInspector } from "./inspector";
 import { EditorViewer, type HotspotTestRequest } from "./editor-viewer";
@@ -216,6 +220,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportedSnapshot, setExportedSnapshot] = useState<string>();
   const [timelineSelection, setTimelineSelection] = useState<TimelineSelection>();
+  const [canvasMenu, setCanvasMenu] = useState<MenuState>();
   const rehearsalRef = useRef<RehearsalFrame | null>(emptyRehearsal());
   const timelineRef = useRef<TimelineHandle>(null);
   const timelineScene = useRef<string | undefined>(undefined);
@@ -505,6 +510,8 @@ export function PanoEditor(props: PanoEditorProps) {
     timelineScene.current = id;
     setActiveId(id);
     setSelectedId(undefined);
+    setTimelineSelection(undefined);
+    timelineRef.current?.clearHotspotSelection();
   }
   function navigate(id: string) {
     const fromPlayhead = timelineScene.current === id;
@@ -516,6 +523,8 @@ export function PanoEditor(props: PanoEditorProps) {
     setTestRequest(undefined);
     setActiveId(id);
     setSelectedId(undefined);
+    setTimelineSelection(undefined);
+    timelineRef.current?.clearHotspotSelection();
     setPlacement(undefined);
     setTool(undefined);
     setDraft([]);
@@ -852,8 +861,11 @@ export function PanoEditor(props: PanoEditorProps) {
             ...scene,
             hotspots: scene.hotspots?.filter((hotspot) => hotspot.id !== dialog.id),
           }));
-          if (active?.id === dialog.sceneId && selectedId === dialog.id)
+          if (active?.id === dialog.sceneId && selectedId === dialog.id) {
             setSelectedId(undefined);
+            setTimelineSelection(undefined);
+            timelineRef.current?.clearHotspotSelection();
+          }
         } else if (dialog.target === "map") {
           const next = { ...history.current };
           delete next.map;
@@ -1373,6 +1385,12 @@ export function PanoEditor(props: PanoEditorProps) {
       event.stopPropagation();
       return;
     }
+    if (canvasMenu && event.key === "Escape") {
+      setCanvasMenu(undefined);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (dialog) {
       if (event.key === "Escape" && !busy) {
         setDialog(undefined);
@@ -1441,16 +1459,24 @@ export function PanoEditor(props: PanoEditorProps) {
       setDraft((vertices) => vertices.slice(0, -1));
     } else if (
       !preview &&
+      !busy &&
+      !tool &&
+      !placement &&
       sidebarMode === "map" &&
       selectedMapSpotId &&
-      ["Delete", "Backspace"].includes(event.key)
+      ["Delete", "Backspace"].includes(event.key) &&
+      !(event.target as HTMLElement).closest(".pne-timeline")
     ) {
       event.preventDefault();
       deleteMapSpot(selectedMapSpotId);
     } else if (
       !preview &&
+      !busy &&
+      !tool &&
+      !placement &&
       selected &&
-      ["Delete", "Backspace"].includes(event.key)
+      ["Delete", "Backspace"].includes(event.key) &&
+      !(event.target as HTMLElement).closest(".pne-timeline")
     ) {
       event.preventDefault();
       requestDeleteHotspot();
@@ -1646,21 +1672,29 @@ export function PanoEditor(props: PanoEditorProps) {
           <div className="pne-toolbar-group pne-wide-only" role="group" aria-label={t("File")}>
             <button
               type="button"
+              className="pne-icon-button"
               disabled={busy}
+              title={t("Open directory")}
+              aria-label={t("Open directory")}
+              data-tip={t("Open directory")}
               onClick={() => directoryRef.current?.click()}
             >
-              {t("Open directory")}
+              <IconFolder />
             </button>
             {props.onImportPanorama && !localSession ? (
               <button
                 type="button"
+                className="pne-icon-button"
                 disabled={busy}
+                title={t("Import image")}
+                aria-label={t("Import image")}
+                data-tip={t("Import image")}
                 onClick={() => {
                   importTarget.current = undefined;
                   importRef.current?.click();
                 }}
               >
-                {t("Import image")}
+                <IconImage />
               </button>
             ) : null}
           </div>
@@ -1671,6 +1705,7 @@ export function PanoEditor(props: PanoEditorProps) {
               disabled={!history.past.length || preview}
               title={`${t("Undo")} (Ctrl/⌘Z)`}
               aria-label={t("Undo")}
+              data-tip={`${t("Undo")} (Ctrl/⌘Z)`}
               onClick={() => undo()}
             >
               <IconUndo />
@@ -1681,6 +1716,7 @@ export function PanoEditor(props: PanoEditorProps) {
               disabled={!history.future.length || preview}
               title={`${t("Redo")} (Ctrl/⌘⇧Z)`}
               aria-label={t("Redo")}
+              data-tip={`${t("Redo")} (Ctrl/⌘⇧Z)`}
               onClick={() => undo(true)}
             >
               <IconRedo />
@@ -1689,19 +1725,22 @@ export function PanoEditor(props: PanoEditorProps) {
           <div className="pne-toolbar-group" role="group" aria-label={t("View")}>
             <button
               type="button"
+              className="pne-icon-button"
               disabled={!project.scenes.length}
               aria-pressed={preview}
               title={t("Preview")}
+              aria-label={t("Preview")}
+              data-tip={t("Preview")}
               onClick={() => enterPreview()}
             >
               <IconEye />
-              {t("Preview")}
             </button>
             <button
               type="button"
               className="pne-icon-button"
               title={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
               aria-label={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+              data-tip={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
               onClick={() => void toggleFullscreen()}
             >
               <IconFullscreen />
@@ -1753,6 +1792,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 aria-expanded={moreOpen}
                 title={t("More")}
                 aria-label={t("More")}
+                data-tip={t("More")}
                 onClick={() => setMoreOpen((open) => !open)}
               >
                 <IconMore />
@@ -2277,14 +2317,7 @@ export function PanoEditor(props: PanoEditorProps) {
               >
                 {t("Add hotspot")}
               </button>
-              {tool ? (
-                <>
-                  <span className="pne-tool-kind">{t(tool)}</span>
-                  <button type="button" onClick={cancelPlacement}>
-                    {t("Cancel placement")}
-                  </button>
-                </>
-              ) : null}
+              {tool ? <span className="pne-tool-kind">{t(tool)}</span> : null}
               {!inspectorOpen ? (
                 <button type="button" onClick={() => setInspectorOpen(true)}>{t("Properties")}</button>
               ) : null}
@@ -2311,6 +2344,25 @@ export function PanoEditor(props: PanoEditorProps) {
             viewerRef={viewerRef}
             onActive={navigate}
             onSelect={selectHotspot}
+            onHotspotContextMenu={(id, event) => {
+              if (preview || busy || dialog || tool || placement) return;
+              const hotspot = active?.hotspots?.find((item) => item.id === id);
+              if (!hotspot || !active) return;
+              if (!("clientX" in event.nativeEvent)) return;
+              selectHotspot(id);
+              const name = hotspot.label || hotspot.id;
+              setCanvasMenu({
+                x: event.nativeEvent.clientX,
+                y: event.nativeEvent.clientY,
+                items: [
+                  { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => editHotspot(id) },
+                  hotspot.timeRange
+                    ? { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => { end(); publish(setHotspotTimeRange(history.current, active.id, id, undefined)); } }
+                    : { id: "timing", label: `${t("Add timing")}: ${name}`, onSelect: () => timelineRef.current?.addHotspotTiming(active.id, id) },
+                  { id: "delete", label: `${t("Delete hotspot")}: ${name}`, onSelect: () => requestDeleteHotspot(id) },
+                ],
+              });
+            }}
             onUpdate={patchHotspot}
             onBegin={begin}
             onEnd={end}
@@ -2483,7 +2535,11 @@ export function PanoEditor(props: PanoEditorProps) {
                       className="pne-icon-button"
                       title={t("Back to scene")}
                       aria-label={t("Back to scene")}
-                      onClick={() => setSelectedId(undefined)}
+                      onClick={() => {
+                        setSelectedId(undefined);
+                        setTimelineSelection(undefined);
+                        timelineRef.current?.clearHotspotSelection();
+                      }}
                     >
                       <IconBack />
                     </button>
@@ -2570,6 +2626,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 onEnd={end}
                 getView={() => viewerRef.current?.getView()}
                 onSelect={setTimelineSelection}
+                onAddTiming={(sceneId, hotspotId) => timelineRef.current?.addHotspotTiming(sceneId, hotspotId)}
                 t={t}
               />
             ) : null}
@@ -2838,6 +2895,7 @@ export function PanoEditor(props: PanoEditorProps) {
           setLinkSource(undefined);
         }}
       /> : null}
+        {canvasMenu ? <EditorMenu {...canvasMenu} label={t("Context menu")} onClose={() => setCanvasMenu(undefined)} /> : null}
       </FieldHelpProvider>
     </div>
   );

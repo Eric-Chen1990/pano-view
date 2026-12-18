@@ -14,6 +14,7 @@ import {
   PolylineHotspot,
   PortalHotspot,
   type HotspotCornersChangeEvent,
+  type HotspotInteractionEvent,
   type HotspotPosition,
   type ProjectHotspotDefinition,
 } from "@ericchen1990/pano-view";
@@ -32,6 +33,7 @@ type Props = {
   draft: HotspotPosition[];
   draftKind?: "polygon" | "polyline";
   onSelect: (id: string) => void;
+  onContextMenu?: (id: string, event: HotspotInteractionEvent) => void;
   onUpdate: (
     id: string,
     patch: HotspotGeometryPatch,
@@ -61,6 +63,7 @@ export const HotspotLayer = memo(function HotspotLayer({
   draft,
   draftKind,
   onSelect,
+  onContextMenu,
   onUpdate,
   onBegin,
   onEnd,
@@ -120,6 +123,10 @@ export const HotspotLayer = memo(function HotspotLayer({
           pointerEvents: "auto" as const,
           draggable: !drawing,
           onClick: () => onSelect(hotspot.id),
+          onContextMenu: (event: HotspotInteractionEvent) => {
+            onSelect(hotspot.id);
+            onContextMenu?.(hotspot.id, event);
+          },
           onDragStart: () => {
             onSelect(hotspot.id);
             onBegin();
