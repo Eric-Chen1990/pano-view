@@ -900,6 +900,61 @@ test("lazy subscriptions cancel only after the last caller leaves", async (t) =>
   assert.equal(project.cachedSceneCount(), 1);
 });
 
+test("cancelling the only caller lets an immediate retry load the same scene", async () => {
+  const project = await loadPanoProject({
+    schemaVersion: 1,
+    scenes: [{ id: "entrance", source: { viewerConfig: cube } }],
+  }, { baseUrl: "https://localhost/map", mode: "lazy" }) as LazyPanoProject;
+  const firstController = new AbortController();
+  const first = project.loadScene("entrance", { signal: firstController.signal });
+  firstController.abort();
+  const retryController = new AbortController();
+  const retry = project.loadScene("entrance", { signal: retryController.signal });
+  const [firstResult, retryResult] = await Promise.allSettled([first, retry]);
+  assert.equal(firstResult.status, "rejected");
+  assert.ok(firstResult.status === "rejected" && errorCode("ABORTED")(firstResult.reason));
+  assert.equal(retryController.signal.aborted, false);
+  assert.equal(retryResult.status, "fulfilled");
+  if (retryResult.status === "fulfilled") assert.equal(retryResult.value.scene.id, "entrance");
+  assert.equal(project.cachedSceneCount(), 1);
+});
+
+test("a cancelled description cannot reject or replace its successor", async (t) => {
+  let calls = 0;
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  t.mock.method(globalThis, "fetch", async () => {
+    calls += 1;
+    await gate;
+    return json({ schemaVersion: 1, ...cube });
+  });
+  const project = await loadPanoProject({
+    schemaVersion: 1,
+    scenes: [
+      { id: "0", source: { viewerUrl: "0/viewer.json" } },
+      { id: "1", source: { viewerUrl: "1/viewer.json" } },
+    ],
+  }, { baseUrl: "https://cdn.test/", mode: "lazy" }) as LazyPanoProject;
+  const controller = new AbortController();
+  const cancelled = project.loadScene("0", { signal: controller.signal });
+  controller.abort();
+  const first = project.loadScene("0");
+  const second = project.loadScene("0");
+  assert.equal(calls, 2);
+  release?.();
+  await assert.rejects(cancelled, errorCode("ABORTED"));
+  const [firstScene, secondScene] = await Promise.all([first, second]);
+  assert.equal(firstScene.scene.id, "0");
+  assert.equal(secondScene, firstScene);
+  calls = 0;
+  assert.equal((await project.loadScene("0")).scene.id, "0");
+  assert.equal((await project.loadScene("1")).scene.id, "1");
+  assert.equal(calls, 1);
+  assert.equal(project.cachedSceneCount(), 2);
+});
+
 test("a queued description is dropped when its only caller cancels", async (t) => {
   let calls = 0;
   const pending: Array<() => void> = [];

@@ -101,37 +101,46 @@ export function FloorPlanTour() {
   if (!project || !activeSceneId || !map) return <p role="status">Loading tour…</p>;
 
   return (
-    <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      <ProjectScenes
-        project={project}
-        activeSceneId={activeSceneId}
-        onActiveSceneIdChange={setActiveSceneId}
-        prefetchSceneIds={nextId ? [nextId] : undefined}
-        reloadKey={reloadKey}
-        transition="dissolve"
-        onSceneReady={(id) => {
-          setPreviewFloorId(undefined);
-          if (!route || route[step + 1] !== id) return;
-          setStep((current) => current + 1);
-        }}
-      />
-      <PanoOverlay>
-        <PanoMapOverlay
-          map={map}
+    <div>
+      <div>
+        {project.floors?.map((floor) => (
+          <button key={floor.id} type="button" onClick={() => setPreviewFloorId(floor.id === scene?.floorId ? undefined : floor.id)}>
+            {floor.title ?? floor.id}
+          </button>
+        ))}
+      </div>
+      <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+        <ProjectScenes
+          project={project}
           activeSceneId={activeSceneId}
-          presentation="${presentation}"
-          anchor={{ align: "${align}"${isOverlayCorner(align) ? `, axis: "${axis}"` : ""}, inset: 16 }}
-          width={${width}}
-          height={${height}}
-          dialogWidth={640}
-          dialogHeight={480}
-          onSelectScene={setActiveSceneId}
-${customToggle ? `          toggle={{
-            style: { background: "#0c4a6e", color: "#7dd3fc", border: "1px solid #7dd3fc" },
-            icon: ({ collapsed }) => (collapsed ? "+" : "–"),
+          onActiveSceneIdChange={setActiveSceneId}
+          prefetchSceneIds={nextId ? [nextId] : undefined}
+          reloadKey={reloadKey}
+          transition="dissolve"
+          onSceneReady={(id) => {
+            setPreviewFloorId(undefined);
+            if (!route || route[step + 1] !== id) return;
+            setStep((current) => current + 1);
           }}
-` : ""}        />
-      </PanoOverlay>
+        />
+        <PanoOverlay>
+          <PanoMapOverlay
+            map={map}
+            activeSceneId={activeSceneId}
+            presentation="${presentation}"
+            anchor={{ align: "${align}"${isOverlayCorner(align) ? `, axis: "${axis}"` : ""}, inset: 16 }}
+            width={${width}}
+            height={${height}}
+            dialogWidth={640}
+            dialogHeight={480}
+            onSelectScene={setActiveSceneId}
+${presentation === "panel" && customToggle ? `            toggle={{
+              style: { background: "#0c4a6e", color: "#7dd3fc", border: "1px solid #7dd3fc" },
+              icon: ({ collapsed }) => (collapsed ? "+" : "–"),
+            }}
+` : ""}          />
+        </PanoOverlay>
+      </PanoViewer>
       <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       {matches.map((entry) => (
         <button key={entry.id} type="button" onClick={() => {
@@ -143,7 +152,7 @@ ${customToggle ? `          toggle={{
       ))}
       <button type="button" disabled={!nextId} onClick={() => nextId && setActiveSceneId(nextId)}>Next step</button>
       <button type="button" onClick={() => setReloadKey((value) => value + 1)}>Retry step</button>
-    </PanoViewer>
+    </div>
   );
 }`;
 }
@@ -182,7 +191,6 @@ export function MapPage() {
         if (controller.signal.aborted) return;
         setProject(loaded);
         setActiveSceneId(loaded.initialSceneId);
-        setStatus("Ready");
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -191,8 +199,11 @@ export function MapPage() {
     return () => controller.abort();
   }, []);
 
-  const active = project?.sceneIndex.find((scene) => scene.id === activeSceneId);
-  const shownFloorId = previewFloorId ?? active?.floorId;
+  const locatedSceneId = failedSceneId && readySceneId && failedSceneId === activeSceneId
+    ? readySceneId
+    : activeSceneId;
+  const located = project?.sceneIndex.find((scene) => scene.id === locatedSceneId);
+  const shownFloorId = previewFloorId ?? located?.floorId;
   const map = project ? projectFloorMap(project, shownFloorId) : undefined;
   const zones = useMemo(() => {
     const values = new Set<string>();
@@ -206,8 +217,8 @@ export function MapPage() {
   const destination = route?.path[route.path.length - 1];
 
   function guideTo(targetId: string) {
-    if (!project || !activeSceneId) return;
-    const path = findProjectScenePath(project, activeSceneId, targetId);
+    if (!project || !locatedSceneId) return;
+    const path = findProjectScenePath(project, locatedSceneId, targetId);
     if (!path) {
       setRoute(null);
       setRouteNote("Unreachable");
@@ -218,19 +229,24 @@ export function MapPage() {
       setRouteNote("Already there");
       return;
     }
+    setActiveSceneId(locatedSceneId);
     setFailedSceneId(undefined);
     setRoute({ path, step: 0 });
     setRouteNote("Route ready");
   }
 
-  function skipFailedStep() {
-    if (!project || !readySceneId || !destination || !failedSceneId) return;
+  function replacementRoute() {
+    if (!project || !route || !readySceneId || !failedSceneId || !destination) return null;
+    if (failedSceneId === readySceneId || failedSceneId === destination || !route.path.includes(failedSceneId)) return null;
     const path = findProjectScenePath(project, readySceneId, destination, { avoid: [failedSceneId] });
-    if (!path || path.length < 2) {
-      setRoute(null);
-      setRouteNote("Unreachable");
-      return;
-    }
+    return path && path.length >= 2 ? path : null;
+  }
+
+  function skipFailedStep() {
+    const path = replacementRoute();
+    if (!path || !readySceneId) return;
+    setActiveSceneId(readySceneId);
+    setFailedSceneId(undefined);
     setRoute({ path, step: 0 });
     setRouteNote("Route updated");
   }
@@ -257,7 +273,7 @@ export function MapPage() {
                     type="button"
                     className={cn(segmentedButtonClassName, shownFloorId === floor.id && segmentedButtonActiveClassName)}
                     aria-pressed={shownFloorId === floor.id}
-                    onClick={() => setPreviewFloorId(floor.id === active?.floorId ? undefined : floor.id)}
+                    onClick={() => setPreviewFloorId(floor.id === located?.floorId ? undefined : floor.id)}
                   >{floor.title ?? floor.id}</button>
                 ))}
               </div></div>
@@ -280,7 +296,7 @@ export function MapPage() {
               <div className={controlLabelClassName}>{t("Route")}<div className="flex flex-wrap gap-1.5">
                 <button type="button" className={segmentedButtonClassName} disabled={!nextId} onClick={() => nextId && setActiveSceneId(nextId)}>{t("Next step")}</button>
                 <button type="button" className={segmentedButtonClassName} onClick={() => setReloadKey((value) => value + 1)}>{t("Retry step")}</button>
-                <button type="button" className={segmentedButtonClassName} disabled={!failedSceneId} onClick={skipFailedStep}>{t("Skip step")}</button>
+                <button type="button" className={segmentedButtonClassName} disabled={!replacementRoute()} onClick={skipFailedStep}>{t("Skip step")}</button>
                 <button type="button" className={segmentedButtonClassName} disabled={!route} onClick={() => { setRoute(null); setRouteNote(""); }}>{t("Cancel route")}</button>
               </div>
               {route ? <p className="m-0 normal-case tracking-normal">{t("Step {current} of {total}", { current: route.step + 1, total: route.path.length })}</p> : null}
@@ -293,28 +309,28 @@ export function MapPage() {
                 ))}
               </div></div>
             </div>
-            <details className="border-b border-line">
-              <summary className="px-6 py-4">{t("Placement and appearance")}</summary>
-              <div className={pageControlsClassName}>
-                {presentation === "panel" ? (
+            {presentation === "panel" ? (
+              <details className="border-b border-line">
+                <summary className="px-6 py-4">{t("Placement and appearance")}</summary>
+                <div className={pageControlsClassName}>
                   <div className={controlLabelClassName}>{t("Align")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map align")}>
                     {PANO_OVERLAY_ALIGNS.map((value) => (
                       <button key={value} type="button" className={cn(segmentedButtonClassName, align === value && segmentedButtonActiveClassName)} aria-pressed={align === value} onClick={() => setAlign(value)}>{t(value)}</button>
                     ))}
                   </div></div>
-                ) : null}
-                {presentation === "panel" && isOverlayCorner(align) ? (
-                  <div className={controlLabelClassName}>{t("Axis")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map axis")}>
-                    {(["horizontal", "vertical"] as const).map((value) => (
-                      <button key={value} type="button" className={cn(segmentedButtonClassName, axis === value && segmentedButtonActiveClassName)} aria-pressed={axis === value} onClick={() => setAxis(value)}>{t(value)}</button>
-                    ))}
+                  {isOverlayCorner(align) ? (
+                    <div className={controlLabelClassName}>{t("Axis")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map axis")}>
+                      {(["horizontal", "vertical"] as const).map((value) => (
+                        <button key={value} type="button" className={cn(segmentedButtonClassName, axis === value && segmentedButtonActiveClassName)} aria-pressed={axis === value} onClick={() => setAxis(value)}>{t(value)}</button>
+                      ))}
+                    </div></div>
+                  ) : null}
+                  <div className={controlLabelClassName}>{t("Edge tab")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map edge tab")}>
+                    <button type="button" className={cn(segmentedButtonClassName, customToggle && segmentedButtonActiveClassName)} aria-pressed={customToggle} onClick={() => setCustomToggle((value) => !value)}>{t("Custom toggle")}</button>
                   </div></div>
-                ) : null}
-                <div className={controlLabelClassName}>{t("Edge tab")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map edge tab")}>
-                  <button type="button" className={cn(segmentedButtonClassName, customToggle && segmentedButtonActiveClassName)} aria-pressed={customToggle} onClick={() => setCustomToggle((value) => !value)}>{t("Custom toggle")}</button>
-                </div></div>
-              </div>
-            </details>
+                </div>
+              </details>
+            ) : null}
             <PanoViewer style={{ height: playgroundViewerHeight }}>
               <ProjectScenes
                 project={project}
@@ -328,8 +344,14 @@ export function MapPage() {
                   setPreviewFloorId(undefined);
                   setFailedSceneId(undefined);
                   setStatus(message("Ready: {scene}", { scene: id }));
-                  if (!route || !project) return;
-                  if (id === route.path[route.step]) return;
+                  if (!route || !project) {
+                    setRouteNote("");
+                    return;
+                  }
+                  if (id === route.path[route.step]) {
+                    setRouteNote((current) => current === "Route failed" ? "" : current);
+                    return;
+                  }
                   if (id === route.path[route.step + 1]) {
                     setRoute({ ...route, step: route.step + 1 });
                     setRouteNote("");
@@ -347,7 +369,7 @@ export function MapPage() {
                 }}
                 onTransitionError={(event) => {
                   setFailedSceneId(event.sceneId);
-                  setRouteNote("Route failed");
+                  setRouteNote(route ? "Route failed" : "");
                   setStatus(message("Could not open {scene}", { scene: event.sceneId }));
                 }}
               />
@@ -355,7 +377,7 @@ export function MapPage() {
                 <PanoMapOverlay
                   key={`${presentation}:${shownFloorId ?? ""}`}
                   map={map}
-                  activeSceneId={activeSceneId}
+                  activeSceneId={locatedSceneId ?? activeSceneId}
                   presentation={presentation}
                   anchor={{ align, ...(isOverlayCorner(align) ? { axis } : {}), inset: 16 }}
                   width={presentation === "dialog" ? 52 : 260}
@@ -365,10 +387,13 @@ export function MapPage() {
                   title={project.floors?.find((floor) => floor.id === shownFloorId)?.title}
                   onSelectScene={(sceneId) => {
                     setPreviewFloorId(undefined);
+                    setFailedSceneId(undefined);
                     setActiveSceneId(sceneId);
+                    setRouteNote((current) =>
+                      current === "Route failed" || current === "Unreachable" || current === "Already there" ? "" : current);
                     setStatus(message("Map selected: {scene}", { scene: sceneId }));
                   }}
-                  toggle={customToggle ? {
+                  toggle={presentation === "panel" && customToggle ? {
                     style: { background: "#0c4a6e", color: "#7dd3fc", border: "1px solid #7dd3fc" },
                     icon: ({ collapsed }) => (collapsed ? "+" : "–"),
                   } : undefined}

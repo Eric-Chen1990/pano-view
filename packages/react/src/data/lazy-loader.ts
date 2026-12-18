@@ -130,10 +130,12 @@ export function mountLazyProject(
     if (!job.started) {
       const queued = queue.indexOf(job);
       if (queued >= 0) queue.splice(queued, 1);
-      jobs.delete(job.id);
+      if (jobs.get(job.id) === job) jobs.delete(job.id);
       return;
     }
     job.controller.abort();
+    // Drop the cancelled task before its work settles so a replacement cannot join it.
+    if (jobs.get(job.id) === job) jobs.delete(job.id);
   };
 
   const promote = (job: Job) => {
@@ -196,7 +198,7 @@ export function mountLazyProject(
           external?.removeEventListener("abort", cancelExternal);
           if (job.priority === "foreground") activeForeground -= 1;
           else activeBackground -= 1;
-          jobs.delete(id);
+          if (jobs.get(id) === job) jobs.delete(id);
           pump();
         }
       })();
