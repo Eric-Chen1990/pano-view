@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import {
   cp,
   mkdtemp,
@@ -18,18 +18,25 @@ import { fileURLToPath } from "node:url";
 const editor = fileURLToPath(new URL("..", import.meta.url));
 const viewer = fileURLToPath(new URL("../../react", import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), "pano-editor-consumer-"));
-const pnpmCli = join(
-  dirname(
-    realpathSync(
-      execFileSync("sh", ["-c", "command -v pnpm"], { encoding: "utf8" }).trim(),
-    ),
-  ),
-  "bin/pnpm.mjs",
+const pnpmCommand = execFileSync("sh", ["-c", "command -v pnpm"], {
+  encoding: "utf8",
+}).trim();
+const pnpmResolved = realpathSync(pnpmCommand);
+// Homebrew pnpm 12's bin is a shebang-less shell script. macOS returns ENOEXEC
+// when Node spawns it, so run the package's bin/pnpm.mjs. pnpm 10's npm bin is
+// bin/pnpm.cjs. action-setup's self-update binary is PNPM_HOME/bin/pnpm and
+// must be executed itself; it has no sibling bin/pnpm.mjs.
+const pnpmScript = [join(dirname(pnpmResolved), "bin/pnpm.mjs"), pnpmResolved].find(
+  (candidate) =>
+    (candidate.endsWith(".mjs") || candidate.endsWith(".cjs")) &&
+    existsSync(candidate),
 );
 const run = (command, args, cwd = directory) => {
   const invocation =
     command === "pnpm"
-      ? [process.execPath, [pnpmCli, ...args]]
+      ? pnpmScript
+        ? [process.execPath, [pnpmScript, ...args]]
+        : [pnpmCommand, args]
       : [command, args];
   return execFileSync(invocation[0], invocation[1], {
     cwd,
