@@ -57,6 +57,15 @@ test("a static clock does not advance while paused", () => {
   assert.equal(clock.read(), 2.5);
   clock.seek(0.25);
   assert.equal(clock.read(), 0.25);
+  clock.pause();
+  now = 40_000;
+  clock.seek(0);
+  assert.equal(clock.read(), 0);
+  now = 48_000;
+  assert.equal(clock.read(), 0);
+  clock.resume();
+  now = 49_500;
+  assert.equal(clock.read(), 1.5);
 });
 
 test("tour steps wait for arrival, ignore stale ticks, and stop on a manual exit", () => {

@@ -1,4 +1,4 @@
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import {
   createContext,
   useContext,
@@ -101,6 +101,7 @@ export function GuidedTourDriver({
   bridgeRef,
   children,
 }: GuidedTourDriverProps & { children?: ReactNode }) {
+  const invalidate = useThree((state) => state.invalidate);
   const scenesHost = useContext(ScenesHostContext);
   const videoHost = useContext(PanoVideoHostContext);
   const controls = useContext(PanoramaViewContext);
@@ -281,8 +282,9 @@ export function GuidedTourDriver({
   useEffect(() => {
     const active = state.status === "playing" && state.pendingSceneId === null;
     if (active && scene?.type !== "video") {
-      clock.current.seek(state.time);
+      clock.current.seek(timeRef.current);
       clock.current.resume();
+      invalidate();
     } else {
       clock.current.pause();
     }
@@ -303,7 +305,7 @@ export function GuidedTourDriver({
       expectingPlay.current = false;
       video.pause();
     }
-  }, [scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, state.time, videoHost]);
+  }, [invalidate, scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, state.time, videoHost]);
 
   usePanoEvents({
     onViewInteractionStart: () => dispatch({ type: "pause" }),
@@ -340,6 +342,7 @@ export function GuidedTourDriver({
     if (after.status !== "playing" || after.pendingSceneId || vrMode === "webxr") return;
     const sample = sampleSceneKeyframes(active.timeline?.keyframes ?? [], after.time);
     if (sample) controls?.current?.setView(sample, { immediate: true });
+    if (active.type !== "video") invalidate();
   });
 
   const clockApi = useMemo(() => ({

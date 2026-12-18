@@ -16,10 +16,10 @@ export function createStepClock(now: () => number = () => performance.now()) {
       pausedAt = null;
     },
     seek(seconds: number) {
-      const frozen = pausedAt !== null;
+      const stamp = now();
       skipped = 0;
-      origin = (pausedAt ?? now()) - Math.max(0, seconds) * 1000;
-      if (frozen) pausedAt = now();
+      origin = stamp - Math.max(0, seconds) * 1000;
+      if (pausedAt !== null) pausedAt = stamp;
     },
     get paused() {
       return pausedAt !== null;

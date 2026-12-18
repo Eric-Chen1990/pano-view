@@ -11,8 +11,10 @@ import {
   parsePanoProject,
   type LoadedPanoProject,
   type PanoProjectDefinition,
+  usePanoViewer,
 } from "@ericchen1990/pano-view";
 import { CUBE_VIEWER_CONFIG, SPACE_WALK_MP4, SPACE_WALK_POSTER } from "../../constants";
+import { playgroundRenderMode, useReportedRendererBackend } from "../../viewer-mode";
 import { ExampleCode } from "../ExampleCode";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
@@ -152,6 +154,9 @@ export function GuidedTour() {
 
 export function GuidedTourPage() {
   const { t } = usePlaygroundLanguage();
+  const viewer = usePanoViewer();
+  const renderMode = playgroundRenderMode();
+  useReportedRendererBackend(viewer);
   const [firstDuration, setFirstDuration] = useState(6);
   const definition = useMemo(() => tourProject(firstDuration), [firstDuration]);
   const [project, setProject] = useState<LoadedPanoProject>();
@@ -205,7 +210,12 @@ export function GuidedTourPage() {
         </label>
         {error ? <p role="alert">{error}</p> : null}
         {project ? (
-          <PanoViewer style={{ height: playgroundViewerHeight }}>
+          <PanoViewer
+            ref={viewer.ref}
+            renderer={renderMode.renderer}
+            frameloop={renderMode.frameloop}
+            style={{ height: playgroundViewerHeight }}
+          >
             <ProjectScenes project={project} transition="dissolve" />
             <PanoOverlay>
               <PanoTourControls />
