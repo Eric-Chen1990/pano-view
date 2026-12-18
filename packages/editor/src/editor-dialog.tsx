@@ -5,6 +5,7 @@ import { hotspotKinds, type HotspotKind } from "./document";
 import type { Translate } from "./i18n";
 import { errorMessage } from "./errors";
 import { matchesLocalMedia, mediaAccept, selectLocalMedia, type LocalMediaKind } from "./local-media";
+import type { SiteExportImpact } from "./site-export";
 
 const mediaDropLabels: Record<LocalMediaKind, string> = {
   image: "Drop an image here",
@@ -32,7 +33,8 @@ export type EditorDialogState =
   | { kind: "source"; replace?: string; url: string; root: string }
   | { kind: "delete"; target: "scene"; id: string; title: string; hotspotCount: number }
   | { kind: "delete"; target: "hotspot"; id: string; sceneId: string; title: string; sceneTitle: string }
-  | { kind: "delete"; target: "map" | "geoMap"; title: string; spotCount: number };
+  | { kind: "delete"; target: "map" | "geoMap"; title: string; spotCount: number }
+  | { kind: "exportSite"; impacts: readonly SiteExportImpact[] };
 
 export function EditorDialog({
   dialog,
@@ -92,10 +94,16 @@ export function EditorDialog({
       <div
         ref={elementRef}
         className="pne-modal"
-        role={dialog.kind === "delete" ? "alertdialog" : "dialog"}
+        role={dialog.kind === "delete" || dialog.kind === "exportSite" ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={dialog.kind === "delete" ? `${helpId}-delete` : undefined}
+        aria-describedby={
+          dialog.kind === "delete"
+            ? `${helpId}-delete`
+            : dialog.kind === "exportSite"
+              ? `${helpId}-export-site`
+              : undefined
+        }
         onDragOver={mediaKind ? (event) => {
           if (!hasDraggedFiles(event.dataTransfer)) return;
           event.preventDefault();
@@ -122,15 +130,17 @@ export function EditorDialog({
               ? "Choose scenes"
               : dialog.kind === "asset"
                 ? dialog.title
-                : dialog.kind === "delete"
-                  ? dialog.target === "scene"
-                    ? "Delete scene?"
-                    : dialog.target === "hotspot"
-                      ? "Delete hotspot?"
-                      : dialog.target === "map"
-                        ? "Remove floor plan?"
-                        : "Remove online map?"
-                  : "Scene source",
+                : dialog.kind === "exportSite"
+                  ? "Export static site?"
+                  : dialog.kind === "delete"
+                    ? dialog.target === "scene"
+                      ? "Delete scene?"
+                      : dialog.target === "hotspot"
+                        ? "Delete hotspot?"
+                        : dialog.target === "map"
+                          ? "Remove floor plan?"
+                          : "Remove online map?"
+                    : "Scene source",
           )}
         </h2>
         <div className="pne-modal-body">
@@ -362,6 +372,36 @@ export function EditorDialog({
                 <p>{t("spots")}: {dialog.spotCount}</p>
               </>}
             </div>
+          ) : dialog.kind === "exportSite" ? (
+            <div className="pne-delete-details" id={`${helpId}-export-site`}>
+              <p>{t("These host-owned features stay in the project data, but the standalone player cannot run them:")}</p>
+              <ul className="pne-export-site-impacts">
+                {dialog.impacts.map((impact) => (
+                  <li
+                    key={
+                      impact.kind === "geoMap"
+                        ? "geoMap"
+                        : `${impact.scene}/${impact.hotspot}/${impact.trigger}/${impact.actionId}`
+                    }
+                  >
+                    {impact.kind === "geoMap"
+                      ? t(
+                          "Online map points stay in the project, but basemap providers are not included. The standalone player hides the online map.",
+                        )
+                      : `${impact.scene} / ${impact.hotspot} / ${t(
+                          impact.trigger === "click"
+                            ? "Click"
+                            : impact.trigger === "pointerenter"
+                              ? "Pointer enter"
+                              : "Pointer leave",
+                        )}: ${t("Custom action")} "${impact.actionId}" — ${t(
+                          "will not run in the standalone player.",
+                        )}`}
+                  </li>
+                ))}
+              </ul>
+              <p>{t("Continue to download a site ZIP you can upload to any HTTP(S) static host. Project data is public with the site. Opening index.html as a local file is not supported.")}</p>
+            </div>
           ) : online && dialog.kind === "source" ? (
             <>
               <div className="pne-source-help" id={`${helpId}-online`}>
@@ -431,6 +471,8 @@ export function EditorDialog({
                     : dialog.target === "map"
                       ? "Remove floor plan"
                       : "Remove online map"
+                : dialog.kind === "exportSite"
+                ? "Export static site"
                 : dialog.kind === "source"
                 ? (dialog.replace ? "Replace source" : "Add online scene")
                 : dialog.kind === "portal" ? "Place portal"

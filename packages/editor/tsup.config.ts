@@ -15,6 +15,7 @@ export default defineConfig({
     "@ericchen1990/pano-view/ui",
   ],
   sourcemap: true,
-  splitting: false,
+  // Keep the editor entry lean; project packaging and player assets load on demand.
+  splitting: true,
   outExtension: ({ format }) => ({ js: format === "esm" ? ".mjs" : ".cjs" }),
 });

@@ -1,6 +1,6 @@
 {
   "name": "@ericchen1990/pano-editor",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "description": "Embeddable React tour editor with local project editing and host-owned conversion.",
   "license": "MIT",
   "author": "Eric Chen",
@@ -35,19 +35,27 @@
     "react-dom": "^19.0.0"
   },
   "scripts": {
-    "build": "tsup && node -e \"require('node:fs').copyFileSync('src/styles.css', 'dist/styles.css')\"",
-    "typecheck": "tsc --noEmit",
-    "test": "pnpm --filter @ericchen1990/pano-view build && tsup --config test/tsup.config.ts && node --test .test-dist/*.js",
+    "build:player": "node scripts/build-player.mjs",
+    "build": "pnpm run build:player && tsup && node -e \"require('node:fs').copyFileSync('src/styles.css', 'dist/styles.css')\"",
+    "typecheck": "pnpm run build:player && tsc --noEmit",
+    "test": "pnpm --filter @ericchen1990/pano-view build && pnpm run build:player && tsup --config test/tsup.config.ts && node --test .test-dist/*.js",
     "pack:check": "pnpm pack --dry-run && node test/pack-smoke.mjs"
   },
   "devDependencies": {
     "@ericchen1990/pano-view": "workspace:*",
+    "@react-three/drei": "^10.0.0",
+    "@react-three/fiber": "^9.7.0",
+    "@react-three/xr": "^6.6.30",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.185.0",
+    "@vitejs/plugin-react": "^5.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "three": "^0.185.1",
     "tsup": "^8.5.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^7.3.6"
   },
   "publishConfig": {
     "access": "public"

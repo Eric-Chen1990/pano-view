@@ -684,6 +684,17 @@
 .pne-delete-details p {
   color: var(--pne-muted);
 }
+.pne-export-site-impacts {
+  margin: 0;
+  padding-left: 1.25em;
+  display: grid;
+  gap: 8px;
+  color: var(--pne-text);
+}
+.pne-alert.pne-export-notice {
+  background: #13262b;
+  color: var(--pne-text);
+}
 .pne-root button.pne-danger {
   background: #3c211b;
   border-color: #ffb199;

@@ -4,7 +4,7 @@ import { mediaControllers } from "../controls/media";
 import { usePanoMediaController } from "../controls/media";
 import type { PanoMediaController } from "../controls/actions";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   CanvasTexture,
   ClampToEdgeWrapping,
@@ -17,6 +17,8 @@ import {
 } from "three";
 import { HotspotMediaPlane } from "./hotspot-media-plane";
 import { usePanoMediaActivationIntent } from "../media-activation";
+import { applyVideoRecovery } from "../media-recovery";
+import { MediaRecoveryContext } from "../media-recovery-context";
 import { useVideoFrameRender } from "../video/frame-render";
 import {
   applyInlineVideoPlayback,
@@ -215,6 +217,7 @@ function useVideoResource({
   | "src"
 >) {
   const gl = useThree((state) => state.gl);
+  const mediaRecovery = useContext(MediaRecoveryContext);
   const [resource, setResource] = useState<VideoResource | null>(null);
   const preloadRef = useRef(preload);
   preloadRef.current = preload;
@@ -281,12 +284,33 @@ function useVideoResource({
     video.addEventListener("pause", handlePause);
     video.addEventListener("play", handlePlay);
     mountTextureVideo(video, gl.domElement);
+    const recovery = mediaRecovery?.peek(`video-hotspot:${id}`) ?? null;
+    if (recovery) applyVideoRecovery(video, recovery);
+    const clearRecovery = window.setTimeout(() => mediaRecovery?.clear(`video-hotspot:${id}`), 0);
+    const refreshTexture = () => {
+      texture.needsUpdate = true;
+    };
+    gl.domElement.addEventListener("webglcontextrestored", refreshTexture);
+    const unregister = mediaRecovery?.register({
+      capture: () => ({
+        key: `video-hotspot:${id}`,
+        time: video.currentTime,
+        playing: !video.paused && !video.ended,
+        muted: video.muted,
+        volume: video.volume,
+        rate: video.playbackRate || 1,
+      }),
+      refresh: refreshTexture,
+    });
     setResource({ video, texture, ready: false });
     video.preload = preloadRef.current ?? "metadata";
     video.src = src;
     video.load();
 
     return () => {
+      window.clearTimeout(clearRecovery);
+      gl.domElement.removeEventListener("webglcontextrestored", refreshTexture);
+      unregister?.();
       active = false;
       video.removeEventListener("canplay", markReady);
       video.removeEventListener("ended", handleEnded);
@@ -299,7 +323,7 @@ function useVideoResource({
       video.remove();
       texture.dispose();
     };
-  }, [crossOrigin, gl, id, playsInline, poster, src]);
+  }, [crossOrigin, gl, id, mediaRecovery, playsInline, poster, src]);
 
   const video = resource?.video;
   useLayoutEffect(() => {

@@ -9,3 +9,5 @@ dist
 .test-dist
 .env
 /apps/playground/public/
+/packages/editor/player/dist/
+/packages/editor/src/site-player-files.generated.ts

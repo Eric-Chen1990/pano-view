@@ -85,10 +85,12 @@ export class SceneSources {
       return scene;
     }
     const external = this.options.requestInit?.signal;
+    const { mode: _mode, ...requestOptions } = this.options;
     const project = await loadPanoProject(
       { schemaVersion: 1, scenes: [{ id, source }] },
       {
-        ...this.options,
+        ...requestOptions,
+        mode: "eager",
         baseUrl: projectRoot(this.options.baseUrl),
         requestInit: {
           ...this.options.requestInit,

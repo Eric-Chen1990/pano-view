@@ -1,23 +1,48 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import {
   cp,
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   writeFile,
   symlink,
   rm,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const editor = fileURLToPath(new URL("..", import.meta.url));
 const viewer = fileURLToPath(new URL("../../react", import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), "pano-editor-consumer-"));
-const run = (command, args, cwd = directory) =>
-  execFileSync(command, args, { cwd, stdio: "pipe" }).toString();
+const pnpmCommand = execFileSync("sh", ["-c", "command -v pnpm"], {
+  encoding: "utf8",
+}).trim();
+const pnpmResolved = realpathSync(pnpmCommand);
+// Homebrew pnpm 12's bin is a shebang-less shell script. macOS returns ENOEXEC
+// when Node spawns it, so run the package's bin/pnpm.mjs. pnpm 10's npm bin is
+// bin/pnpm.cjs. action-setup's self-update binary is PNPM_HOME/bin/pnpm and
+// must be executed itself; it has no sibling bin/pnpm.mjs.
+const pnpmScript = [join(dirname(pnpmResolved), "bin/pnpm.mjs"), pnpmResolved].find(
+  (candidate) =>
+    (candidate.endsWith(".mjs") || candidate.endsWith(".cjs")) &&
+    existsSync(candidate),
+);
+const run = (command, args, cwd = directory) => {
+  const invocation =
+    command === "pnpm"
+      ? pnpmScript
+        ? [process.execPath, [pnpmScript, ...args]]
+        : [pnpmCommand, args]
+      : [command, args];
+  return execFileSync(invocation[0], invocation[1], {
+    cwd,
+    stdio: "pipe",
+  }).toString();
+};
 try {
   for (const [name, source] of [
     ["pano-view", viewer],
@@ -79,6 +104,13 @@ try {
   );
   assert.match(css, /--pne-accent/);
   assert.match(css, /@ericchen1990\/pano-view\/ui\/styles\.css/);
+  const distFiles = await readdir(
+    join(directory, "node_modules/@ericchen1990/pano-editor/dist"),
+  );
+  assert.ok(
+    distFiles.some((name) => /site-player|project-package|chunk/i.test(name)),
+    "Published package must ship deferred packaging/player chunks",
+  );
   assert.ok(viewerManifest.dependencies["@radix-ui/react-dialog"], "Viewer must declare the preview dialog runtime dependency");
   const example = `
 const html=server.renderToString(React.createElement(api.PanoEditor,{locale:"zh-CN"}));

@@ -16,6 +16,8 @@ import {
   mapCursorAssets,
 } from "../../../shared/cursor-assets";
 import { validateCursorImage } from "../src/cursor-image";
+import { siteExportImpacts } from "../src/site-export";
+import { loadSitePlayerFiles } from "../src/site-player-files";
 
 const sphere = {
   schemaVersion: 1,
@@ -601,4 +603,141 @@ test("shared and unused popup media are packaged once and reopen with the origin
     for (const block of loaded.blocks) if (block.type !== "text") assert.match(block.src, /^blob:/);
   }
   reopened.dispose();
+});
+
+test("site export impacts list online maps and custom actions without blocking project data", () => {
+  const project: PanoProjectDefinition = {
+    schemaVersion: 1,
+    geoMap: { spots: [{ id: "a", sceneId: "room", positions: { wgs84: { lat: 1, lng: 2 } } }] },
+    scenes: [
+      {
+        id: "room",
+        title: "Lobby",
+        source: { viewerConfig: sphere },
+        hotspots: [
+          {
+            id: "marker",
+            type: "text",
+            label: "Info",
+            text: "Hi",
+            ...point,
+            events: {
+              click: { type: "custom", actionId: "open-crm" },
+              pointerenter: { type: "scene", sceneId: "room" },
+            },
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(siteExportImpacts(project), [
+    { kind: "geoMap" },
+    {
+      kind: "customAction",
+      scene: "Lobby",
+      hotspot: "Info",
+      trigger: "click",
+      actionId: "open-crm",
+    },
+  ]);
+  assert.equal(
+    siteExportImpacts({
+      schemaVersion: 1,
+      scenes: project.scenes.map(({ hotspots: _hotspots, ...scene }) => scene),
+    }).length,
+    0,
+  );
+});
+
+test("static site package includes the player, keeps project data, and stays portable under a subdirectory", async (t) => {
+  t.mock.method(globalThis, "fetch", () => {
+    throw new Error("Original network unavailable");
+  });
+  const playerFiles = await loadSitePlayerFiles();
+  assert.ok(playerFiles.some((file) => file.path === "index.html"));
+  assert.ok(playerFiles.some((file) => file.path.startsWith("player/")));
+  const local = new LocalFiles([
+    file("a/viewer.json", JSON.stringify(sphere), "application/json"),
+    file("a/preview.png", "preview"),
+    file("a/tiles/1/001_01.png", "left"),
+    file("a/tiles/1/002_01.png", "right"),
+    file("media/icon.svg", '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>', "image/svg+xml"),
+  ]);
+  const project: PanoProjectDefinition = {
+    schemaVersion: 1,
+    title: "Standalone site",
+    initialSceneId: "a",
+    geoMap: {
+      spots: [
+        {
+          id: "room",
+          sceneId: "a",
+          positions: { wgs84: { lat: 37.8, lng: -122.4 } },
+          icon: "media/icon.svg",
+        },
+      ],
+    },
+    scenes: [
+      {
+        id: "a",
+        title: "Room",
+        source: { viewerUrl: "a/viewer.json" },
+        hotspots: [
+          {
+            id: "crm",
+            type: "text",
+            text: "Open",
+            ...point,
+            action: { type: "custom", actionId: "open-crm", params: { id: "42" } },
+          },
+        ],
+      },
+    ],
+  };
+  const dataOnly = unzipSync(
+    new Uint8Array(
+      await (
+        await buildProjectPackage(project, { local, signal: signal() })
+      ).arrayBuffer(),
+    ),
+  );
+  assert.equal(dataOnly["index.html"], undefined);
+  assert.ok(!Object.keys(dataOnly).some((path) => path.startsWith("player/")));
+
+  const blob = await buildProjectPackage(project, {
+    local,
+    signal: signal(),
+    includePlayer: true,
+  });
+  const archive = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  assertPortable(archive);
+  const html = strFromU8(archive["index.html"]!);
+  assert.match(html, /src="\.\/player\//);
+  assert.ok(archive["player/LICENSE.txt"]);
+  for (const file of playerFiles) assert.ok(archive[file.path], file.path);
+  const saved = parsePanoProject(JSON.parse(strFromU8(archive["project.json"]!)));
+  assert.equal(saved.title, "Standalone site");
+  assert.ok(saved.geoMap);
+  assert.equal(saved.scenes[0]!.hotspots![0]!.action?.type, "custom");
+  if (saved.scenes[0]!.hotspots![0]!.action?.type === "custom") {
+    assert.equal(saved.scenes[0]!.hotspots![0]!.action.actionId, "open-crm");
+  }
+  const reopened = new LocalFiles(
+    Object.entries(archive)
+      .filter(([path]) => !path.startsWith("player/") && path !== "index.html")
+      .map(([path, bytes]) => file(path, bytes)),
+  );
+  assert.deepEqual(await reopened.project(), saved);
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+    const path = new URL(String(url)).pathname.slice("/nested/tour/".length);
+    const data = archive[path];
+    assert.ok(data, path);
+    return new Response(new Uint8Array(data).buffer);
+  });
+  const loaded = await loadPanoProject(saved, {
+    baseUrl: "https://offline.test/nested/tour/",
+  });
+  assert.equal(loaded.scenes[0]!.scene.id, "a");
+  reopened.dispose();
+  local.dispose();
 });

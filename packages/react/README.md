@@ -174,7 +174,17 @@ Deploy this `project.json`, both panorama output directories and your React app 
 
 `source` must contain exactly one of `viewerUrl` or inline `viewerConfig`; optional `baseUrl` overrides panorama assets for that scene. `title`, `initialView` and `hotspots` are optional. The first scene is the default initial scene. Scene IDs must be unique, hotspot IDs unique within a scene, and scene-action targets must exist.
 
-`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It does not preload every texture. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`:
+`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It does not preload every texture. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`.
+
+For tours with hundreds or thousands of scenes, pass `{ mode: "lazy" }`. The call still reads the full `project.json` and validates shared fields (schema, scene ids, entry scene, map, popups), but defers each scene body, hotspot references, and `viewer.json` fetch until that scene is needed. The result is a `LazyPanoProject` with `sceneIndex`, `loadScene(id)`, and `neighborSceneIds(id)`. `ProjectScenes` accepts either project type and loads the active scene on demand. A failed first scene can be retried or replaced; after a scene is visible, a failed target keeps that view. Requesting the same id again, or changing `reloadKey`, retries it. A stale response cannot replace a newer selection. After the scene is ready, it prefetches at most two descriptions: `prefetchSceneIds` (normally the route's next step) first, then interactive click targets, otherwise the previous and next list entries. The component retains the current, previous, pending, and a few neighbor descriptions. The loader LRU holds at most 16 others. Cancelling one waiter does not abort a download that another waiter still needs. Prefetch does not download panorama textures. Inline `viewerConfig` values still travel inside `project.json`, so very large embedded configs keep the manifest heavy even in lazy mode.
+
+`queryProjectScenes` searches the catalog by title, id, floor, and zone. It returns at most 50 rows by default and does not fetch `viewer.json`. Optional `floors` each reuse the existing floor-plan object. Scenes name their floor and zone with `floorId` and `zone`. A floor map wins over the legacy top-level `map`; `projectFloorMap` applies that choice. Projects that omit the new fields keep their previous behavior.
+
+`sceneLinks` reads interactive click targets from the manifest, including portals, and ignores invalid targets. It does not invent reverse edges or treat list order as a route. `findProjectScenePath` uses breadth-first search for the fewest hops and returns the scene ids from start to goal, or `null` when no path exists. `avoid` bypasses a scene after a failure. This is hop count, not walking distance. The host should move one step at a time and wait for `onSceneReady` before advancing.
+
+These fields use schemaVersion 1 and require a viewer newer than 6.4.0. Older viewers reject the unknown fields. The current editor packages only the top-level `map` and `geoMap`. Opening or saving a project with `floors` can drop floor membership and does not package each floor image. Do not round-trip this format through the editor until the editor supports it.
+
+The Playground performance page compares manifest size and index time for 100, 1,000, and 3,000 linked or embedded scenes, then times the first visible frame and scene changes for two real panoramas inside a large catalog. Indexing does not request scene descriptions. Visible-route times are renderer commit times and vary by device and network.
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -1002,7 +1012,7 @@ Immersive VR uses WebGPU when the browser exposes `XRGPUBinding` and can start a
 session with the `webgpu` feature. Otherwise it uses WebGL. If the browser
 rejects the `webgpu` feature as unsupported or native binding fails, the viewer
 switches to WebGL and reports through `onDenied` that Enter VR can be tried again. The renderer stays on WebGL for
-that viewer mount. A switch recreates the canvas and may reload the scene and media.
+that viewer mount. A switch recreates the canvas. The viewer keeps the current scene, view, and the playback position of the panorama video, background audio, and audio or video hotspots. If the browser blocks automatic playback, the existing play control remains available. An in-place WebGL context restore keeps the current scene from jumping back to its initial view. A lost WebGPU device stays on WebGL for the rest of that mount.
 
 In an immersive WebGPU session, `Scenes` switches as soon as the destination
 scene can draw and reports `preset: "none"`. Three.js r185 disables XR MSAA and
@@ -1121,7 +1131,7 @@ which use their spherical center. Hotspot ids must be unique within a viewer.
 - `navigation` — defaults for imperative `lookTo` / `moveTo` / `zoomTo` / `lookToHotspot` when a call omits `duration`: `speed` (peak viewport heights per second, default `0.8`), `acceleration` / `deceleration` (viewport heights per second squared, default `1.2` / `0.8`), `minDuration` / `maxDuration` (default `300` / `5000` ms), `easing`, and `flyOut` (default `false`). Per-call options override these.
 - `minFov` / `maxFov` — default `30` / `100`. Used as FOV bounds when `viewLimits.fov` is not set.
 - `viewLimits` — camera-center yaw / pitch / fov ranges; scene-level limits override matching axes. See [Camera-center limits](#camera-center-limits).
-- `dpr` — canvas pixel ratio, default `[1, 2]` (clamped device pixel ratio). A single number is also accepted.
+- `dpr` — canvas pixel ratio. When omitted, the default is `[1, 2]`. Sustained slow frames lower it in steps of 0.25, and it steps back toward the ceiling after interaction stops and frames recover, with about a 3 second cooldown. A number or an explicit range stays fixed. VR uses the configured value. LOD follows the pixel ratio actually in use.
 - `frameloop` — `"always"` (default) or `"demand"`. See [Choosing a frame loop](#choosing-a-frame-loop).
 - `controls` — `false` disables all user input. An object configures shared options and `mouse` / `touch` / `keyboard` channels; see [Mouse, touch, and keyboard controls](#mouse-touch-and-keyboard-controls). Shared defaults: `enabled` `true`, `inertia` `true`, `invert` `false`, `bouncingLimits` `false`, `frictionStop` `0.01`, `rotateSpeed` `0.35`, `zoomSpeed` `0.08`, `rotateDamping` / `zoomDamping` `14` / `16`. Omit `fovSpeed` for no extra cap: mouse wheel clamps each requested FOV step to `±fovSpeed`; keyboard zoom compares degrees-per-second × frame time against `fovSpeed`.
 - `cursors` — `true` / omit uses grab / grabbing / pointer / move; `false` leaves the canvas cursor unchanged; an object overrides those four states.
@@ -1558,6 +1568,18 @@ The canvas cursor defaults to `grab`, becomes `grabbing` while dragging with the
   />
 </PanoViewer>
 ```
+
+## Partial panoramas and projection
+
+`coverage` places a cropped equirectangular image on the full sphere using the full size, crop size, and top-left origin. Directions without pixels show the background and do not receive panorama hits. A full 2:1 image omits the field.
+
+A JPEG with GPano XMP can use `gpano="jpeg"` on `Sphere`. Explicit `coverage` wins. Pose maps to the existing `northYaw`, `levelCorrection`, and `initialView` fields. Horizontal FOV is converted from the current viewport and does not replace an `initialView.fov` you already set. A partial image whose EXIF orientation is not 1 is rejected.
+
+The converter writes a cropped image as `type: "partialSphereTile"`. Older viewers reject that type instead of stretching the crop. `parseConfig` normalizes it to `sphereTile` plus `coverage`.
+
+`viewProjection` accepts `perspective`, `architectural`, or `fisheye`. Architectural projection keeps vertical lines upright and eases off near the zenith and nadir. Fisheye changes the viewing projection. WebXR and mobile stereo use the device projection. `stereo` reads side-by-side or top-bottom equirectangular images and video; `stereoPreview` selects the eye shown on a normal screen.
+
+Native VR180 mesh projection and camera-motion tracks are not supported. Pre-unwrapped 180° stereo equirectangular media is.
 
 ## Sphere
 
@@ -1998,6 +2020,10 @@ Notes:
 - In `frameloop="demand"`, each FPS sample counts frames rendered in the preceding second. The monitor can hold its last reading while the canvas is idle. Drag the view to resume rendering and collect new samples. Gaps longer than 1 second are excluded from average and max frame time. See [Choosing a frame loop](#choosing-a-frame-loop).
 - While a monitor is active on WebGL, the viewer temporarily sets `renderer.info.autoReset = false` and resets once per Fiber frame so multi-pass draws (Little Planet, portals, compare) accumulate into one frame total. WebGPU already resets once per animation frame. The previous `autoReset` value is restored when the last monitor unmounts.
 - Confirm the live backend with `viewer.getRendererBackend()`; the panel label follows the same value.
+
+To compare the first visible frame with the sharp frame, create a `createPanoQualityTrace()` and pass it to `PanoViewer` as `qualityTrace`. After `begin`, the visible `Sphere`, `Tile`, or `SphereTile` records the first drawable commit and the commit where the current view's target level is complete. Timing starts at `begin` or `request` and is a renderer commit time, not a screen-presentation time. Prefetch, hidden scenes, and transition snapshots are excluded. A single image is sharp when the original is drawn; tiles are sharp when the expected level's visible tiles are drawn. A memory budget that stays on a lower level is recorded as unmet instead of as a faster sharp frame. `finish` reports interaction FPS, frame-time P95, and the share of frames over 50 ms, excluding background time and idle gaps longer than one second. Texture values estimate an RGBA8 mip chain. Process memory is `unmeasurable` when `performance.memory` is unavailable. `clearPanoTextureCache()` clears the Three.js image cache. The Playground performance page can repeat startup, drag and zoom, settle, and scene-switch runs, then export the median and range.
+
+On a constrained device (at most 4 GB of memory, or at most four logical cores) the automatic memory budget narrows tile prefetch and limits in-flight decode pixels and the newly committed texture bytes in one frame. Explicit memory, concurrency, and `dpr` settings stay as given.
 
 [Open the Playground performance example](https://pano-view-playground.vercel.app/performance).
 

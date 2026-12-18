@@ -34,8 +34,16 @@
         "$ref": "#/$defs/Popup"
       }
     },
+    "floors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Floor"
+      },
+      "minItems": 1
+    },
     "map": {
-      "$ref": "#/$defs/Map"
+      "$ref": "#/$defs/Map",
+      "description": "Legacy single floor plan. Used when the active floor has no map of its own."
     },
     "geoMap": {
       "$ref": "#/$defs/GeoMap"
@@ -1876,6 +1884,130 @@
             "indexBase"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "previewUrl": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Path to the converter's preview image."
+            },
+            "type": {
+              "const": "partialSphereTile",
+              "description": "Cropped equirectangular tiles. Older viewers reject this type."
+            },
+            "urlTemplate": {
+              "type": "string",
+              "pattern": "\\S",
+              "allOf": [
+                {
+                  "pattern": "^(?:[^%]|%l|%0*[hxucvywr])*$"
+                }
+              ],
+              "description": "Preserve the template and placeholders from the converter output."
+            },
+            "multires": {
+              "type": "object",
+              "properties": {
+                "tileSize": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8192
+                },
+                "levels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "tileSize",
+                "levels"
+              ],
+              "additionalProperties": false
+            },
+            "indexBase": {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            "coverage": {
+              "type": "object",
+              "properties": {
+                "fullWidth": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "fullHeight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "fullWidth",
+                "fullHeight",
+                "width",
+                "height",
+                "x",
+                "y"
+              ],
+              "additionalProperties": false,
+              "description": "Placement of these tiles on the full 2:1 sphere, in source pixels."
+            }
+          },
+          "required": [
+            "type",
+            "previewUrl",
+            "urlTemplate",
+            "multires",
+            "indexBase",
+            "coverage"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -1999,6 +2131,16 @@
           },
           "additionalProperties": false
         },
+        "initialHorizontalFov": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "description": "Initial horizontal field of view in degrees. Ignored when initialView.fov is set; the viewer converts it with the viewport aspect."
+        },
+        "containCoverage": {
+          "type": "boolean",
+          "description": "Keep the viewport inside a cropped panorama when it fits. WebXR keeps the device pose."
+        },
         "northYaw": {
           "type": "number",
           "description": "Viewer yaw when facing true north, in degrees."
@@ -2030,11 +2172,42 @@
           "items": {
             "$ref": "#/$defs/BlurRegion"
           }
+        },
+        "floorId": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "ID of a floor declared in floors. Omit to leave the scene off a specific floor."
+        },
+        "zone": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Search label. A zone does not create its own map."
         }
       },
       "required": [
         "id",
         "source"
+      ],
+      "additionalProperties": false
+    },
+    "Floor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Unique floor ID within the project."
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "map": {
+          "$ref": "#/$defs/Map"
+        }
+      },
+      "required": [
+        "id"
       ],
       "additionalProperties": false
     },

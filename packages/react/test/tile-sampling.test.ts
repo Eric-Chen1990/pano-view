@@ -11,7 +11,9 @@ import {
 } from "../src/sphere-tile/layout";
 import { selectSphereTileLayers } from "../src/sphere-tile/sphere-tile";
 import { NATURAL_PANO_LOOK } from "../src/pano-filter/adjustments";
-import { CUBE_FACES, getPreferredLevel, getTileBoundingBox, makeTileAddress } from "../src/tile/face-layout";
+import { CUBE_FACES, getPreferredLevel, getTileBoundingBox, makeTileAddress, tileEdgeBleed } from "../src/tile/face-layout";
+import { sphereTileSegments } from "../src/sphere-tile/layout";
+import { previewDetailDelayMs } from "../src/preview-texture";
 import { coveredCubeTiles, selectCubeTileLayers } from "../src/tile/tile";
 import { tileDisplayState } from "../src/tile/texture-hooks";
 import { createStereoTileView, stereoTileSignature } from "../src/tile/stereo-view";
@@ -262,4 +264,15 @@ test("stereo tile selection uses either eye and only counts actual eye render pi
   assert.ok(view.cubeRequired > 1700 && view.cubeRequired < 1800);
   head.tileEyes[1]!.height = 0;
   assert.equal(stereoTileSignature(head), "");
+});
+
+test("polar sphere tiles subdivide from their own latitude and cube faces overlap by one texel", () => {
+  const equatorial = sphereTileSegments(0.25, 180, 0.4, 0.65);
+  const polar = sphereTileSegments(0.25, 180, 0, 0.25);
+  assert.equal(polar, equatorial * 3);
+  assert.equal(sphereTileSegments(0.25, 180, 0, 0.25), sphereTileSegments(0.25, 180, 0, 0.25));
+  assert.ok(tileEdgeBleed(2048) > 1);
+  assert.ok(tileEdgeBleed(2048) < 1.001);
+  assert.equal(previewDetailDelayMs(true), 0);
+  assert.equal(previewDetailDelayMs(false), 150);
 });

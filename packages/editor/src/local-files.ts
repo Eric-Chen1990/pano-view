@@ -1,5 +1,6 @@
 import {
   parsePanoProject,
+  parsePanoramaCalibration,
   type PanoProjectDefinition,
   type PanoProjectSceneDefinition,
   type AssetUrlResolver,
@@ -180,6 +181,11 @@ export class LocalFiles {
         ? this.directory(source.baseUrl)
         : new URL(".", new URL(LocalFiles.reference(path), LOCAL_ROOT)).href,
     };
+  }
+  async calibration(viewerPath: string) {
+    const path = viewerPath.replace(/viewer\.json$/, "calibration.json");
+    if (!this.files.has(path)) return undefined;
+    return parsePanoramaCalibration(await this.json(path));
   }
   private directory(path: string) {
     const key = this.path(path);

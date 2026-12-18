@@ -1,8 +1,9 @@
 import { GeoMapInspector, GeoMapLibrary } from "./geo-map-panels";
 import { basemapBlockReason, basemapSessionFromSources, editorBasemapSource } from "./editor-basemap";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
-import { hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import { applyPanoramaCalibration, hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { customActionIssue, validateCustomActions } from "./custom-actions";
+import { siteExportImpacts } from "./site-export";
 import { PopupLibrary, PopupInspector } from "./popup-panels";
 import { emptyMap, MapInspector, MapLibrary } from "./map-panels";
 import { cursorImage, imageCursor } from "../../../shared/cursor-assets";
@@ -178,6 +179,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const dirty = JSON.stringify(project) !== saved;
   const [fullscreen, setFullscreen] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ completed: number; total: number }>();
+  const [exportNotice, setExportNotice] = useState("");
   const exportController = useRef<AbortController | undefined>(undefined);
   const cursorInput = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -547,14 +549,17 @@ export function PanoEditor(props: PanoEditorProps) {
         documentToken !== generation.current
       )
         return;
-      const additions = paths.map((path) => ({
-        id: newId(),
-        title: path
-          .slice(prefix.length)
-          .replace(/\/viewer\.json$/, "")
-          .replace(/^viewer\.json$/, selectedFiles!.name),
-        source: { viewerUrl: LocalFiles.reference(path) },
-        hotspots: [],
+      const additions = await Promise.all(paths.map(async (path) => {
+        const scene = {
+          id: newId(),
+          title: path
+            .slice(prefix.length)
+            .replace(/\/viewer\.json$/, "")
+            .replace(/^viewer\.json$/, selectedFiles!.name),
+          source: { viewerUrl: LocalFiles.reference(path) },
+          hotspots: [],
+        };
+        return applyPanoramaCalibration(scene, await selectedFiles!.calibration(path));
       }));
       if (replace) addScene(additions[0]!.source, additions[0]!.title, replace);
       else {
@@ -619,6 +624,11 @@ export function PanoEditor(props: PanoEditorProps) {
       }));
       setTool("portal");
       setDialog(undefined);
+      return;
+    }
+    if (dialog.kind === "exportSite") {
+      setDialog(undefined);
+      await downloadPackage({ includePlayer: true });
       return;
     }
     const token = generation.current;
@@ -1348,16 +1358,28 @@ export function PanoEditor(props: PanoEditorProps) {
       if (alive.current) setSaving(false);
     }
   }
-  async function exportPackage() {
+  async function exportPackage(options: { includePlayer?: boolean } = {}) {
     if (exportController.current) return;
     end();
     try { validateCustomActions(history.current, props.customActions); } catch (error) { report(error); return; }
+    if (options.includePlayer) {
+      const impacts = siteExportImpacts(history.current);
+      if (impacts.length) {
+        setDialog({ kind: "exportSite", impacts });
+        return;
+      }
+    }
+    await downloadPackage(options);
+  }
+  async function downloadPackage(options: { includePlayer?: boolean } = {}) {
+    if (exportController.current) return;
     const controller = new AbortController();
     exportController.current = controller;
     const token = generation.current;
     const snapshot = JSON.stringify(history.current);
     setExportProgress({ completed: 0, total: 0 });
     setError("");
+    setExportNotice("");
     try {
       const { buildProjectPackage } = await import("./project-package");
       const blob = await buildProjectPackage(
@@ -1370,6 +1392,7 @@ export function PanoEditor(props: PanoEditorProps) {
           local,
           directories: [...directories, ...media],
           signal: controller.signal,
+          includePlayer: options.includePlayer,
           onProgress: (value) => {
             if (
               alive.current &&
@@ -1389,10 +1412,19 @@ export function PanoEditor(props: PanoEditorProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "panorama-project.zip";
+      link.download = options.includePlayer
+        ? "panorama-site.zip"
+        : "panorama-project.zip";
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setSaved(snapshot);
+      if (options.includePlayer) {
+        setExportNotice(
+          t(
+            "Unzip the archive, upload every file to an HTTP(S) static host, then open the site URL. Project data is public with the site. Opening index.html as a local file is not supported.",
+          ),
+        );
+      }
     } catch (cause) {
       if (
         alive.current &&
@@ -1560,6 +1592,14 @@ export function PanoEditor(props: PanoEditorProps) {
               <IconDownload />
               {t("Export project package")}
             </button>
+            <button
+              type="button"
+              disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+              title={t("Download a complete static site with a built-in player. Upload the unzipped folder to any HTTP(S) host.")}
+              onClick={() => void exportPackage({ includePlayer: true })}
+            >
+              {t("Export static site")}
+            </button>
           </div>
           <div className="pne-toolbar-group">
             <div className="pne-more" ref={moreRef}>
@@ -1628,6 +1668,19 @@ export function PanoEditor(props: PanoEditorProps) {
                     }}
                   >
                     {t("Export project package")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="pne-compact-only"
+                    disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+                    title={t("Download a complete static site with a built-in player. Upload the unzipped folder to any HTTP(S) host.")}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void exportPackage({ includePlayer: true });
+                    }}
+                  >
+                    {t("Export static site")}
                   </button>
                   <button
                     type="button"
@@ -1710,6 +1763,18 @@ export function PanoEditor(props: PanoEditorProps) {
         {t("Preparing project package")} · {exportProgress.total ? `${exportProgress.completed} / ${exportProgress.total}` : t("Collecting resources…")}
         <button type="button" onClick={() => exportController.current?.abort()}>{t("Cancel")}</button>
       </div> : null}
+      {exportNotice ? (
+        <div className="pne-alert pne-export-notice" role="status">
+          <span>{exportNotice}</span>
+          <button
+            type="button"
+            onClick={() => setExportNotice("")}
+            aria-label={t("Close")}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       {progress ? (
         <div className="pne-progress" role="status">
           {t("Conversion in progress")} · {t(progress.stage)}

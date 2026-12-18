@@ -28,6 +28,7 @@ import { MapPage } from "./components/map/MapPage";
 import { ComparePage } from "./components/compare/ComparePage";
 import { PlanarComparePage } from "./components/planar-tile/PlanarComparePage";
 import { PlanarTilePage } from "./components/planar-tile/PlanarTilePage";
+import { ProjectionPage } from "./components/projection/ProjectionPage";
 import { PortalPage } from "./components/portals/PortalPage";
 
 const BlurPage = lazy(() =>
@@ -103,6 +104,13 @@ export const PLAYGROUND_ROUTES: readonly PlaygroundExampleRoute[] = [
     navLabel: "Panorama basics",
     group: "viewer",
     Component: BasicsPage,
+  },
+  {
+    path: "/projection",
+    jsonExample: "viewer",
+    navLabel: "Image and projection",
+    group: "viewer",
+    Component: ProjectionPage,
   },
   {
     path: "/controls",

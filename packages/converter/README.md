@@ -413,6 +413,12 @@ Restore-specific options: `level` is the stored number; `format`/`quality` selec
 
 Lossless PNG tiling can preserve normalized pixels. Lossy encoding, downsizing, alpha flattening and cubemap reprojection cannot recover discarded original information. Restored dimensions follow the chosen level, not necessarily the original upload. Encoder/FFmpeg dimension limits are checked before reconstruction. Reconstruction uses a full RGBA canvas plus bounded tile decodes; lower the level/pixel limit for limited-memory environments.
 
+## Partial panoramas, GPano, and fisheye
+
+Equirectangular input still defaults to a full 2:1 image. When JPEG or PNG metadata contains a GPano crop, the converter tiles only the stored pixels: it does not pad or cover-crop, and it defaults to equirectangular tiles. An explicit cubemap request fails with an actionable error. Full spheres keep the original `viewer.json`. Cropped images use `partialSphereTile`, and pose is written to a sibling `calibration.json` for the editor to apply when north, level, and the initial view are not already set.
+
+`--lens fisheye` unfolds one calibrated fisheye into a partial equirectangular image. `--lens dual-fisheye` stitches a back-to-back pair into a full 2:1 image. A forward-facing stereo pair is not that stitch. Native VR180 mesh projection and motion tracks are not claimed.
+
 ## CLI
 
 After a project install, run it with your package manager:

@@ -13,6 +13,8 @@ import {
 import type { AudioPlaybackState } from "./hotspot/audio-hotspot";
 import { clampAudioVolume } from "./hotspot/audio-spatial";
 import { usePanoMediaActivationIntent } from "./media-activation";
+import { applyHowlRecovery } from "./media-recovery";
+import { MediaRecoveryContext } from "./media-recovery-context";
 import { PanoramaViewContext } from "./panorama-view-runtime";
 
 const DEFAULT_FADE_MS = 400;
@@ -244,6 +246,9 @@ export function BackgroundAudio({
   );
 
   const bgmHost = useContext(BackgroundAudioHostContext);
+  const mediaRecovery = useContext(MediaRecoveryContext);
+  const trackKeyRef = useRef(trackKey);
+  trackKeyRef.current = trackKey;
 
   useEffect(() => {
     if (!bgmHost) {
@@ -365,6 +370,14 @@ export function BackgroundAudio({
         });
       }
       currentRef.current = incoming;
+      const restore = () => {
+        const recovery = mediaRecovery?.peek(`background-audio:${trackKey}`);
+        if (!recovery) return;
+        applyHowlRecovery(incoming.handle.howl, recovery);
+        window.setTimeout(() => mediaRecovery?.clear(`background-audio:${trackKey}`), 0);
+      };
+      if (incoming.handle.howl.state() === "loaded") restore();
+      else incoming.handle.howl.once("load", restore);
       if (playingRef.current) {
         incoming.handle.play();
       }
@@ -384,7 +397,27 @@ export function BackgroundAudio({
     if (previous) {
       retire(previous);
     }
-  }, [crossOrigin, trackKey]);
+  }, [crossOrigin, mediaRecovery, trackKey]);
+  useEffect(() => {
+    if (!mediaRecovery) return;
+    return mediaRecovery.register({
+      capture: () => {
+        const howl = currentRef.current?.handle.howl;
+        if (!howl) return null;
+        const time = howl.seek();
+        const rate = howl.rate();
+        const level = howl.volume();
+        return {
+          key: `background-audio:${trackKeyRef.current}`,
+          time: typeof time === "number" ? time : 0,
+          playing: howl.playing(),
+          muted: mutedRef.current,
+          volume: typeof level === "number" ? level : volumeRef.current,
+          rate: typeof rate === "number" ? rate : 1,
+        };
+      },
+    });
+  }, [mediaRecovery]);
 
   useEffect(() => {
     const handle = currentRef.current?.handle;

@@ -11,7 +11,14 @@ import type {
   TileAddress,
   TileLoadProgress,
 } from "./types";
-import { createLoadTuning, devicePerformance } from "../performance/device";
+import {
+  CONSTRAINED_DECODE_PIXELS,
+  CONSTRAINED_UPLOAD_BYTES,
+  canCommitTextureUpload,
+  canStartTextureDecode,
+  createLoadTuning,
+  devicePerformance,
+} from "../performance/device";
 
 type Listener = (snapshot: TextureEntrySnapshot) => void;
 type TilePriority = 0 | 1 | 2;
@@ -90,6 +97,15 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
   private readonly selections = new Map<object, { priority: number; keys: ReadonlyMap<string, number> }>();
   private textureRevision = 0;
   private lastSample = -Infinity;
+  private lastUploadSample = -Infinity;
+  private inflightPixels = 0;
+  private uploadBytesThisFrame = 0;
+  private readonly deferred: Array<{
+    entry: TextureEntry<TAddress>;
+    texture: Texture;
+    generation: number;
+    bytes: number;
+  }> = [];
 
   constructor(options: TextureManagerOptions<TAddress>) {
     this.options = options;
@@ -101,17 +117,41 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     return this.options.maxBytes;
   }
 
+  /** Resident RGBA8 mip-chain estimate. This is not a GPU-driver measurement. */
+  get residentBytes() {
+    return this.totalBytes;
+  }
+
   get revision() { return this.textureRevision; }
 
   get prefetchPadding() {
-    if (this.device.constrained || this.device.slowNetwork || this.tuning.limit < this.options.concurrency) return 6;
+    if (this.device.constrained) return 3;
+    if (this.device.slowNetwork || this.tuning.limit < this.options.concurrency) return 6;
     if (this.device.strong && this.device.fastNetwork && this.totalBytes < this.options.maxBytes * 0.8) return 12;
     return 8;
   }
 
+  private get decodePixelBudget() {
+    return this.options.autoMemory && this.device.constrained
+      ? CONSTRAINED_DECODE_PIXELS : Number.POSITIVE_INFINITY;
+  }
+
+  private get uploadByteBudget() {
+    return this.options.autoMemory && this.device.constrained
+      ? CONSTRAINED_UPLOAD_BYTES : Number.POSITIVE_INFINITY;
+  }
+
+  private get pacingUploads() {
+    return Number.isFinite(this.uploadByteBudget) && performance.now() - this.lastUploadSample < 500;
+  }
+
   sampleFrame(now: number, targetRate: number | undefined) {
-    if (!this.options.autoConcurrency || this.device.slowNetwork || now === this.lastSample) return;
+    if (now === this.lastSample) return;
     this.lastSample = now;
+    this.lastUploadSample = now;
+    this.uploadBytesThisFrame = 0;
+    this.flushUploads();
+    if (!this.options.autoConcurrency || this.device.slowNetwork) return;
     if (this.tuning.sample(now, this.queue.length > 0 && this.activeLoads > 0, this.device.fastNetwork,
       1000 / (targetRate || 60))) {
       this.evict();
@@ -237,6 +277,8 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
     this.disposed = true;
     this.generation += 1;
     this.queue.length = 0;
+    for (const pending of this.deferred) pending.texture.dispose();
+    this.deferred.length = 0;
     for (const entry of this.entries.values()) {
       if (entry.status === "queued" || entry.status === "loading") this.requested -= 1;
       entry.texture?.dispose();
@@ -321,6 +363,12 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         this.requested = Math.max(0, this.requested - 1);
         continue;
       }
+      const pixels = Math.max(0, entry.address.width) * Math.max(0, entry.address.height);
+      if (!canStartTextureDecode(this.inflightPixels, pixels, this.activeLoads, this.decodePixelBudget)) {
+        this.queue.splice(next, 0, entry);
+        break;
+      }
+      this.inflightPixels += pixels;
       entry.status = "loading";
       this.activeLoads += 1;
       this.notify(entry);
@@ -350,18 +398,12 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
           return;
         }
         this.configureTexture(texture);
-        entry.texture = texture;
-        entry.status = "loaded";
-        entry.error = null;
-        entry.bytes = mipmappedTextureBytes(
-          entry.address.width,
-          entry.address.height,
-        );
-        entry.lastUsed = performance.now();
-        this.totalBytes += entry.bytes;
-        this.textureRevision++;
-        this.loaded += 1;
-        this.notify(entry);
+        const bytes = mipmappedTextureBytes(entry.address.width, entry.address.height);
+        if (this.pacingUploads && !canCommitTextureUpload(this.uploadBytesThisFrame, bytes, this.uploadByteBudget)) {
+          this.deferred.push({ entry, texture, generation, bytes });
+          return;
+        }
+        this.commitLoaded(entry, texture, generation, bytes);
         return;
       } catch (error) {
         lastError = error;
@@ -378,6 +420,37 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
         url: entry.url,
         error: lastError,
       });
+    }
+  }
+
+  private commitLoaded(
+    entry: TextureEntry<TAddress>,
+    texture: Texture,
+    generation: number,
+    bytes: number,
+  ) {
+    if (this.discardInvalidLoad(entry, generation)) {
+      texture.dispose();
+      return;
+    }
+    this.uploadBytesThisFrame += bytes;
+    entry.texture = texture;
+    entry.status = "loaded";
+    entry.error = null;
+    entry.bytes = bytes;
+    entry.lastUsed = performance.now();
+    this.totalBytes += entry.bytes;
+    this.textureRevision++;
+    this.loaded += 1;
+    this.notify(entry);
+  }
+
+  private flushUploads() {
+    while (this.deferred.length > 0) {
+      const next = this.deferred[0]!;
+      if (!canCommitTextureUpload(this.uploadBytesThisFrame, next.bytes, this.uploadByteBudget)) break;
+      this.deferred.shift();
+      this.commitLoaded(next.entry, next.texture, next.generation, next.bytes);
     }
   }
 
@@ -421,9 +494,11 @@ export class TileTextureManager<TAddress extends TextureAddress = TileAddress> {
 
   private async loadAndFinish(entry: TextureEntry<TAddress>) {
     const generation = this.generation;
+    const pixels = Math.max(0, entry.address.width) * Math.max(0, entry.address.height);
     try {
       await this.load(entry, generation);
     } finally {
+      this.inflightPixels = Math.max(0, this.inflightPixels - pixels);
       this.finishLoad(generation);
     }
   }

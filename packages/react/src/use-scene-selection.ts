@@ -3,9 +3,20 @@ import { cycleSceneId } from "./keyboard-controls";
 import { notifyScenesHost, ScenesHostContext, type ScenesController } from "./scenes-host";
 
 export function useSceneSelection({
-  scenes, controlledId, defaultActiveSceneId, onActiveSceneIdChange, isTransitioning, fallbackToFirst = false,
+  scenes,
+  navigationSceneIds,
+  controlledId,
+  defaultActiveSceneId,
+  onActiveSceneIdChange,
+  isTransitioning,
+  fallbackToFirst = false,
 }: {
   scenes: readonly { id: string }[];
+  /**
+   * Full navigation catalog. When omitted, `scenes` is used for next/previous,
+   * `getSceneIds`, and `setScene` existence checks.
+   */
+  navigationSceneIds?: readonly string[];
   controlledId?: string;
   defaultActiveSceneId?: string;
   onActiveSceneIdChange?: (id: string) => void;
@@ -14,19 +25,20 @@ export function useSceneSelection({
 }) {
   const host = useContext(ScenesHostContext);
   const isControlled = controlledId !== undefined;
+  const catalog = navigationSceneIds ?? scenes.map((scene) => scene.id);
   const [internalId, setInternalId] = useState(
     () => {
       const recovery = host?.recovery;
-      const previousId = recovery?.project === null && scenes.some((scene) => scene.id === recovery.id)
+      const previousId = recovery?.project === null && catalog.includes(recovery.id)
         ? recovery.id
         : undefined;
-      return controlledId ?? previousId ?? defaultActiveSceneId ?? scenes[0]?.id ?? "";
+      return controlledId ?? previousId ?? defaultActiveSceneId ?? catalog[0] ?? scenes[0]?.id ?? "";
     },
   );
 
   const resolvedId = isControlled ? controlledId
-    : fallbackToFirst && !scenes.some((scene) => scene.id === internalId)
-      ? scenes[0]?.id ?? ""
+    : fallbackToFirst && !catalog.includes(internalId)
+      ? catalog[0] ?? scenes[0]?.id ?? ""
       : internalId;
 
   const requestSceneChange = useCallback(
@@ -40,8 +52,8 @@ export function useSceneSelection({
     [isControlled, onActiveSceneIdChange],
   );
 
-  const scenesRef = useRef(scenes);
-  scenesRef.current = scenes;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   const resolvedIdRef = useRef(resolvedId);
   resolvedIdRef.current = resolvedId;
 
@@ -52,8 +64,7 @@ export function useSceneSelection({
 
     const controller: ScenesController = {
       setScene: (id) => {
-        const match = scenesRef.current.find((s) => s.id === id);
-        if (!match) {
+        if (!catalogRef.current.includes(id)) {
           return false;
         }
         requestSceneChange(id);
@@ -61,7 +72,7 @@ export function useSceneSelection({
       },
       nextScene: () => {
         const next = cycleSceneId(
-          scenesRef.current,
+          catalogRef.current.map((id) => ({ id })),
           resolvedIdRef.current,
           1,
         );
@@ -73,7 +84,7 @@ export function useSceneSelection({
       },
       previousScene: () => {
         const next = cycleSceneId(
-          scenesRef.current,
+          catalogRef.current.map((id) => ({ id })),
           resolvedIdRef.current,
           -1,
         );
@@ -84,7 +95,7 @@ export function useSceneSelection({
         return true;
       },
       getActiveSceneId: () => resolvedIdRef.current,
-      getSceneIds: () => scenesRef.current.map((s) => s.id),
+      getSceneIds: () => catalogRef.current,
       isTransitioning,
     };
 

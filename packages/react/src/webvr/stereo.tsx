@@ -254,6 +254,8 @@ export function syncStereoCameras(
   stereo.cameraR.matrixWorldNeedsUpdate = true;
 
   writeStereoEyeProjections(stereo, camera, centers.left, centers.right);
+  stereo.cameraL.userData.panoStereoEye = 0;
+  stereo.cameraR.userData.panoStereoEye = 1;
   const { hotspotView } = stereoView;
   if (setWebVRHotspotProjection(hotspotView, camera, [
     stereo.cameraL.projectionMatrix, stereo.cameraR.projectionMatrix,

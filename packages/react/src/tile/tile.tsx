@@ -18,6 +18,7 @@ import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
+import { PanoQualityContext, PanoQualitySceneContext } from "../performance/quality-context";
 import { useSceneDetailReporter } from "../scene-detail";
 import {
   CUBE_FACES,
@@ -28,6 +29,7 @@ import {
   preferredCubeLevel,
   getTileBoundingBox,
   getTileLocalLayout,
+  tileEdgeBleed,
   makeTileAddress,
   previewAtlasVRange,
   tileKey,
@@ -220,7 +222,7 @@ const TileMesh = memo(function TileMesh({
         geometry={SHARED_TILE_GEOMETRY}
         position={[layout.x, layout.y, 0]}
         renderOrder={renderOrder}
-        scale={[layout.width, layout.height, 1]}
+        scale={[layout.width * tileEdgeBleed(address.faceSize), layout.height * tileEdgeBleed(address.faceSize), 1]}
       >
         <PanoBasicMaterial
           depthTest={false}
@@ -499,6 +501,8 @@ export function Tile({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const qualityTrace = useContext(PanoQualityContext);
+  const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const multiresConfig = useMemo(() => parseMultires(multires), [multires]);
@@ -897,9 +901,30 @@ export function Tile({
     }
 
     const reporter = detailReporterRef.current;
-    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
-        manager.areTexturesLoaded(targetKeysRef.current)) {
-      reporter.reportReady();
+    const targetKeys = targetKeysRef.current;
+    const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
+      manager.areTexturesLoaded(targetKeys);
+    if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (qualityTrace?.recording && !portalViewport && !compareSide) {
+      const expectedLevel = preferredLevelRef.current;
+      const level = currentLevelRef.current;
+      let failed = false;
+      if (!targetLoaded && targetKeys.length > 0 && previewUnavailable) {
+        failed = targetKeys.every((key) => manager.getSnapshot(key).status === "error");
+      }
+      qualityTrace.stage({
+        source: "tile",
+        sceneId: qualitySceneId,
+        visible,
+        drawable: visible && (previewTexture !== null || readyRef.current || targetLoaded),
+        targetReady: visible && targetLoaded && level >= expectedLevel,
+        settledReady: visible && targetLoaded,
+        failed: visible && failed,
+        dpr: gl.getPixelRatio(),
+        level,
+        expectedLevel,
+        residentBytes: manager.residentBytes,
+      });
     }
   });
 

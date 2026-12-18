@@ -106,10 +106,10 @@ export function mapResource(
 }
 
 export function parseConfig(value: unknown): ViewerConfig {
-  if (isRecord(value) && value.type !== "tile" && value.type !== "sphereTile")
+  if (isRecord(value) && value.type !== "tile" && value.type !== "sphereTile" && value.type !== "partialSphereTile")
     throw new PanoDataError(
       "UNSUPPORTED_PROJECTION",
-      "Expected a tile or sphereTile configuration",
+      "Expected a tile, sphereTile, or partialSphereTile configuration",
       { field: "type" }
     );
   try {

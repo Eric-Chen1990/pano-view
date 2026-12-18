@@ -3,6 +3,7 @@ import {
   loadPanoProject,
   parsePanoProject,
   sceneFromViewerConfig,
+  viewerDocument,
   type LoadPanoProjectOptions,
   type PanoProjectDefinition,
   type ViewerConfig,
@@ -16,12 +17,19 @@ import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { projectRoot } from "./sources";
 import { exportDocument } from "./document";
+import {
+  decodeSitePlayerFile,
+  isTrustedSitePlayerPath,
+  loadSitePlayerFiles,
+} from "./site-player-files";
 
 type PackageOptions = LoadPanoProjectOptions & {
   local?: LocalFiles;
   directories?: readonly LocalFiles[];
   signal: AbortSignal;
   onProgress?: (progress: { completed: number; total: number }) => void;
+  /** Bundle the prebuilt standalone player with the project resources. */
+  includePlayer?: boolean;
 };
 const MAX_ENTRIES = 60_000;
 const MAX_BYTES = 1024 * 1024 * 1024;
@@ -294,6 +302,7 @@ export async function buildProjectPackage(
         ({ config, baseUrl } = await local.source(scene.source));
         previewUrl = new URL(config.previewUrl, baseUrl).href;
       } else {
+        const { mode: _mode, ...requestOptions } = options;
         const loaded = (
           await loadPanoProject(
             {
@@ -301,7 +310,8 @@ export async function buildProjectPackage(
               scenes: [{ id: scene.id, source: scene.source }],
             },
             {
-              ...options,
+              ...requestOptions,
+              mode: "eager",
               baseUrl: projectRoot(options.baseUrl),
               requestInit: { ...options.requestInit, signal },
             },
@@ -387,12 +397,11 @@ export async function buildProjectPackage(
               add(target, () => read(url));
             }
       }
-      const output = {
+      const output = viewerDocument({
         ...config,
-        schemaVersion: 1,
         previewUrl: preview,
         urlTemplate: template,
-      };
+      });
       add(
         prefix + "viewer.json",
         async () =>
@@ -400,6 +409,17 @@ export async function buildProjectPackage(
             type: "application/json",
           }),
       );
+      const calibration = {
+        ...(scene.northYaw === undefined ? {} : { northYaw: scene.northYaw }),
+        ...(scene.levelCorrection === undefined ? {} : { levelCorrection: scene.levelCorrection }),
+        ...(scene.initialView === undefined ? {} : { initialView: { yaw: scene.initialView.yaw, pitch: scene.initialView.pitch } }),
+        ...(scene.initialHorizontalFov === undefined ? {} : { initialHorizontalFov: scene.initialHorizontalFov }),
+      };
+      if (Object.keys(calibration).length)
+        add(prefix + "calibration.json", async () => new Blob(
+          [JSON.stringify(calibration, null, 2)],
+          { type: "application/json" },
+        ));
       scene.source = { viewerUrl: prefix + "viewer.json" };
       scene.hotspots = scene.hotspots
         ? await Promise.all(
@@ -412,6 +432,25 @@ export async function buildProjectPackage(
       async () =>
         new Blob([exportDocument(project)], { type: "application/json" }),
     );
+    if (options.includePlayer) {
+      const playerFiles = await loadSitePlayerFiles();
+      if (!playerFiles.some((file) => file.path === "index.html")) {
+        throw new Error(
+          "Standalone player assets are missing. Build @ericchen1990/pano-editor before exporting a static site.",
+        );
+      }
+      for (const file of playerFiles) {
+        if (!isTrustedSitePlayerPath(file.path)) {
+          throw new Error(`Unexpected standalone player path: ${file.path}`);
+        }
+        const bytes = decodeSitePlayerFile(file);
+        add(file.path, async () => {
+          const copy = new Uint8Array(bytes.byteLength);
+          copy.set(bytes);
+          return new Blob([copy.buffer]);
+        });
+      }
+    }
     const chunks: BlobPart[] = [];
     let zipError: Error | undefined;
     const zip = new Zip((error, data) => {
@@ -435,7 +474,7 @@ export async function buildProjectPackage(
             throw new Error(
               "Project package exceeds 60000 files or 1 GB. Split the project before exporting.",
             );
-          await checkDocument(blob, job.path);
+          if (!isTrustedSitePlayerPath(job.path)) await checkDocument(blob, job.path);
           const file = new ZipPassThrough(job.path);
           zip.add(file);
           // Process one resource at a time per worker; do not materialize the whole project as one array.

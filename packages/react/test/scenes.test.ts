@@ -85,20 +85,22 @@ test("Scenes dispatches each projection and preserves sphere tile source options
       onError,
     });
     assert.ok(result);
-    assert.equal(result.type, component);
-    assert.equal(result.props.visible, false);
-    assert.equal(result.props.onReady, onReady);
+    assert.equal(result.props.value, scene.id);
+    const source = result.props.children;
+    assert.equal(source.type, component);
+    assert.equal(source.props.visible, false);
+    assert.equal(source.props.onReady, onReady);
     if (scene.type !== "sphere") {
-      assert.equal(result.props.loadMode, "base");
-      assert.equal(result.props.onPreviewError, onError);
-      assert.equal(result.props.id, undefined);
-      assert.equal(result.props.type, undefined);
+      assert.equal(source.props.loadMode, "base");
+      assert.equal(source.props.onPreviewError, onError);
+      assert.equal(source.props.id, undefined);
+      assert.equal(source.props.type, undefined);
     }
     if (scene.type === "sphereTile") {
-      assert.equal(result.props.indexBase, 0);
-      assert.equal(result.props.yawOffset, 25);
-      assert.equal(result.props.resolveTileUrl, sphereTileScene.resolveTileUrl);
-      assert.equal(result.props.multires, sphereTileScene.multires);
+      assert.equal(source.props.indexBase, 0);
+      assert.equal(source.props.yawOffset, 25);
+      assert.equal(source.props.resolveTileUrl, sphereTileScene.resolveTileUrl);
+      assert.equal(source.props.multires, sphereTileScene.multires);
     }
   }
   const active = SceneSource({
@@ -108,8 +110,8 @@ test("Scenes dispatches each projection and preserves sphere tile source options
     onReady,
     onError,
   });
-  assert.equal(active?.props.loadMode, "full");
-  assert.equal(active?.props.visible, true);
+  assert.equal(active?.props.children.props.loadMode, "full");
+  assert.equal(active?.props.children.props.visible, true);
   assert.equal(
     SceneSource({
       scene: null,
@@ -211,7 +213,7 @@ test("incoming scenes use full detail during the blend and only base while prelo
       onError,
     });
     assert.equal(
-      result?.props.loadMode,
+      result?.props.children.props.loadMode,
       baseOnly ? "base" : "full",
       phase,
     );

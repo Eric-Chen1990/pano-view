@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ProjectHotspotSource,
+  acceptLazySceneLoad,
   handleProjectHotspotClick,
+  lazyScenePresentation,
+  retainLoadedProjectScenes,
 } from "../src/project-scenes";
-import type { ProjectHotspotDefinition } from "../src/data";
+import {
+  loadPanoProject,
+  projectNeighborSceneIds,
+  type ProjectHotspotDefinition,
+  type ViewerConfig,
+} from "../src/data";
 import type { HotspotInteractionEvent } from "../src/hotspot/types";
 import { ImageHotspot } from "../src/hotspot/image-hotspot";
 import { GraphicHotspot } from "../src/hotspot/graphic-hotspot";
@@ -173,4 +181,82 @@ test("click callbacks can suppress navigation or playback; scene actions take pr
     toggle
   );
   assert.deepEqual(navigated, ["hall", "hall"]);
+});
+
+test("project neighbor selection prefers hotspot targets then list order", async () => {
+  const cube = {
+    type: "tile",
+    multires: { tileSize: 512, levels: [512, 1024] },
+    previewUrl: "previews/cube.webp",
+    previewFaceOrder: ["l", "f", "r", "b", "u", "d"],
+    urlTemplate: "tiles/%s/l%l/%v_%h.webp",
+  } satisfies ViewerConfig;
+  const project = await loadPanoProject(
+    {
+      schemaVersion: 1,
+      scenes: [
+        {
+          id: "a",
+          source: { viewerConfig: cube },
+          hotspots: [{
+            id: "jump",
+            type: "graphic",
+            position,
+            graphic: { kind: "arrow" },
+            action: { type: "scene", sceneId: "c" },
+          }],
+        },
+        { id: "b", source: { viewerConfig: cube } },
+        { id: "c", source: { viewerConfig: cube } },
+      ],
+    },
+    { baseUrl: "https://cdn.test/" },
+  );
+  assert.deepEqual(projectNeighborSceneIds(project, "a"), ["c"]);
+  assert.deepEqual(projectNeighborSceneIds(project, "b"), ["a", "c"]);
+  assert.deepEqual(projectNeighborSceneIds(project, "b", ["c"]), ["c", "a"]);
+});
+
+test("lazy presentation distinguishes waiting, the last view, and an unknown id", () => {
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "hall",
+    displayId: null,
+    catalogHasDesired: true,
+  }), { sceneId: null, unknown: false });
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "missing",
+    displayId: "hall",
+    catalogHasDesired: false,
+  }), { sceneId: "hall", unknown: true });
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "",
+    displayId: null,
+    catalogHasDesired: false,
+  }), { sceneId: null, unknown: true });
+});
+
+test("a finished description is ignored after a newer selection or cancellation", () => {
+  assert.equal(acceptLazySceneLoad("hall", "hall", false), true);
+  assert.equal(acceptLazySceneLoad("hall", "stair", false), false);
+  assert.equal(acceptLazySceneLoad("hall", "hall", true), false);
+});
+
+test("visited scene descriptions stay bounded for both controlled and uncontrolled selection", () => {
+  let entries = new Map<string, { id: string }>();
+  let previous: string | null = null;
+  let display: string | null = null;
+  for (let index = 0; index < 500; index += 1) {
+    const desired = String(index);
+    entries.set(desired, { id: desired });
+    const neighbors = [String(index + 1), String(Math.max(0, index - 1))];
+    for (const neighbor of neighbors) entries.set(neighbor, { id: neighbor });
+    entries = retainLoadedProjectScenes(entries, [previous, display, desired], neighbors);
+    previous = display;
+    display = desired;
+    assert.ok(entries.has(desired));
+    if (previous) assert.ok(entries.has(previous));
+  }
+  assert.ok(entries.size <= 5);
+  assert.equal(entries.has("0"), false);
+  assert.equal(entries.has("499"), true);
 });

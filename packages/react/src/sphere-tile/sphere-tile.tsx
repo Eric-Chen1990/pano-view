@@ -5,11 +5,14 @@ import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3, type Box3, type Group } from "three";
+import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3, type Box3, type Group, type WebGLRenderer } from "three";
+import type { EquirectCoverage } from "../../../../shared/equirect-coverage";
+import type { StereoFrame } from "../../../../shared/stereo-frame";
 import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
+import { PanoQualityContext, PanoQualitySceneContext } from "../performance/quality-context";
 import { useSceneDetailReporter } from "../scene-detail";
 import {
   mipmappedTextureBytes,
@@ -22,6 +25,8 @@ import { createStereoTileView, stereoTileSignature, type TileFrustum } from "../
 import { rankVisibleTiles, tileReservation } from "../tile/selection";
 import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "../tile/texture-hooks";
 import { usePreviewTexture } from "../preview-texture";
+import { useRegisterCoverage, useRegisterSurface } from "../projection/host";
+import { applyEquirectStereo, stereoEyeFromRender } from "../projection/stereo-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
 import {
   coveredSphereTiles,
@@ -134,12 +139,18 @@ function SpherePatch({
   address,
   texture,
   yawOffset,
+  coverage,
+  stereo,
+  stereoPreview = "left",
   preview = false,
   hidden = false,
 }: {
   address: SphereTileAddress;
   texture: Texture;
   yawOffset: number;
+  coverage?: EquirectCoverage;
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
   preview?: boolean;
   hidden?: boolean;
 }) {
@@ -149,15 +160,20 @@ function SpherePatch({
         address,
         yawOffset,
         DEFAULT_PANORAMA_RADIUS + (preview ? 0.05 : 0),
+        coverage,
       ),
-    [address, yawOffset, preview],
+    [address, coverage, yawOffset, preview],
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
+  const previewEye = stereoPreview === "right" ? 1 : 0;
   return (
     <mesh
       geometry={geometry}
       visible={!hidden}
       renderOrder={preview ? -1000 : -900 + address.level}
+      onBeforeRender={(renderer, _scene, camera) => {
+        applyEquirectStereo(texture, stereo, stereoEyeFromRender(renderer as WebGLRenderer, camera, previewEye));
+      }}
     >
       <PanoBasicMaterial
         map={texture}
@@ -176,6 +192,9 @@ const ManagedPatch = memo(function ManagedPatch({
   resolveUrl,
   rank,
   yawOffset,
+  coverage,
+  stereo,
+  stereoPreview,
   hidden,
   onPaintable,
 }: {
@@ -184,6 +203,9 @@ const ManagedPatch = memo(function ManagedPatch({
   resolveUrl: (address: SphereTileAddress) => string;
   rank: (key: string) => number;
   yawOffset: number;
+  coverage?: EquirectCoverage;
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
   hidden: boolean;
   onPaintable: (address: SphereTileAddress) => (() => void) | undefined;
 }) {
@@ -203,6 +225,9 @@ const ManagedPatch = memo(function ManagedPatch({
       address={address}
       texture={snapshot.texture}
       yawOffset={yawOffset}
+      coverage={coverage}
+      stereo={stereo}
+      stereoPreview={stereoPreview}
       hidden={hidden}
     />
   ) : null;
@@ -216,6 +241,9 @@ function SphereTileSource({
   indexBase = 1,
   resolveTileUrl,
   yawOffset = 0,
+  coverage,
+  stereo,
+  stereoPreview = "left",
   levelCorrection,
   blurRegions,
   maxTextureMemoryMb,
@@ -237,6 +265,8 @@ function SphereTileSource({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const qualityTrace = useContext(PanoQualityContext);
+  const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
@@ -319,10 +349,10 @@ function SphereTileSource({
       config.levels.map((level, index) =>
         sphereTileAddresses(level, index, config.tileSize).map((address) => ({
           address,
-          bounds: sphereTileBounds(address, yawOffset),
+          bounds: sphereTileBounds(address, yawOffset, coverage),
         })),
       ),
-    [config, yawOffset],
+    [config, coverage, yawOffset],
   );
   const boundsByAddress = useMemo(() => new Map(candidates.flatMap((level) =>
     level.map(({ address, bounds }) => [address, bounds] as const))), [candidates]);
@@ -337,6 +367,8 @@ function SphereTileSource({
   const previewUnavailable = !effectivePreviewUrl || !!previewFailure;
   const useFullBase = requireFullCoverage && previewUnavailable && loadMode !== "preview";
   const introRoot = useRef<Group>(null);
+  useRegisterCoverage(coverage, visible);
+  useRegisterSurface(introRoot, visible);
   useLittlePlanetSource(visible && loadMode === "full" && !compareSide && sceneLoad !== null, loadKey, () =>
     preview || (useFullBase && paintedBase.current.size === baseTileCount)
       ? introRoot.current
@@ -523,7 +555,7 @@ function SphereTileSource({
             : stereoSignature
               ? preferredSphereLevelForHeight(
                 config.levels,
-                scratch.stereo.sphereRequired,
+                scratch.stereo.sphereRequired * (coverage ? coverage.height / coverage.fullHeight : 1),
                 preferredLevelRef.current,
               )
               : preferredSphereLevel(
@@ -533,6 +565,7 @@ function SphereTileSource({
                 camera.fov,
                 size.width,
                 preferredLevelRef.current,
+                coverage,
               );
       // Preview / base-only picks must not seed hysteresis for the next full pass.
       if (selectingFullLod && preferredLevel >= 0) preferredLevelRef.current = preferredLevel;
@@ -615,9 +648,30 @@ function SphereTileSource({
       }
     }
     const reporter = detailReporterRef.current;
-    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
-        manager.areTexturesLoaded(targetKeysRef.current)) {
-      reporter.reportReady();
+    const targetKeys = targetKeysRef.current;
+    const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
+      manager.areTexturesLoaded(targetKeys);
+    if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (qualityTrace?.recording && !portalViewport && !compareSide && loadMode !== "preview") {
+      const expectedLevel = preferredLevelRef.current ?? null;
+      const level = scratch.level >= 0 ? scratch.level : null;
+      let failed = false;
+      if (!targetLoaded && targetKeys.length > 0 && previewUnavailable) {
+        failed = targetKeys.every((key) => manager.getSnapshot(key).status === "error");
+      }
+      qualityTrace.stage({
+        source: "sphereTile",
+        sceneId: qualitySceneId,
+        visible,
+        drawable: visible && (preview !== null || readyRef.current || targetLoaded),
+        targetReady: visible && targetLoaded && expectedLevel !== null && level !== null && level >= expectedLevel,
+        settledReady: visible && targetLoaded,
+        failed: visible && failed,
+        dpr: gl.getPixelRatio(),
+        level,
+        expectedLevel,
+        residentBytes: manager.residentBytes,
+      });
     }
   });
   return (
@@ -627,6 +681,9 @@ function SphereTileSource({
           address={previewAddress}
           texture={preview}
           yawOffset={yawOffset}
+          coverage={coverage}
+          stereo={stereo}
+          stereoPreview={stereoPreview}
           preview
         />
       ) : null}
@@ -640,13 +697,16 @@ function SphereTileSource({
               resolveUrl={resolveUrl}
               rank={getRank}
               yawOffset={yawOffset}
+              coverage={coverage}
+              stereo={stereo}
+              stereoPreview={stereoPreview}
               hidden={hiddenKeys.has(sphereTileKey(address))}
               onPaintable={onPaintable}
             />
           )),
         )}
       </group>
-      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} /> : null}
+      {blurRegions?.length ? <PanoBlurLayer regions={blurRegions} preview={preview} yawOffset={yawOffset} coverage={coverage} /> : null}
     </group>
   );
 }

@@ -1,5 +1,11 @@
 # @ericchen1990/pano-converter
 
+## 0.4.0
+
+### Minor Changes
+
+- d1b9aba: Read GPano crops into partial equirectangular tiles and unfold calibrated fisheye or back-to-back dual-fisheye input.
+
 ## 0.3.2
 
 ### Patch Changes

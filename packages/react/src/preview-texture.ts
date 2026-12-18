@@ -8,6 +8,18 @@ type Renderer = RootState["gl"];
 const INITIAL_PREVIEW_TIMEOUT_MS = 1500;
 const INITIAL_PREVIEW_DURATION_MS = 150;
 
+/** A preview already in Three's image cache can reveal the detail layer immediately. */
+export function previewDetailDelayMs(cached: boolean): number {
+  return cached ? 0 : INITIAL_PREVIEW_DURATION_MS;
+}
+
+export function cachedPreviewImage(url: string | null): boolean {
+  if (!url || typeof document === "undefined") return false;
+  const requestUrl = DefaultLoadingManager.resolveURL(url);
+  const cached: HTMLImageElement | undefined = Cache.get(`image:${requestUrl}`);
+  return Boolean(cached?.complete && cached.naturalWidth);
+}
+
 export function usePreviewTexture(
   url: string | null,
   configure: (texture: Texture, renderer: Renderer) => void,
@@ -18,7 +30,8 @@ export function usePreviewTexture(
   }: { showPreviewFirst?: boolean; discardPreview?: boolean } = {},
 ) {
   const renderer = useThree((state) => state.gl);
-  const [showDetail, setShowDetail] = useState(!showPreviewFirst);
+  const [showDetail, setShowDetail] = useState(() => !showPreviewFirst || cachedPreviewImage(url));
+  if (showPreviewFirst && !showDetail && cachedPreviewImage(url)) setShowDetail(true);
   const sourceUrl = showDetail && discardPreview ? null : url;
   const [loaded, setLoaded] = useState<{
     url: string;

@@ -1,5 +1,15 @@
 import { array, choice, draft, nonblank, object, ref, safeInteger, version } from "./common.mjs";
 
+const pixel = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+const coverage = object({
+  fullWidth: safeInteger,
+  fullHeight: safeInteger,
+  width: safeInteger,
+  height: safeInteger,
+  x: pixel,
+  y: pixel,
+}, ["fullWidth", "fullHeight", "width", "height", "x", "y"]);
+
 const multires = (level) => object({
   tileSize: { ...safeInteger, maximum: 8192 },
   levels: array(level, { minItems: 1, maxItems: 64 }),
@@ -36,6 +46,14 @@ export function viewerConfig(versioned = false) {
         multires: multires(object({ width: safeInteger, height: safeInteger }, ["width", "height"])),
         indexBase: choice(0, 1),
       }, [...required, "indexBase"]),
+      object({
+        ...common,
+        type: { const: "partialSphereTile", description: "Cropped equirectangular tiles. Older viewers reject this type." },
+        urlTemplate: urlTemplate("^(?:[^%]|%l|%0*[hxucvywr])*$"),
+        multires: multires(object({ width: safeInteger, height: safeInteger }, ["width", "height"])),
+        indexBase: choice(0, 1),
+        coverage: { ...coverage, description: "Placement of these tiles on the full 2:1 sphere, in source pixels." },
+      }, [...required, "indexBase", "coverage"]),
     ],
   };
 }

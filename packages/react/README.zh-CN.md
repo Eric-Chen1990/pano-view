@@ -170,7 +170,17 @@ export function DatabaseTour({ project }: { project: LoadedPanoProject }) {
 
 `source` 必须在 `viewerUrl` 与内嵌 `viewerConfig` 中二选一，可加 `baseUrl` 覆盖该场景的全景资源根目录。`title`、`initialView`、`hotspots` 可省略。未指定 `initialSceneId` 时使用第一项。场景 ID 全项目唯一，热点 ID 在各场景内唯一，跳转目标必须存在。
 
-`loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`：
+`loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`。
+
+场景数达到数百或上千时，可传 `{ mode: "lazy" }`。该模式仍会读取完整 `project.json` 并严格校验共享字段（schema、场景 ID、入口、地图、弹窗），但把各场景正文、热点引用和 `viewer.json` 请求推迟到真正需要时。返回 `LazyPanoProject`，提供 `sceneIndex`、`loadScene(id)` 与 `neighborSceneIds(id)`。`ProjectScenes` 同时接受两种项目类型：按需加载当前场景。首个场景失败时可重试或改选其他场景；已有画面时，目标描述失败会保留当前画面。同一 ID 再次请求，或改变 `reloadKey`，都会重试。过期请求不能覆盖更新的选择。场景就绪后最多预取两个相邻描述：`prefetchSceneIds`（通常是路线的下一步）优先，其次是可交互的点击跳转目标，没有目标时才用列表前后项。组件只保留当前、上一个、转场目标和少量相邻描述，其余复用加载器最多 16 条的缓存。取消某个等待者不会中止仍被其他等待者使用的下载。预取不会下载全景纹理。内嵌 `viewerConfig` 仍随 `project.json` 下发，因此超大内嵌配置即使在 lazy 模式下也会让清单保持庞大。
+
+目录可以按标题、ID、楼层和分区查询。`queryProjectScenes` 默认最多返回 50 条，并且不请求 `viewer.json`。可选 `floors` 的每一层使用与原来相同的平面图对象；场景用 `floorId` 和 `zone` 归类。某一层有自己的 `map` 时优先使用它，否则回退到项目顶层的 `map`。`projectFloorMap` 实现这个选择。旧项目不写这些字段时行为不变。
+
+`sceneLinks` 从清单读取可交互的点击跳转，包括传送门，并忽略无效目标；它不合成反向边，也不把场景列表当成路线。`findProjectScenePath` 用广度优先搜索最少跳转次数，返回包含起点和终点的场景 ID，不可达时返回 `null`。`avoid` 可在失败后绕开一个场景。这不是步行距离。宿主应逐步切换，并等 `onSceneReady` 后再前进一步。
+
+这些字段属于 schemaVersion 1，需要比 6.4.0 更新的查看器。更早的版本会因未知字段拒绝文档。当前编辑器只打包顶层 `map` 和 `geoMap`，打开或重新保存带 `floors` 的项目可能丢掉楼层归属，也不会打包各层平面图资源。在编辑器支持该格式前，不要用它往返保存这类项目。
+
+Playground 性能页可对 100、1,000、3,000 场景比较外链与内嵌配置的清单大小和索引时间，并测量两个真实场景在大目录中的首个可见帧与切场时间。索引不产生场景描述请求；可见路线的时间是渲染提交时间，随设备和网络变化。
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -947,7 +957,7 @@ import "@ericchen1990/pano-view/styles.css";
 沉浸式 VR 在浏览器提供 `XRGPUBinding` 且能启动带 `webgpu` 特性的会话时使用
 WebGPU，否则使用 WebGL。如果浏览器拒绝 `webgpu` 特性或原生绑定失败，
 Viewer 会切换到 WebGL，并通过 `onDenied` 提示可以再次点击进入 VR。本次 Viewer 挂载期间会继续使用 WebGL。
-切换后端会重建画布，场景和媒体可能重新加载。
+切换后端会重建画布。重建前会保留当前场景、视角，以及全景视频、背景音和音视频热点的播放进度；若浏览器阻止自动继续，现有播放按钮会留在画面上。WebGL 上下文丢失后在原画布恢复，不把当前场景重置回初始视角。WebGPU 设备丢失只回退到 WebGL，本次挂载不会再回到 WebGPU。
 
 原生 WebGPU XR 会话内，`Scenes` 在目标场景可绘制时直接切换，并报告
 `preset: "none"`。Three.js r185 在原生 WebGPU XR 中关闭 MSAA 和 multiview，
@@ -1059,7 +1069,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `navigation` — 命令式 `lookTo` / `moveTo` / `zoomTo` / `lookToHotspot` 在省略 `duration` 时的默认值：`speed`（峰值视口高度/秒，默认 `0.8`）、`acceleration` / `deceleration`（视口高度/秒²，默认 `1.2` / `0.8`）、`minDuration` / `maxDuration`（默认 `300` / `5000` 毫秒）、`easing`、`flyOut`（默认 `false`）。单次调用的同名选项会覆盖这些默认值。
 - `minFov` / `maxFov` — 默认 `30` / `100`。未单独配置 `viewLimits.fov` 时作为 FOV 上下限。
 - `viewLimits` — 相机中心的 yaw / pitch / fov 范围；场景级限制会覆盖对应轴。详见[相机中心范围](#相机中心范围)。
-- `dpr` — 画布像素比，默认 `[1, 2]`（按设备像素比夹在 1–2）。也可传单个数字。
+- `dpr` — 画布像素比。省略时默认 `[1, 2]`，并在持续掉帧时按 0.25 降低，停手且帧时间恢复后逐步回到上限，冷却约 3 秒。传入数字或区间时保持该值，不自动调整。VR 期间使用配置值。LOD 跟随实际像素比。
 - `frameloop` — 支持 `"always"`（默认）和 `"demand"`。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮每次请求的 FOV 变化限制在 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。
 - `cursors` — `true` / 省略使用 grab / grabbing / pointer / move；`false` 不改画布光标；对象可覆盖四个状态。
@@ -1483,6 +1493,18 @@ function TourPlayer() {
 </PanoViewer>
 ```
 
+## 局部全景与投影
+
+`coverage` 用全幅宽高、裁切宽高和左上角，把一张不完整的等距圆柱图放到整球上。缺少像素的方向显示背景，也不会响应全景拾取。完整 2:1 图不需要这个字段。
+
+带 GPano XMP 的 JPEG 可在 `Sphere` 上设置 `gpano="jpeg"`。显式 `coverage` 优先。姿态会映射为已有的 `northYaw`、`levelCorrection` 和 `initialView`；水平初始视场通过当前视口换算，且不会覆盖已经设置的 `initialView.fov`。EXIF 方向不是 1 的局部图会被拒绝。
+
+转换器把局部图写成 `type: "partialSphereTile"`。旧版查看器会拒绝该类型，而不会把它拉满整球。`parseConfig` 会把它还原成带 `coverage` 的 `sphereTile`。
+
+`viewProjection` 可取 `perspective`、`architectural` 或 `fisheye`。建筑投影保持竖线直立，并在接近天顶和地底时减弱。鱼眼只改变观看投影。进入 WebXR 或手机分屏时使用设备自己的投影。`stereo` 支持左右或上下排列的双眼等距圆柱图和视频，普通屏幕用 `stereoPreview` 选择单眼。
+
+原生 VR180 网格投影和相机运动轨不在当前支持范围内。可以播放已经展开成等距圆柱的 180° 立体素材。
+
 ## Sphere
 
 `Sphere` 需要 2:1 等距圆柱图像。当源图像的前向需要水平调整时，使用 `yawOffset`。
@@ -1852,6 +1874,10 @@ import "@ericchen1990/pano-view/styles.css";
 - 在 `frameloop="demand"` 下，每次采样的 FPS 统计前一秒实际渲染的帧数。画布空闲时，监视器可能保留最后一次读数。拖动全景可恢复绘制并采集新数据。超过 1 秒的间隔不计入平均或最大帧时间。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - 监视器在 WebGL 激活时会临时将 `renderer.info.autoReset` 设为 `false`，并在每个 Fiber 帧开始时重置一次，使小行星、传送门、对比等多通道绘制累加为整帧总量。WebGPU 本身已按动画帧重置。最后一个监视器卸载后会恢复原来的 `autoReset`。
 - 可用 `viewer.getRendererBackend()` 核对实际后端；面板标签与该值一致。
+
+需要比较首帧与清晰帧时，创建 `createPanoQualityTrace()` 并传给 `PanoViewer` 的 `qualityTrace`。调用 `begin` 后，当前可见的 `Sphere`、`Tile` 或 `SphereTile` 会在即将绘制的 Fiber 帧里记录首次可见提交，以及当前视口目标层级完整提交。时间从 `begin` 或 `request` 起算，是渲染提交时间，不是屏幕呈现时间。预取、隐藏场景和转场快照不计入。单张全景的清晰帧指原图，瓦片的清晰帧指期望层级的可见瓦片；内存预算停留在更低层级时记为未达标，而不是更快的清晰帧。`finish` 给出交互期间的 FPS、帧时间 P95 和超过 50 ms 的帧占比，并排除后台与超过 1 秒的空闲间隔。纹理值是 RGBA8 mip 链估算；`performance.memory` 不可用时进程内存为 `unmeasurable`。`clearPanoTextureCache()` 只清除 Three.js 图像缓存。Playground 性能页可对启动、拖动缩放、停手回清和切场各重复运行，并导出中位数与范围。
+
+低端设备（内存不超过 4GB，或逻辑核心不超过 4）在自动内存预算下缩小瓦片预取，并限制同时解码的像素与每帧新提交的纹理字节。显式内存、并发和 `dpr` 配置保持不变。
 
 [打开 Playground 性能监视器示例](https://pano-view-playground.vercel.app/performance)。
 

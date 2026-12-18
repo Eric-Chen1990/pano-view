@@ -5,7 +5,13 @@ import {
   IDLE_PANO_PERFORMANCE,
   PERFORMANCE_IDLE_INTERVAL_MS,
 } from "../src/performance/host";
-import { createLoadTuning, devicePerformance } from "../src/performance/device";
+import {
+  canCommitTextureUpload,
+  canStartTextureDecode,
+  createDprAdaptor,
+  createLoadTuning,
+  devicePerformance,
+} from "../src/performance/device";
 
 test("automatic budgets stay standard without device hints and respect data saver", () => {
   assert.equal(devicePerformance({ hardwareConcurrency: 16 }).strong, false);
@@ -17,6 +23,29 @@ test("automatic budgets stay standard without device hints and respect data save
   assert.equal(high.planarCanvasPixels, 8 * 1024 * 1024);
   assert.equal(high.fastNetwork, false);
   assert.ok(high.slowNetwork);
+});
+
+test("automatic pixel ratio steps down after sustained slow frames and recovers only while idle", () => {
+  const adaptor = createDprAdaptor(2, 1);
+  for (let now = 0; now <= 1200; now += 40) adaptor.sample(now, 40, true);
+  assert.equal(adaptor.ratio, 1.75);
+  for (let now = 1240; now < 4000; now += 16) adaptor.sample(now, 16, false);
+  assert.equal(adaptor.ratio, 1.75);
+  for (let now = 4000; now < 8000; now += 16) adaptor.sample(now, 16, true);
+  assert.equal(adaptor.ratio, 1.75);
+  for (let now = 8000; now < 12_000; now += 16) adaptor.sample(now, 16, false);
+  assert.equal(adaptor.ratio, 2);
+  const hidden = createDprAdaptor(2, 1);
+  hidden.sample(0, 16, true);
+  hidden.sample(5000, 5000, true);
+  assert.equal(hidden.ratio, 2);
+});
+
+test("decode and upload budgets keep one texture moving", () => {
+  assert.equal(canStartTextureDecode(0, 4_000_000, 0, 1024 * 1024), true);
+  assert.equal(canStartTextureDecode(800_000, 400_000, 1, 1024 * 1024), false);
+  assert.equal(canCommitTextureUpload(0, 8 * 1024 * 1024, 6 * 1024 * 1024), true);
+  assert.equal(canCommitTextureUpload(5 * 1024 * 1024, 2 * 1024 * 1024, 6 * 1024 * 1024), false);
 });
 
 test("adaptive concurrency responds to sustained frame pressure and only recovers on a fast connection", () => {

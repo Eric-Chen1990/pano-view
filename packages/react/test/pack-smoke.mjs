@@ -123,7 +123,7 @@ if(popup.blocks[0].src!=="https://cdn.test/tour/photo.jpg")throw Error("Incorrec
   );
   run(process.execPath, ["consumer.mjs"]);
   run(process.execPath, ["consumer.cjs"]);
-  const typeExample = `import {sceneFromViewerConfig,loadPanoProject,type ViewerConfig,type PanoViewLimits,type LoadedPanoProject} from "@ericchen1990/pano-view/data";
+  const typeExample = `import {sceneFromViewerConfig,loadPanoProject,isLazyPanoProject,type ViewerConfig,type PanoViewLimits,type LoadedPanoProject,type LazyPanoProject} from "@ericchen1990/pano-view/data";
 import type {WebVRMenuProps,WebVRMenuButtonProps,WebVRMenuLabelProps,PanoSunProps,ProjectScenesProps} from "@ericchen1990/pano-view";
 import type {PanoScreenshotOptions,PanoScreenshotMode,PanoScreenshotFocus} from "@ericchen1990/pano-view";
 import type {PanoDialogProps,PanoDialogContentProps,ProjectPopupDialogProps} from "@ericchen1990/pano-view/ui";
@@ -146,13 +146,16 @@ const screenshotOptions:PanoScreenshotOptions={mode,format:"jpeg",quality:85,out
 const screenshot:Promise<Blob>=handle.captureScreenshot(screenshotOptions); void screenshot;
 const scene=sceneFromViewerConfig(config,{id:"room",baseUrl:"https://cdn.test/"});
 const loaded:Promise<LoadedPanoProject>=loadPanoProject({schemaVersion:1,scenes:[{id:"room",source:{viewerConfig:config},viewLimits:limits}]},{baseUrl:"https://cdn.test/"});
+const lazy:Promise<LazyPanoProject>=loadPanoProject({schemaVersion:1,scenes:[{id:"room",source:{viewerConfig:config},viewLimits:limits}]},{baseUrl:"https://cdn.test/",mode:"lazy"});
 declare const project:LoadedPanoProject;
+declare const lazyProject:LazyPanoProject;
 const props:ProjectScenesProps={project,onHotspotEvent:event=>{void event.trigger;event.preventDefault();},onCustomAction:async event=>{void [event.action.actionId,event.action.params,event.trigger];},onPopupRequest:({popup,sceneId,hotspot})=>{void [popup.blocks,sceneId,hotspot.action];}};
+const lazyProps:ProjectScenesProps={project:lazyProject};
 const popupDialog:ProjectPopupDialogProps={popup:null,onOpenChange:()=>{}};
 const dialog:PanoDialogProps={open:true,onOpenChange:(_open:boolean)=>{},title:"Details",children:null};
 const content:PanoDialogContentProps={"aria-label":"Details"};
 const overlay:NonNullable<PanoViewerProps["renderOverlay"]>=(context:PanoOverlayRenderContext)=>{const width:number=context.size.width;const left:number=context.visibleRect.left;void [width,left,context.portalContainer,context.isFullscreen];return null;};
-scene.viewLimits=limits;void [viewer,scene,loaded,props,dialog,content,overlay,popupDialog];`;
+scene.viewLimits=limits;void [viewer,scene,loaded,lazy,isLazyPanoProject(lazyProject),props,lazyProps,dialog,content,overlay,popupDialog];`;
   for (const extension of ["mts", "cts"])
     await writeFile(join(directory, `consumer.${extension}`), typeExample);
   const tsc = fileURLToPath(

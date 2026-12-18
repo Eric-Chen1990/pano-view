@@ -9,14 +9,31 @@ export type {
   SceneFromViewerConfigOptions,
   LoadSceneFromJsonOptions,
 } from "./data/viewer";
-export { parsePanoProject, loadPanoProject } from "./data/project";
+export {
+  parsePanoProject,
+  loadPanoProject,
+  isLazyPanoProject,
+  projectNeighborSceneIds,
+} from "./data/project";
 export type {
   PanoProjectDefinition,
   PanoProjectSceneDefinition,
+  PanoFloorDefinition,
   LoadedPanoProject,
   LoadedProjectScene,
   LoadPanoProjectOptions,
+  LazyPanoProject,
+  LazyPanoProjectSceneIndex,
+  LoadLazySceneOptions,
+  ProjectSceneQuery,
 } from "./data/project";
+export {
+  findProjectScenePath,
+  projectFloorMap,
+  queryProjectScenes,
+} from "./data/project-links";
+export { buildScaleProject, measureProjectCatalog } from "./data/project-scale";
+export type { ProjectCatalogMeasurement, ProjectCatalogSource } from "./data/project-scale";
 export type { ProjectHotspotDefinition, ProjectHotspotAction, ProjectHotspotTrigger, ProjectCustomHotspotAction, JsonObject, JsonValue, HotspotSizing, HotspotSizingOptions } from "./data/hotspots";
 export { parseHotspotSizing } from "./data/hotspots";
 export type { PortalHotspotDefinition } from "./hotspot/definitions";
@@ -27,7 +44,18 @@ export type {
   ViewerDocument,
   CubemapViewerConfig,
   SphereViewerConfig,
+  EquirectCoverage,
 } from "../../../shared/viewer-config";
+export { viewerDocument } from "../../../shared/viewer-config";
+export {
+  applyPanoramaCalibration,
+  calibrationFromGPano,
+  parseGPanoXmp,
+  parsePanoramaCalibration,
+  readJpegContainer,
+  verticalFovFromHorizontal,
+  type PanoramaCalibration,
+} from "../../../shared/equirect-coverage";
 
 export { resolveProjectPopupAssets } from "./data/popups";
 export type { ProjectPopupDefinition, ProjectPopupBlock, PopupAssetUrlContext, PopupAssetUrlResolver } from "./data/popups";

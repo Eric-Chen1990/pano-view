@@ -1,7 +1,16 @@
 import { writeFile, stat, rm } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  calibrationFromGPano,
+  hasPanoramaCalibration,
+  isFullEquirectCoverage,
+  parseGPanoXmp,
+  type EquirectCoverage,
+} from "../../../shared/equirect-coverage";
+import { viewerDocument } from "../../../shared/viewer-config";
 import { ConverterError, failure, positiveInteger } from "./errors";
 import { checkProjectionDimensions, runFfmpeg } from "./ffmpeg";
+import { projectLens } from "./lens";
 import {
   deepZoomLevels,
   levelSizes,
@@ -214,7 +223,7 @@ export async function convertImage(
   options: ConvertOptions,
 ): Promise<ConversionResult> {
   validateJobOptions(options);
-  const projection = options.projection ?? "cubemap";
+  let projection = options.projection ?? "cubemap";
   if (!["cubemap", "equirectangular", "planar"].includes(projection))
     throw new ConverterError("INVALID_OPTIONS", "Invalid projection.");
   const layout =
@@ -249,7 +258,7 @@ export async function convertImage(
   const format = options.format ?? (layout === "deepzoom" ? "jpeg" : "webp");
   validateFormat(format);
   const quality = positiveInteger(options.quality ?? 95, "quality", 100);
-  const template = validateTemplate(
+  let template = validateTemplate(
     options.tilePathTemplate ??
       (projection === "cubemap"
         ? "tiles/%s/l%l/%v/l%l_%s_%v_%h.%e"
@@ -315,16 +324,70 @@ export async function convertImage(
       );
     const rotated =
       metadata.orientation !== undefined && metadata.orientation >= 5;
-    const source: ImageSize = rotated
+    let source: ImageSize = rotated
       ? { width: metadata.height, height: metadata.width }
       : { width: metadata.width, height: metadata.height };
     checkPixels(source.width, source.height, context.pixelLimit);
+    let coverage: EquirectCoverage | undefined;
+    let calibration = undefined as ReturnType<typeof calibrationFromGPano> | undefined;
+    const xmp = typeof metadata.xmp === "string"
+      ? metadata.xmp
+      : metadata.xmp ? Buffer.from(metadata.xmp).toString("utf8") : undefined;
+    if (!options.lens && !options.ignoreGPano && xmp && projection !== "planar") {
+      try {
+        const gpano = parseGPanoXmp(xmp, metadata.width, metadata.height, metadata.orientation);
+        if (gpano?.usePanoramaViewer !== false) {
+          coverage = gpano?.coverage;
+          if (gpano) calibration = calibrationFromGPano(gpano);
+        }
+      } catch (cause) {
+        throw new ConverterError(
+          "INVALID_PROJECTION",
+          cause instanceof Error ? cause.message : "Invalid GPano metadata.",
+          "decode",
+          cause,
+        );
+      }
+    }
+    if (options.lens && projection === "planar")
+      throw new ConverterError("INVALID_OPTIONS", "A fisheye lens cannot use planar output.", "decode");
+    if (coverage && !isFullEquirectCoverage(coverage) && options.projection === "cubemap")
+      throw new ConverterError(
+        "INVALID_PROJECTION",
+        "A cropped equirectangular panorama cannot be exported as a cubemap. Omit --projection or use equirectangular.",
+        "decode",
+      );
+    if (coverage && !isFullEquirectCoverage(coverage) && options.projection === undefined)
+      projection = "equirectangular";
+    if (projection === "equirectangular" && options.projection !== "equirectangular")
+      template = validateTemplate(
+        options.tilePathTemplate ?? "tiles/%l/%h_%v.%e",
+        projection,
+        format,
+      );
     let size = { ...source };
-    if (projection !== "planar") {
+    let normalizedInput: string | Buffer = input;
+    if (options.lens) {
+      const prepared = join(context.workDir, "lens-source.png");
+      await context.native(sharp(input, { limitInputPixels: context.pixelLimit, failOn: "warning" }).autoOrient().png()).toFile(prepared);
+      const unfolded = await projectLens(prepared, context.workDir, source, options.lens, context);
+      normalizedInput = unfolded.path;
+      source = unfolded.size;
+      size = { ...unfolded.size };
+      coverage = unfolded.coverage;
+      if (coverage && options.projection === "cubemap")
+        throw new ConverterError(
+          "INVALID_PROJECTION",
+          "A partial fisheye cannot be exported as a cubemap. Use equirectangular output.",
+          "project",
+        );
+      if (coverage && options.projection === undefined) projection = "equirectangular";
+    }
+    if (projection !== "planar" && !coverage) {
       if (Math.abs(source.width / source.height - 2) / 2 > 0.01)
         throw new ConverterError(
           "INVALID_PROJECTION",
-          "Panorama input must be a full 2:1 equirectangular image (1% tolerance).",
+          "Panorama input must be a full 2:1 equirectangular image (1% tolerance), or include GPano crop metadata.",
           "decode",
         );
       const height = Math.max(source.height, Math.ceil(source.width / 2));
@@ -332,7 +395,7 @@ export async function convertImage(
       checkPixels(size.width, size.height, context.pixelLimit);
     }
     const normalized = join(context.workDir, "source.png");
-    let image = sharp(input, {
+    let image = sharp(options.lens ? normalizedInput : input, {
       limitInputPixels: context.pixelLimit,
       failOn: "warning",
     })
@@ -380,6 +443,7 @@ export async function convertImage(
       schemaVersion: 1,
       projection,
       source,
+      ...(coverage ? { coverage } : {}),
       tiles: {
         layout,
         format,
@@ -479,10 +543,18 @@ export async function convertImage(
     if (viewerConfig) {
       await writeFile(
         await context.reserve("viewer.json"),
-        JSON.stringify({ schemaVersion: 1, ...viewerConfig }, null, 2) + "\n",
+        JSON.stringify(viewerDocument(viewerConfig), null, 2) + "\n",
         "utf8",
       );
       await context.emit("viewer.json", "descriptor");
+    }
+    if (hasPanoramaCalibration(calibration)) {
+      await writeFile(
+        await context.reserve("calibration.json"),
+        JSON.stringify(calibration, null, 2) + "\n",
+        "utf8",
+      );
+      await context.emit("calibration.json", "descriptor");
     }
     await writeFile(
       await context.reserve("manifest.json"),
@@ -490,6 +562,6 @@ export async function convertImage(
       "utf8",
     );
     await context.emit("manifest.json", "manifest", {}, false);
-    return { manifest, viewerConfig };
+    return { manifest, viewerConfig, ...(hasPanoramaCalibration(calibration) ? { calibration } : {}) };
   });
 }
