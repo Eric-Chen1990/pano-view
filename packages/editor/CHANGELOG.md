@@ -1,5 +1,16 @@
 # @ericchen1990/pano-editor
 
+## 4.4.0
+
+### Minor Changes
+
+- Move player appearance into its own library category, add focus mode, collapse the timeline, and accept an optional `renderer` of `auto` or `webgl`.
+- c1f13f2: Add local draft recovery, batch scene and hotspot editing, and suggested scene links from floor plans or map points.
+- Add an interactive tour timeline, rehearsal preview, and layout controls for editing steps, camera keyframes, and hotspot time ranges.
+- Add guided tours, 360° video scenes, camera timelines, and timed hotspots. `project.json` can set `type` to `sphere` or `video`, optional `timeline` keyframes, hotspot `timeRange`, and `tour.steps`. `PanoTourControls` plays the tour. Existing projects stay on schemaVersion 1. The editor packages tile scenes; sphere and video sources stay host-owned.
+- Add optional hotspot `onContextMenu`. The editor adds context menus, Shift+F10, keyboard timeline editing, and hotspot timing search.
+- e08c04d: Add an optional player skin, one-level hotspot conditions, and editable guided-tour steps and camera timing. Existing projects stay on schemaVersion 1 and do not gain the new fields until an author sets them. `ProjectHotspotAction` now includes a `branch` variant, so exhaustive switches over that union need to handle it. A project that uses the new configuration needs this viewer.
+
 ## 4.3.0
 
 ### Minor Changes

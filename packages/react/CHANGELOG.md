@@ -1,5 +1,18 @@
 # @ericchen1990/pano-view
 
+## 6.6.0
+
+### Minor Changes
+
+- Add guided tours, 360° video scenes, camera timelines, and timed hotspots. `project.json` can set `type` to `sphere` or `video`, optional `timeline` keyframes, hotspot `timeRange`, and `tour.steps`. `PanoTourControls` plays the tour. Existing projects stay on schemaVersion 1. The editor packages tile scenes; sphere and video sources stay host-owned.
+- Add optional hotspot `onContextMenu`. The editor adds context menus, Shift+F10, keyboard timeline editing, and hotspot timing search.
+- e08c04d: Add an optional player skin, one-level hotspot conditions, and editable guided-tour steps and camera timing. Existing projects stay on schemaVersion 1 and do not gain the new fields until an author sets them. `ProjectHotspotAction` now includes a `branch` variant, so exhaustive switches over that union need to handle it. A project that uses the new configuration needs this viewer.
+
+### Patch Changes
+
+- Keep guided tour playback in demand rendering, and seek or resume the step clock without skipping or stalling the current step.
+- Pause panorama video, video hotspots, background audio, and built-in popup media when the viewer or page is hidden, then resume only tracks that were playing and still belong to the viewer.
+
 ## 6.5.0
 
 ### Minor Changes
