@@ -1,15 +1,17 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useContext, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import {
   CubeCamera,
   Euler,
   MathUtils,
   Matrix3,
   Matrix4,
+  Group,
   Mesh,
   Scene,
   ShaderMaterial,
   WebGLCubeRenderTarget,
+  type Camera,
   type CubeTexture,
   type Object3D,
   type PerspectiveCamera,
@@ -108,9 +110,29 @@ function surfaceSignature(root: Object3D): string {
     if (!(object instanceof Mesh)) return;
     const material = object.material;
     const map = !Array.isArray(material) && "map" in material ? material.map : null;
-    parts.push(object.geometry.uuid, map && "uuid" in map ? map.uuid : "");
+    const sample = map && "offset" in map && "repeat" in map ? map : null;
+    parts.push(
+      object.geometry.uuid,
+      sample ? `${sample.uuid}:${sample.offset.x}:${sample.offset.y}:${sample.repeat.x}:${sample.repeat.y}` : "",
+    );
   });
   return parts.join("|");
+}
+
+function applySurfaceStereo(root: Object3D, renderer: WebGLRenderer, scene: Scene, camera: Camera) {
+  root.traverseVisible((object) => {
+    if (!(object instanceof Mesh)) return;
+    const material = Array.isArray(object.material) ? object.material[0] : object.material;
+    if (!material) return;
+    object.onBeforeRender(
+      renderer,
+      scene,
+      camera,
+      object.geometry,
+      material,
+      object as unknown as Group,
+    );
+  });
 }
 
 type Surface = ReturnType<typeof webGLMaterial> | ReturnType<typeof webGPUMaterial>;
@@ -133,12 +155,16 @@ export function FisheyePass() {
   const held = useRef<{ signature: string; dispose: () => void; surface: Surface } | null>(null);
   const rotation = useRef(new Matrix4());
   const angles = useRef(new Euler());
+  const release = () => {
+    held.current?.dispose();
+    held.current = null;
+  };
+  useEffect(() => () => {
+    held.current?.dispose();
+    held.current = null;
+  }, []);
 
   useFrame(({ camera, scene, size, invalidate }) => {
-    const release = () => {
-      held.current?.dispose();
-      held.current = null;
-    };
     const settings = projection?.settings.current;
     const root = projection?.surface.current ?? null;
     const deviceProjection = gl.xr.isPresenting || vr?.mode != null;
@@ -146,6 +172,7 @@ export function FisheyePass() {
       release();
       return;
     }
+    applySurfaceStereo(root, gl, scene, camera);
     const signature = surfaceSignature(root);
     if (!signature) {
       release();
@@ -183,10 +210,13 @@ export function FisheyePass() {
       overlay.renderOrder = OVERLAY_RENDER_ORDER + 2;
       overlay.raycast = () => {};
       scene.add(overlay);
+      let released = false;
       held.current = {
         signature,
         surface,
         dispose: () => {
+          if (released) return;
+          released = true;
           scene.remove(overlay);
           overlay.material.dispose();
           target.dispose();

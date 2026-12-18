@@ -4,7 +4,7 @@ import type { PanoLevelCorrection } from "./level-correction";
 import { useLevelRotation } from "./level-rotation";
 import { getTextureAnisotropy, fitImageTexture } from "./renderer-capabilities";
 import { useFrame, useThree, type RootState } from "@react-three/fiber";
-import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   applyPanoramaCalibration,
   calibrationFromGPano,
@@ -13,7 +13,7 @@ import {
   type EquirectCoverage,
   type PanoramaCalibration,
 } from "../../../shared/equirect-coverage";
-import type { StereoFrame } from "../../../shared/stereo-frame";
+import type { StereoEye, StereoFrame } from "../../../shared/stereo-frame";
 import {
   BackSide,
   ClampToEdgeWrapping,
@@ -129,10 +129,13 @@ function SphereSurface({ texture, preview, yawOffset, levelCorrection, coverage,
     [coverage, yawOffset],
   );
   useEffect(() => () => geometry?.dispose(), [geometry]);
-  const previewEye = stereoPreview === "right" ? 1 : 0;
+  const previewEye: StereoEye = stereoPreview === "right" ? 1 : 0;
   const bindStereo = (renderer: WebGLRenderer, camera: { userData?: Record<string, unknown> }) => {
     applyEquirectStereo(texture, stereo, stereoEyeFromRender(renderer, camera, previewEye));
   };
+  useLayoutEffect(() => {
+    applyEquirectStereo(texture, stereo, previewEye);
+  }, [previewEye, stereo, texture]);
   const sphereArgs = useMemo(() => {
     // Stronger GPUs can afford a denser mesh so wide FOV views stay smoother.
     const strong = devicePerformance().strong;

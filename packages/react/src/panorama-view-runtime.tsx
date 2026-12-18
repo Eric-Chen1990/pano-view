@@ -15,7 +15,7 @@ import {
   type PanoViewLimits,
 } from "./view-limits";
 import { containEquirectView, verticalFovFromHorizontal } from "../../../shared/equirect-coverage";
-import { applyArchitecturalProjection } from "./projection/architectural";
+import { commitViewProjection } from "./projection/architectural";
 import { PanoramaProjectionContext } from "./projection/host";
 import { WebVRRuntimeContext } from "./webvr/host";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -65,6 +65,15 @@ import {
   sampleNavigationProgress,
   type NavigationProfile,
 } from "./view-navigation";
+
+function alignCameraToRenderer(
+  camera: PerspectiveCamera,
+  renderer: { coordinateSystem?: PerspectiveCamera["coordinateSystem"] },
+) {
+  if (renderer.coordinateSystem !== undefined && camera.coordinateSystem !== renderer.coordinateSystem) {
+    camera.coordinateSystem = renderer.coordinateSystem;
+  }
+}
 
 const MAX_PITCH = 90;
 const BOUNCE_OVERSHOOT_PITCH = 12;
@@ -1242,18 +1251,12 @@ export const PanoramaViewRuntime = forwardRef<
       if (navigation.gyroReturnRoll !== undefined) {
         cameraRollRef.current = navigation.gyroReturnRoll * (1 - easedProgress);
       }
-      eulerRef.current.set(
-        MathUtils.degToRad(viewRef.current.pitch),
-        MathUtils.degToRad(-viewRef.current.yaw),
-        MathUtils.degToRad(cameraRollRef.current),
-        "YXZ",
-      );
-      camera.quaternion.setFromEuler(eulerRef.current);
-      if (camera.fov !== viewRef.current.fov) {
-        camera.fov = viewRef.current.fov;
-        camera.updateProjectionMatrix();
-      }
-      camera.updateMatrixWorld();
+      alignCameraToRenderer(camera, gl);
+      const navigatingSettings = projection?.settings.current;
+      const navigatingArchitectural = navigatingSettings?.mode === "architectural"
+        ? navigatingSettings.architectural
+        : 0;
+      commitViewProjection(camera, viewRef.current, cameraRollRef.current, navigatingArchitectural);
 
       const emittedView = { ...viewRef.current };
       const lastEmitted = lastEmittedViewRef.current;
@@ -1369,11 +1372,15 @@ export const PanoramaViewRuntime = forwardRef<
     const coverage = projection?.coverage.current;
     const contain = !deviceProjection && (projection?.sceneContain.current ?? settings?.containCoverage ?? false);
     if (contain && coverage) {
-      targetViewRef.current = containEquirectView(
+      const contained = containEquirectView(
         targetViewRef.current,
         coverage,
         size.width / Math.max(1, size.height),
       );
+      if (contained.yaw !== targetViewRef.current.yaw || contained.pitch !== targetViewRef.current.pitch) {
+        targetViewRef.current = contained;
+        dirtyRef.current = true;
+      }
     }
     const horizontal = projection?.sceneHorizontalFov.current
       ?? (settings?.fovLocked ? undefined : settings?.initialHorizontalFov);
@@ -1421,23 +1428,9 @@ export const PanoramaViewRuntime = forwardRef<
     const motionPending = hasInertia() && !interactingRef.current && !gyroActiveRef.current;
     const hasSettled = hasReachedTarget && !motionPending && !interactingRef.current;
     viewRef.current = hasReachedTarget ? { ...targetView } : smoothedView;
+    alignCameraToRenderer(camera, gl);
     const architectural = !deviceProjection && settings?.mode === "architectural" ? settings.architectural : 0;
-    if (architectural > 0) {
-      applyArchitecturalProjection(camera, viewRef.current, cameraRollRef.current, architectural);
-    } else {
-      eulerRef.current.set(
-        MathUtils.degToRad(viewRef.current.pitch),
-        MathUtils.degToRad(-viewRef.current.yaw),
-        MathUtils.degToRad(cameraRollRef.current),
-        "YXZ",
-      );
-      camera.quaternion.setFromEuler(eulerRef.current);
-      if (camera.fov !== viewRef.current.fov) {
-        camera.fov = viewRef.current.fov;
-        camera.updateProjectionMatrix();
-      }
-      camera.updateMatrixWorld();
-    }
+    commitViewProjection(camera, viewRef.current, cameraRollRef.current, architectural);
 
     const nextView = { ...viewRef.current };
     const lastEmitted = lastEmittedViewRef.current;

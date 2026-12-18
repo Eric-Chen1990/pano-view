@@ -103,6 +103,35 @@ test("a cropped viewer document is rejected by the old type and normalized for r
   assert.equal(tooWide.yaw, 10);
 });
 
+test("projection demo crops validate as partial sphere tiles", () => {
+  const crops = [
+    { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 },
+    { fullWidth: 640, fullHeight: 320, width: 320, height: 320, x: 160, y: 0 },
+  ];
+  for (const coverage of crops) {
+    const config = validateViewerConfig({
+      schemaVersion: 1,
+      type: "partialSphereTile",
+      previewUrl: "preview.webp",
+      urlTemplate: "tiles/%l/%h_%v.webp",
+      indexBase: 1,
+      multires: { tileSize: 512, levels: [{ width: coverage.width, height: coverage.height }] },
+      coverage,
+    });
+    assert.equal(config.type, "sphereTile");
+    if (config.type === "sphereTile") assert.deepEqual(config.coverage, coverage);
+  }
+});
+
+test("a narrower viewport changes the contained yaw limit", () => {
+  const coverage = { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 };
+  const view = { yaw: 40, pitch: 0, fov: 70 };
+  const wide = containEquirectView(view, coverage, 2);
+  const narrow = containEquirectView(view, coverage, 0.5);
+  assert.ok(wide.yaw < view.yaw);
+  assert.ok(narrow.yaw > wide.yaw);
+});
+
 test("JPEG containers expose XMP without accepting another image format", () => {
   const xmp = "http://ns.adobe.com/xap/1.0/\0<GPano:PoseHeadingDegrees>10</GPano:PoseHeadingDegrees>";
   const payload = Buffer.from(xmp, "latin1");
