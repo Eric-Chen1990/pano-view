@@ -1,0 +1,7 @@
+This standalone panorama player is part of @ericchen1990/pano-editor
+and @ericchen1990/pano-view (MIT License).
+
+It bundles runtime dependencies required to play an exported tour,
+including React, Three.js, React Three Fiber, and related libraries.
+Their licenses remain those of their respective authors and are
+available from the upstream packages.

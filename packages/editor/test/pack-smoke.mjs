@@ -1,23 +1,41 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import {
   cp,
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   writeFile,
   symlink,
   rm,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const editor = fileURLToPath(new URL("..", import.meta.url));
 const viewer = fileURLToPath(new URL("../../react", import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), "pano-editor-consumer-"));
-const run = (command, args, cwd = directory) =>
-  execFileSync(command, args, { cwd, stdio: "pipe" }).toString();
+const pnpmCli = join(
+  dirname(
+    realpathSync(
+      execFileSync("sh", ["-c", "command -v pnpm"], { encoding: "utf8" }).trim(),
+    ),
+  ),
+  "bin/pnpm.mjs",
+);
+const run = (command, args, cwd = directory) => {
+  const invocation =
+    command === "pnpm"
+      ? [process.execPath, [pnpmCli, ...args]]
+      : [command, args];
+  return execFileSync(invocation[0], invocation[1], {
+    cwd,
+    stdio: "pipe",
+  }).toString();
+};
 try {
   for (const [name, source] of [
     ["pano-view", viewer],
@@ -79,6 +97,13 @@ try {
   );
   assert.match(css, /--pne-accent/);
   assert.match(css, /@ericchen1990\/pano-view\/ui\/styles\.css/);
+  const distFiles = await readdir(
+    join(directory, "node_modules/@ericchen1990/pano-editor/dist"),
+  );
+  assert.ok(
+    distFiles.some((name) => /site-player|project-package|chunk/i.test(name)),
+    "Published package must ship deferred packaging/player chunks",
+  );
   assert.ok(viewerManifest.dependencies["@radix-ui/react-dialog"], "Viewer must declare the preview dialog runtime dependency");
   const example = `
 const html=server.renderToString(React.createElement(api.PanoEditor,{locale:"zh-CN"}));

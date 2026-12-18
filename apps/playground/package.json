@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "pnpm --filter @ericchen1990/pano-editor build:player && vite",
     "build": "pnpm run typecheck && vite build && node scripts/check-seo.mjs",
-    "typecheck": "tsc --noEmit && node scripts/check-examples.mjs"
+    "typecheck": "pnpm --filter @ericchen1990/pano-editor build:player && tsc --noEmit && node scripts/check-examples.mjs"
   },
   "dependencies": {
     "@ericchen1990/pano-editor": "workspace:*",
