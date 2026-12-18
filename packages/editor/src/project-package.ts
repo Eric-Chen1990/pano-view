@@ -290,6 +290,11 @@ export async function buildProjectPackage(
     }
     for (const [index, scene] of project.scenes.entries()) {
       signal.throwIfAborted();
+      if ("type" in scene.source) {
+        throw new Error(
+          `Cannot package ${scene.source.type} scene "${scene.id}". Export packages viewer.json tile scenes; host sphere images and video separately.`,
+        );
+      }
       const local = scene.source.viewerUrl
         ? locals.find((files) => files.containsSource(scene.source))
         : scene.source.baseUrl && /^https?:/i.test(scene.source.baseUrl)
@@ -317,6 +322,11 @@ export async function buildProjectPackage(
             },
           )
         ).scenes[0]!.scene;
+        if (loaded.type !== "tile" && loaded.type !== "sphereTile") {
+          throw new Error(
+            `Cannot package ${loaded.type} scene "${scene.id}". Export packages viewer.json tile scenes; host sphere images and video separately.`,
+          );
+        }
         config = validateViewerConfig(loaded);
         baseUrl = loaded.baseUrl;
         previewUrl = loaded.previewUrl;

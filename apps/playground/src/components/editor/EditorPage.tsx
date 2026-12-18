@@ -15,6 +15,7 @@ import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 import { pageSectionClassName, shellClassName } from "../../ui";
 import { ExamplePageHeading } from "../ExamplePageHeading";
+import { playgroundRenderMode } from "../../viewer-mode";
 
 const sampleProjectUrl = "/fixtures/projects/editor/v4/project.json";
 
@@ -61,6 +62,7 @@ export function TourEditor() {
       defaultValue={project}
       geoMapSources={[${JSON.stringify(OPEN_STREET_MAP)}]}
       baseUrl={new URL(".", new URL(projectUrl, window.location.href)).href}
+      draftKey="tour-editor"
       locale="${locale}"
       style={{ height: "${editorWorkspaceHeight}" }}
     />
@@ -73,6 +75,7 @@ export function EditorPage() {
   const [project, setProject] = useState<PanoProjectDefinition>();
   const [editedProject, setEditedProject] = useState<PanoProjectDefinition>();
   const [error, setError] = useState<string>();
+  const [settled, setSettled] = useState(false);
   const snippet = useMemo(() => buildEditorSnippet(locale), [locale]);
   const exampleProject = useDeferredValue(editedProject ?? project);
   useEffect(() => {
@@ -86,9 +89,11 @@ export function EditorPage() {
       .then((value) => {
         if (controller.signal.aborted) return;
         setProject(parsePanoProject(value));
+        setSettled(true);
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
+        setSettled(true);
         setError(
           cause instanceof PanoDataError
             ? `${cause.code}: ${cause.message}`
@@ -116,16 +121,19 @@ export function EditorPage() {
             : "手机上用底部栏切换场景、弹窗、地图和属性。点击“添加热点”后按提示选择媒体；桌面也可将图片、视频或音频拖到全景上放置。选中图片或视频热点后，可以拖动四角或旋转。"}
         </p>
         {error ? (
-          <p role="alert" className="m-0 text-sm text-muted-2">
+          <p role="alert" className="mb-4 text-sm text-muted-2">
             {t("Could not load the sample project.")} {t(error)}
           </p>
-        ) : project ? (
+        ) : null}
+        {settled ? (
           <PanoEditor
-            defaultValue={project}
+            defaultValue={project ?? { schemaVersion: 1, scenes: [] }}
             onChange={setEditedProject}
+            draftKey="playground:/editor"
             geoMapSources={GEO_MAP_SOURCES}
             baseUrl={new URL(".", new URL(sampleProjectUrl, window.location.href)).href}
             locale={locale}
+            renderer={playgroundRenderMode().renderer}
             style={{ height: editorWorkspaceHeight }}
           />
         ) : (
@@ -135,8 +143,8 @@ export function EditorPage() {
         )}
         <p className="mt-4 text-xs leading-6 text-muted-2">
           {locale === "en"
-            ? "The sample is ready to edit. To add your own converted panorama, choose Add scene and open its folder, including viewer.json, previews and tiles. Files are read locally; nothing is uploaded. Export a project package or a static site before leaving. A static site ZIP includes a built-in player you can upload to any HTTP(S) host; project packages still need your own player. Export JSON for configuration only. Unzip a package before reopening its directory. Refreshing restores the sample."
-            : "示例已准备好，可直接编辑。添加自己的切片场景时，点击“添加场景”并选择包含 viewer.json、预览图和瓦片的文件夹。文件仅在本机读取，不会上传。离开前请导出项目包或静态网站。静态网站 ZIP 含内置播放器，可上传到任意 HTTP(S) 主机；项目包仍需自备播放器。也可仅导出配置 JSON。重新打开项目包前请先解压，再选择其目录；刷新会恢复示例。"}
+            ? "The sample is ready to edit. To add your own converted panorama, choose Add scene and open its folder, including viewer.json, previews and tiles. Files are read locally; nothing is uploaded. Export a project package or a static site before leaving. A static site ZIP includes a built-in player you can upload to any HTTP(S) host; project packages still need your own player. Export JSON for configuration only. Unzip a package before reopening its directory. Edits are kept in a local draft; refresh can restore the project and loose media, then relink the panorama folders."
+            : "示例已准备好，可直接编辑。添加自己的切片场景时，点击“添加场景”并选择包含 viewer.json、预览图和瓦片的文件夹。文件仅在本机读取，不会上传。离开前请导出项目包或静态网站。静态网站 ZIP 含内置播放器，可上传到任意 HTTP(S) 主机；项目包仍需自备播放器。也可仅导出配置 JSON。重新打开项目包前请先解压，再选择其目录。编辑会写入本地草稿；刷新后可恢复项目和散落媒体，再重新关联全景目录。"}
         </p>
         <a
           className="mt-2 inline-block text-xs text-accent underline"
@@ -155,7 +163,7 @@ export function EditorPage() {
               ...(exampleProject ? { value: exampleProject } : { url: sampleProjectUrl }),
             }] }}
             react={{
-              blurb: t("Embed PanoEditor with a parsed project document and a base URL for panorama and hotspot assets. locale switches the built-in UI strings."),
+              blurb: t("Embed PanoEditor with a parsed project document and a base URL for panorama and hotspot assets. locale switches the built-in UI strings. draftKey keeps a local recovery draft for an uncontrolled editor."),
               code: snippet,
               label: "PanoEditor",
             }}

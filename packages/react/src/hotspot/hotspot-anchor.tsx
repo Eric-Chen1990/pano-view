@@ -640,6 +640,7 @@ export function HotspotAnchor({
   tooltipScaleMode,
   children,
   onClick,
+  onContextMenu,
   onHoverChange,
   onDragStart,
   onPositionChange,
@@ -1181,6 +1182,11 @@ export function HotspotAnchor({
       onPointerCancel={acceptsPointer ? (event) => {
         endDragRef.current(event.nativeEvent, true);
       } : undefined}
+      onContextMenu={acceptsPointer && onContextMenu ? (event) => {
+        stopPointerEvent(event);
+        event.nativeEvent.preventDefault();
+        onContextMenu(makeInteractionEvent(id, normalizedPosition, event));
+      } : undefined}
       onPointerDown={acceptsPointer ? (event) => {
         if (spatialHost?.mode && !spatialHost.input.accept(pointerInput(event), "down", !!pointerStick(pointerInput(event)))) { event.stopPropagation(); return; }
         if (spatialHost?.mode && spatialHost.surfaces.size) {
@@ -1188,6 +1194,10 @@ export function HotspotAnchor({
           return;
         }
         const native = event.nativeEvent;
+        if (native.button !== 0) {
+          stopPointerEvent(event);
+          return;
+        }
         if (!draggable || dragStateRef.current) {
           if (allowTouchZoom && native.pointerType === "touch" && !inVR && !draggable) {
             event.stopPropagation();

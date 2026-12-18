@@ -98,7 +98,8 @@ test("unlock retry can reuse a failed sound id without bare play()", () => {
     isPlaying: () => false,
   });
 
-  playback.noteSoundId(9);
   assert.equal(playback.play(), 9);
-  assert.deepEqual(playArgs, [9]);
+  playback.notePlayError(9);
+  assert.equal(playback.play(), 9);
+  assert.deepEqual(playArgs, [null, 9]);
 });

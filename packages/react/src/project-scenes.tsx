@@ -1,5 +1,5 @@
-import { ScenesHostContext } from "./scenes-host";
-import { hotspotAction, isLazyPanoProject } from "./data";
+import { ScenesHostContext, type ScenesHost } from "./scenes-host";
+import { hotspotAction, isLazyPanoProject, resolveHotspotAction, type HotspotActionContext } from "./data";
 import type {
   ProjectHotspotTrigger,
   ProjectCustomHotspotAction,
@@ -37,6 +37,7 @@ import { PolylineHotspot } from "./hotspot/polyline-hotspot";
 import { PortalHotspot } from "./hotspot/portal-hotspot";
 import { PortalHostContext } from "./hotspot/portal-host";
 import { HotspotSizingProvider } from "./hotspot/sizing-context";
+import { GuidedTourDriver, TimedHotspot } from "./tour/driver";
 
 export type ProjectHotspotClickEvent = {
   sceneId: string;
@@ -158,9 +159,10 @@ export function handleProjectHotspotClick(
   callback: ProjectScenesProps["onHotspotClick"],
   navigate: (id: string) => void,
   toggle: () => void,
-  execute?: (action: Exclude<ProjectHotspotAction, { type: "scene" }>, event: ProjectHotspotEvent) => void | Promise<void>,
+  execute?: (action: Exclude<ProjectHotspotAction, { type: "scene" | "branch" }>, event: ProjectHotspotEvent) => void | Promise<void>,
   trigger: ProjectHotspotTrigger = "click",
   onEvent?: ProjectScenesProps["onHotspotEvent"],
+  context: HotspotActionContext = { visitedSceneIds: new Set(), tourPlaying: false },
 ): void | Promise<void> {
   // Keyboard accessibility already prevents the browser's Enter/Space default.
   const nativeWasPrevented = interaction.nativeEvent.defaultPrevented;
@@ -181,12 +183,21 @@ export function handleProjectHotspotClick(
     (!nativeWasPrevented && interaction.nativeEvent.defaultPrevented)
   )
     return;
-  const action = hotspotAction(hotspot, trigger);
+  const stored = hotspotAction(hotspot, trigger);
+  const action = resolveHotspotAction(stored, context);
+  if (stored?.type === "branch" && !action) return;
   if (action?.type === "scene") navigate(action.sceneId);
   else if (action) {
     if (!execute) throw new Error("No handler for hotspot action");
     return execute(action, event);
   } else if (trigger === "click" && isMedia(hotspot)) toggle();
+}
+
+function actionContext(host: ScenesHost | null): HotspotActionContext {
+  return {
+    visitedSceneIds: host && host.recordVisits ? host.visitedSceneIds : new Set(),
+    tourPlaying: host?.tour?.getSnapshot().status === "playing",
+  };
 }
 
 function hotspotProps<T extends ProjectHotspotDefinition>({
@@ -316,12 +327,15 @@ function ProjectHotspot({
   navigate: (id: string) => void;
   /** Portal animation requires the destination scene description to be loaded. */
   canEnterPortal: (id: string) => boolean;
-  execute: (action: Exclude<ProjectHotspotAction, { type: "scene" }>, event: ProjectHotspotEvent) => void | Promise<void>;
+  execute: (action: Exclude<ProjectHotspotAction, { type: "scene" | "branch" }>, event: ProjectHotspotEvent) => void | Promise<void>;
 } & Pick<
   ProjectScenesProps,
   "onHotspotClick" | "onHotspotEvent" | "onHotspotError" | "renderHotspot"
 >) {
   const portals = useContext(PortalHostContext);
+  const scenesHost = useContext(ScenesHostContext);
+  const scenesHostRef = useRef(scenesHost);
+  scenesHostRef.current = scenesHost;
   const [playing, setPlaying] = useState(
     "playing" in hotspot ? hotspot.playing ?? false : false
   );
@@ -341,7 +355,7 @@ function ProjectHotspot({
             else navigate(id);
           }
         : navigate;
-      const result = handleProjectHotspotClick(hotspot, sceneId, interaction, onHotspotClick, request, togglePlayback, execute, trigger, onHotspotEvent);
+      const result = handleProjectHotspotClick(hotspot, sceneId, interaction, onHotspotClick, request, togglePlayback, execute, trigger, onHotspotEvent, actionContext(scenesHostRef.current));
       if (result) void Promise.resolve(result).catch(failed);
     } catch (error) { failed(error); }
   };
@@ -385,6 +399,7 @@ export function ProjectScenes({
   renderHotspot,
   prefetchSceneIds,
   reloadKey,
+  onTransitionEnd,
   ...options
 }: ProjectScenesProps) {
   const controls = useContext(PanoramaViewContext);
@@ -417,6 +432,10 @@ export function ProjectScenes({
   const previousRef = useRef<string | null>(null);
   const neighborRef = useRef<readonly string[]>([]);
   const prefetchIdsRef = useRef<readonly string[]>([]);
+  const tourOwned = useRef(false);
+  const tourBridge = useRef({ settled: (_sceneId: string) => {}, failed: (_message: string) => {} });
+  const [tourPrefetch, setTourPrefetch] = useState<readonly string[]>([]);
+  const [readySceneId, setReadySceneId] = useState<string | null>(null);
   const desiredId =
     activeSceneId ??
     (selection.project === project ? selection.id : project.initialSceneId);
@@ -427,7 +446,7 @@ export function ProjectScenes({
   loadedRef.current = loadedEntries;
   displayIdRef.current = displayId;
   desiredRef.current = desiredId;
-  prefetchIdsRef.current = prefetchSceneIds ?? [];
+  prefetchIdsRef.current = [...new Set([...tourPrefetch, ...(prefetchSceneIds ?? [])])];
   if (seenReload.current !== reloadKey) {
     seenReload.current = reloadKey;
     if (failedRef.current?.id === desiredId) failedRef.current = null;
@@ -487,6 +506,10 @@ export function ProjectScenes({
 
   const navigate = (id: string) => {
     if (!projectHasScene(project, id)) return;
+    const tour = host?.tour?.getSnapshot();
+    if (!tourOwned.current && tour && tour.status !== "idle" && tour.status !== "ended") {
+      host?.tour?.stop();
+    }
     if (
       id === desiredId &&
       (failedRef.current?.id === id || (lazy && !loadedRef.current.has(id)))
@@ -543,11 +566,12 @@ export function ProjectScenes({
         rememberDisplay(requestId);
         if (trackProgress) loadStore?.release(loadOwner);
       })
-      .catch((error) => {
+        .catch((error) => {
         if (!currentRequest()) return;
         failedRef.current = { id: requestId, generation: loadGeneration };
         attempt?.fail(error);
         onTransitionError?.({ sceneId: requestId, error });
+        tourBridge.current.failed(error instanceof Error ? error.message : "Could not load scene");
       });
 
     return () => {
@@ -612,7 +636,7 @@ export function ProjectScenes({
   useEffect(() => {
     if (!lazy || !displayId || readySceneRef.current !== displayId) return;
     prefetchNeighbors(displayId);
-  }, [displayId, lazy, prefetchSceneIds, project]);
+  }, [displayId, lazy, prefetchSceneIds, project, tourPrefetch]);
 
   const presentation = lazy
     ? lazyScenePresentation({
@@ -624,6 +648,16 @@ export function ProjectScenes({
 
   return (
     <HotspotSizingProvider project={project.hotspotSizing}>
+      <GuidedTourDriver
+        project={project}
+        desiredSceneId={desiredId}
+        readySceneId={readySceneId}
+        scene={entries.get(presentation.sceneId ?? "")?.scene}
+        navigate={navigate}
+        owned={tourOwned}
+        onPrefetch={setTourPrefetch}
+        bridgeRef={tourBridge}
+      >
       {presentation.sceneId ? <Scenes
         {...options}
         scenes={scenes}
@@ -632,31 +666,46 @@ export function ProjectScenes({
         onActiveSceneIdChange={navigate}
         onSceneReady={(sceneId) => {
           readySceneRef.current = sceneId;
+          setReadySceneId(sceneId);
           prefetchNeighbors(sceneId);
           onSceneReady?.(sceneId);
         }}
-        onTransitionError={onTransitionError}
+        onTransitionEnd={(event) => {
+          onTransitionEnd?.(event);
+          tourBridge.current.settled(event.sceneId);
+        }}
+        onTransitionError={(event) => {
+          onTransitionError?.(event);
+          tourBridge.current.failed(event.error instanceof Error ? event.error.message : "Could not open scene");
+        }}
         renderHotspots={(scene) =>
           entries
             .get(scene.id)
             ?.hotspots.map((hotspot) => (
+              <TimedHotspot key={`${scene.id}:${hotspot.id}`} range={hotspot.timeRange}>
               <ProjectHotspot
-                key={`${scene.id}:${hotspot.id}`}
                 hotspot={hotspot}
                 sceneId={scene.id}
                 navigate={navigate}
                 canEnterPortal={(id) => entries.has(id)}
                 execute={(action, event) => {
-                  if (action.type === "view") {
-                    return controls.current?.lookTo(action.view, { fov: action.view.fov, duration: action.duration }).then(() => {});
-                  } else if (action.type === "custom") {
-                    if (!onCustomAction) throw new Error("Custom action requires an onCustomAction handler");
-                    return onCustomAction({ ...event, action });
-                  } else {
-                    const popup = project.popups?.find((entry) => entry.id === action.popupId);
-                    if (!popup) throw new Error(`Popup does not exist: ${action.popupId}`);
-                    if (!onPopupRequest) throw new Error("Popup action requires an onPopupRequest handler");
-                    onPopupRequest({ sceneId: scene.id, hotspot, popup });
+                  switch (action.type) {
+                    case "view":
+                      return controls.current?.lookTo(action.view, { fov: action.view.fov, duration: action.duration }).then(() => {});
+                    case "custom":
+                      if (!onCustomAction) throw new Error("Custom action requires an onCustomAction handler");
+                      return onCustomAction({ ...event, action });
+                    case "popup": {
+                      const popup = project.popups?.find((entry) => entry.id === action.popupId);
+                      if (!popup) throw new Error(`Popup does not exist: ${action.popupId}`);
+                      if (!onPopupRequest) throw new Error("Popup action requires an onPopupRequest handler");
+                      onPopupRequest({ sceneId: scene.id, hotspot, popup });
+                      return;
+                    }
+                    default: {
+                      const exhaustive: never = action;
+                      throw new Error(`Unsupported hotspot action: ${String(exhaustive)}`);
+                    }
                   }
                 }}
                 onHotspotEvent={onHotspotEvent}
@@ -664,9 +713,11 @@ export function ProjectScenes({
                 onHotspotError={onHotspotError}
                 renderHotspot={renderHotspot}
               />
+              </TimedHotspot>
             ))
         }
       /> : null}
+      </GuidedTourDriver>
     </HotspotSizingProvider>
   );
 }

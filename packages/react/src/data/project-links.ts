@@ -16,6 +16,13 @@ function isLazy(project: LoadedPanoProject | LazyPanoProject): project is LazyPa
   return "sceneIndex" in project && typeof project.loadScene === "function";
 }
 
+function sceneTargets(action: unknown): string[] {
+  if (!isRecord(action)) return [];
+  if (action.type === "scene" && typeof action.sceneId === "string") return [action.sceneId];
+  if (action.type !== "branch") return [];
+  return [...sceneTargets(action.then), ...sceneTargets(action.else)];
+}
+
 /** Interactive click edges stored on a scene object. Invalid targets are skipped. */
 export function clickSceneTargets(
   raw: { hotspots?: unknown },
@@ -29,11 +36,11 @@ export function clickSceneTargets(
     if (!isRecord(hotspot) || hotspot.interactive === false) continue;
     const events = isRecord(hotspot.events) ? hotspot.events : undefined;
     const click = events && "click" in events ? events.click : hotspot.action;
-    if (!isRecord(click) || click.type !== "scene" || typeof click.sceneId !== "string") continue;
-    const target = click.sceneId;
-    if (target === selfId || !sceneIds.has(target) || seen.has(target)) continue;
-    seen.add(target);
-    result.push(target);
+    for (const target of sceneTargets(click)) {
+      if (target === selfId || !sceneIds.has(target) || seen.has(target)) continue;
+      seen.add(target);
+      result.push(target);
+    }
   }
   return result;
 }

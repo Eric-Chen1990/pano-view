@@ -5,12 +5,28 @@ import type {
   PanoProjectSceneDefinition,
   PanoViewerState,
 } from "@ericchen1990/pano-view";
+import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
 import { Field, setField } from "./fields";
 import { HotspotSizingFields } from "./hotspot-sizing-fields";
 import { moveScene } from "./document";
 import type { Translate } from "./i18n";
 import { IconChevron, IconDrag, IconEdit, IconTrash } from "./icons";
 import { LibraryRow, LibrarySection } from "./library-list";
+import { SCENE_DRAG_TYPE } from "./tour-timeline";
+
+export type SceneBatchControls = {
+  mode?: "scenes" | "hotspots";
+  sceneIds: readonly string[];
+  hotspotIds: readonly string[];
+  onMode: (mode: "scenes" | "hotspots" | undefined) => void;
+  onSceneIds: (ids: string[]) => void;
+  onHotspotIds: (ids: string[]) => void;
+  onEditView: () => void;
+  onDuplicateScenes: () => void;
+  onVisible: (visible: boolean) => void;
+  onInteractive: (interactive: boolean) => void;
+  onCopyHotspots: () => void;
+};
 
 export function SceneSidebar({
   project,
@@ -18,6 +34,7 @@ export function SceneSidebar({
   selectedId,
   preview,
   busy,
+  batch,
   onTitle,
   onNavigate,
   onSelectHotspot,
@@ -36,6 +53,7 @@ export function SceneSidebar({
   selectedId?: string;
   preview: boolean;
   busy: boolean;
+  batch?: SceneBatchControls;
   onTitle: (title: string | undefined) => void;
   onNavigate: (id: string) => void;
   onSelectHotspot: (id: string) => void;
@@ -61,6 +79,30 @@ export function SceneSidebar({
   }>(undefined);
   const [drag, setDrag] = useState<{ id: string; beforeId?: string }>();
   const [announcement, setAnnouncement] = useState("");
+  const sceneAnchor = useRef<string | undefined>(undefined);
+  const hotspotAnchor = useRef<string | undefined>(undefined);
+  const [batchMenu, setBatchMenu] = useState(false);
+  const [sceneMenu, setSceneMenu] = useState<MenuState>();
+  const activeHotspots = project.scenes.find((scene) => scene.id === activeId)?.hotspots ?? [];
+  const selectedHotspots = activeHotspots.filter((hotspot) => batch?.hotspotIds.includes(hotspot.id));
+  const flagState = (key: "visible" | "interactive") => {
+    const values = selectedHotspots.map((hotspot) => hotspot[key] !== false);
+    if (values.every(Boolean)) return "yes";
+    if (values.length && values.every((value) => !value)) return "no";
+    return "mixed";
+  };
+  function toggleIds(order: readonly string[], selected: readonly string[], id: string, shift: boolean, anchor: { current?: string }) {
+    const next = new Set(selected);
+    if (shift && anchor.current && order.includes(anchor.current)) {
+      const start = order.indexOf(anchor.current);
+      const end = order.indexOf(id);
+      const [from, to] = start < end ? [start, end] : [end, start];
+      for (const item of order.slice(from, to + 1)) next.add(item);
+    } else if (next.has(id)) next.delete(id);
+    else next.add(id);
+    anchor.current = id;
+    return [...next];
+  }
   useEffect(() => {
     if (busy || preview) {
       dragRef.current = undefined;
@@ -139,6 +181,49 @@ export function SceneSidebar({
           t={t}
         />
       </div>
+      {!preview && batch ? (
+        <div className="pne-batch-toggle">
+          {batch.mode ? (
+            <button type="button" onClick={() => batch.onMode(undefined)}>{t("Exit batch")}</button>
+          ) : (
+            <div className="pne-batch-menu">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={batchMenu}
+                onClick={() => setBatchMenu((open) => !open)}
+              >
+                {t("Batch")}
+              </button>
+              {batchMenu ? (
+                <div className="pne-more-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setBatchMenu(false); batch.onMode("scenes"); }}>{t("Select scenes")}</button>
+                  <button type="button" role="menuitem" disabled={!activeId} onClick={() => { setBatchMenu(false); batch.onMode("hotspots"); }}>{t("Select hotspots")}</button>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : null}
+      {batch?.mode === "scenes" ? (
+        <div className="pne-batch" role="region" aria-label={t("Batch edit")}>
+          <span>{batch.sceneIds.length} {t("selected")}</span>
+          <button type="button" disabled={!batch.sceneIds.length || busy} onClick={batch.onEditView}>{t("Initial view")}</button>
+          <button type="button" disabled={!batch.sceneIds.length || busy} onClick={batch.onDuplicateScenes}>{t("Duplicate scenes")}</button>
+        </div>
+      ) : null}
+      {batch?.mode === "hotspots" ? (
+        <div className="pne-batch" role="region" aria-label={t("Batch edit")}>
+          <span>{batch.hotspotIds.length} {t("selected")}</span>
+          <span>{t("Visible")}: {t(flagState("visible") === "mixed" ? "Mixed" : flagState("visible") === "yes" ? "Yes" : "No")}</span>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onVisible(true)}>{t("Show")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onVisible(false)}>{t("Hide")}</button>
+          <span>{t("Interactive")}: {t(flagState("interactive") === "mixed" ? "Mixed" : flagState("interactive") === "yes" ? "Yes" : "No")}</span>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onInteractive(true)}>{t("Enable")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onInteractive(false)}>{t("Disable")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={batch.onCopyHotspots}>{t("Copy to scenes")}</button>
+        </div>
+      ) : null}
       {!preview ? <>
         <p className="pne-reorder-hint">{t("Drag the handle to reorder scenes.")}</p>
         <p className="pne-sr-only" id={`${listId}-reorder-help`}>{t("Press Space or Enter to pick up a scene, arrow keys to move, and Space or Enter to drop. Escape cancels.")}</p>
@@ -152,7 +237,48 @@ export function SceneSidebar({
           const title = scene.title ?? scene.id;
           return (
             <li className="pne-scene-group" key={scene.id} data-active={current} data-dragging={drag?.id === scene.id} data-drop-before={Boolean(drag && drag.beforeId === scene.id)}>
-              <div className="pne-scene-header" data-scene-id={scene.id}>
+              <div
+                className="pne-scene-header"
+                data-scene-id={scene.id}
+                onContextMenu={(event) => {
+                  if (preview) return;
+                  onNavigate(scene.id);
+                  setSceneMenu(openMenuAt(event, [
+                    { id: "edit", label: `${t("Edit scene")}: ${title}`, onSelect: () => onEditScene(scene.id) },
+                    { id: "delete", label: `${t("Delete scene")}: ${title}`, onSelect: () => onDelete(scene.id) },
+                  ]));
+                }}
+                onKeyDown={(event) => {
+                  if (preview || event.key !== "F10" || !event.shiftKey) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  onNavigate(scene.id);
+                  setSceneMenu({
+                    x: rect.left,
+                    y: rect.bottom,
+                    items: [
+                      { id: "edit", label: `${t("Edit scene")}: ${title}`, onSelect: () => onEditScene(scene.id) },
+                      { id: "delete", label: `${t("Delete scene")}: ${title}`, onSelect: () => onDelete(scene.id) },
+                    ],
+                  });
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              >
+                {batch?.mode === "scenes" ? (
+                  <input
+                    className="pne-batch-check"
+                    type="checkbox"
+                    checked={batch.sceneIds.includes(scene.id)}
+                    aria-label={`${t("Select scene")}: ${title}`}
+                    onChange={(event) => batch.onSceneIds(toggleIds(
+                      project.scenes.map((item) => item.id),
+                      batch.sceneIds,
+                      scene.id,
+                      event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey,
+                      sceneAnchor,
+                    ))}
+                  />
+                ) : null}
                 {!preview ? (
                   <button
                     type="button"
@@ -186,10 +312,15 @@ export function SceneSidebar({
               <button
                 type="button"
                 className="pne-scene"
+                draggable={!preview && !busy}
                 aria-pressed={current}
                 aria-expanded={preview ? undefined : expanded}
                 aria-controls={expanded ? `${listId}-${index}` : undefined}
                 title={title}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
                 onClick={() => {
                   setCollapsedId(expanded && !selectedId ? scene.id : undefined);
                   onNavigate(scene.id);
@@ -242,6 +373,21 @@ export function SceneSidebar({
                             selected={selectedId === hotspot.id}
                             label={name}
                             detail={t(hotspot.type)}
+                            leading={batch?.mode === "hotspots" ? (
+                              <input
+                                className="pne-batch-check"
+                                type="checkbox"
+                                checked={batch.hotspotIds.includes(hotspot.id)}
+                                aria-label={`${t("Select hotspot")}: ${name}`}
+                                onChange={(event) => batch.onHotspotIds(toggleIds(
+                                  hotspots.map((item) => item.id),
+                                  batch.hotspotIds,
+                                  hotspot.id,
+                                  event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey,
+                                  hotspotAnchor,
+                                ))}
+                              />
+                            ) : undefined}
                             onSelect={() => onSelectHotspot(hotspot.id)}
                             onEdit={() => onEditHotspot(hotspot.id)}
                             editLabel={`${t("Edit hotspot")}: ${name}`}
@@ -260,6 +406,7 @@ export function SceneSidebar({
           );
         })}
       </ul>
+      {sceneMenu ? <EditorMenu {...sceneMenu} label={t("Context menu")} onClose={() => setSceneMenu(undefined)} /> : null}
     </aside>
   );
 }
@@ -297,6 +444,11 @@ export function SceneSettings({
   onEnd: () => void;
   t: Translate;
 }) {
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const limitsInvalid = (["pitch", "fov"] as const).some((axis) => {
+    const range = scene.viewLimits?.[axis];
+    return Boolean(range && range.min > range.max);
+  });
   const setCorrection = (axis: "pitch" | "roll", value: number | undefined) => {
     const levelCorrection = { ...scene.levelCorrection, [axis]: value };
     onChange({ ...scene, levelCorrection: levelCorrection.pitch || levelCorrection.roll ? levelCorrection : undefined });
@@ -359,8 +511,8 @@ export function SceneSettings({
           />
         ))}
       </fieldset>
-      <fieldset>
-        <legend>{t("Virtual north")}</legend>
+      <details className="pne-fold">
+        <summary>{t("Virtual north")} <span>{t(scene.northYaw === undefined ? "Not configured" : "Configured")}</span></summary>
         <Field
           spec={{ name: "northYaw", label: "North yaw (°)", type: "number", disabled: busy }}
           value={scene.northYaw} onBegin={onBegin} onEnd={onEnd} t={t}
@@ -374,9 +526,9 @@ export function SceneSettings({
           <button type="button" disabled={busy || scene.northYaw === undefined}
             onClick={() => onChange({ ...scene, northYaw: undefined })}>{t("Clear north calibration")}</button>
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>{t("Horizon correction")}</legend>
+      </details>
+      <details className="pne-fold">
+        <summary>{t("Horizon correction")} <span>{t(scene.levelCorrection?.pitch || scene.levelCorrection?.roll ? "Configured" : "Not configured")}</span></summary>
         <label className="pne-check">
           <input type="checkbox" checked={showHorizon}
             onChange={(event) => onShowHorizonChange(event.currentTarget.checked)} />
@@ -410,9 +562,9 @@ export function SceneSettings({
         ))}
         <button type="button" disabled={busy || !scene.levelCorrection}
           onClick={() => onChange({ ...scene, levelCorrection: undefined })}>{t("Reset horizon correction")}</button>
-      </fieldset>
-      <fieldset>
-        <legend>{t("View limits")}</legend>
+      </details>
+      <details className="pne-fold" open={limitsOpen || limitsInvalid || undefined} onToggle={(event) => setLimitsOpen(event.currentTarget.open)}>
+        <summary>{t("View limits")} <span>{t(scene.viewLimits && Object.keys(scene.viewLimits).length ? "Configured" : "Not configured")}</span></summary>
         <p className="pne-field-help">{t("Limits apply to the center of the view in both editing and preview.")}</p>
         {(["yaw", "pitch", "fov"] as const).map((axis) => {
           const range = scene.viewLimits?.[axis];
@@ -443,15 +595,17 @@ export function SceneSettings({
                 onChange={(value) => {
                   if (typeof value !== "number") return;
                   const next = { ...range, [bound]: value };
-                  if (axis !== "yaw" && next.min > next.max)
+                  if (axis !== "yaw" && next.min > next.max) {
+                    setLimitsOpen(true);
                     throw new Error("Minimum must not exceed maximum.");
+                  }
                   onChange({ ...scene, viewLimits: { ...scene.viewLimits, [axis]: next } });
                 }} />)}
             </div> : null}
           </fieldset>;
         })}
         <p className="pne-field-help">{t("Yaw minimum greater than maximum crosses ±180° (for example, 170 to -170). Equal values lock an axis.")}</p>
-      </fieldset>
+      </details>
       <button type="button" disabled={busy} onClick={onReplace}>
         {t("Replace source")}
       </button>

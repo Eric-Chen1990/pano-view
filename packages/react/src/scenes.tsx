@@ -1,4 +1,7 @@
 import type { PanoBlurRegion } from "./blur/regions";
+import type { PanoSceneTimeline } from "./tour/timeline";
+import { PanoVideo } from "./video/pano-video";
+import type { PanoVideoTrack, PanoVideoVariant } from "./video/types";
 import { normalizePanoYaw } from "./hotspot/position-math";
 import type { PanoLevelCorrection } from "./level-correction";
 import { HotspotLevelCorrectionContext } from "./level-rotation";
@@ -102,6 +105,8 @@ type SceneViewOptions = {
   containCoverage?: boolean;
   /** Viewer yaw when facing true north, in degrees. */
   northYaw?: number;
+  /** Camera keyframes in seconds. A guided tour samples them while it plays. */
+  timeline?: PanoSceneTimeline;
 };
 
 export type SphereScene = SceneViewOptions & {
@@ -146,7 +151,34 @@ export type SphereTileScene = Omit<
   type: "sphereTile";
 };
 
-export type Scene = SphereScene | TileScene | SphereTileScene;
+type VideoScenePreload = "none" | "metadata" | "auto";
+
+export type VideoScene = SceneViewOptions & {
+  id: string;
+  type: "video";
+  src?: string;
+  poster?: string;
+  variants?: readonly PanoVideoVariant[];
+  defaultVariantId?: string;
+  autoQuality?: boolean;
+  fallbackVariantId?: string;
+  tracks?: readonly PanoVideoTrack[];
+  loop?: boolean;
+  muted?: boolean;
+  volume?: number;
+  autoPlay?: boolean;
+  playsInline?: boolean;
+  preload?: VideoScenePreload;
+  crossOrigin?: "" | "anonymous" | "use-credentials";
+  yawOffset?: number;
+  coverage?: EquirectCoverage;
+  stereo?: StereoFrame;
+  stereoPreview?: "left" | "right";
+  levelCorrection?: PanoLevelCorrection;
+  blurRegions?: readonly PanoBlurRegion[];
+};
+
+export type Scene = SphereScene | TileScene | SphereTileScene | VideoScene;
 
 export type SceneTransitionEndEvent = {
   previousSceneId: string;
@@ -257,7 +289,7 @@ export function SceneSource({
       break;
     }
     case "tile": {
-      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, ...tileProps } = scene;
+      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, timeline: _timeline, ...tileProps } = scene;
       content = (
         <Tile
           {...tileProps}
@@ -270,7 +302,7 @@ export function SceneSource({
       break;
     }
     case "sphereTile": {
-      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, ...tileProps } = scene;
+      const { id: _id, type: _type, viewLimits: _limits, initialView: _view, initialHorizontalFov: _horizontal, containCoverage: _contain, northYaw: _northYaw, timeline: _timeline, ...tileProps } = scene;
       content = (
         <SphereTile
           {...tileProps}
@@ -278,6 +310,39 @@ export function SceneSource({
           loadMode={previewOnly ? "preview" : baseOnly ? "base" : "full"}
           onReady={onReady}
           onPreviewError={onError}
+        />
+      );
+      break;
+    }
+    case "video": {
+      const owner = visible && !previewOnly;
+      content = (
+        <PanoVideo
+          src={scene.src}
+          poster={scene.poster}
+          variants={scene.variants}
+          defaultVariantId={scene.defaultVariantId}
+          autoQuality={scene.autoQuality}
+          fallbackVariantId={scene.fallbackVariantId}
+          tracks={scene.tracks}
+          loop={scene.loop}
+          muted={owner ? scene.muted ?? true : true}
+          volume={scene.volume}
+          autoPlay={Boolean(owner && scene.autoPlay)}
+          playsInline={scene.playsInline}
+          preload={owner ? scene.preload ?? "metadata" : "none"}
+          crossOrigin={scene.crossOrigin}
+          yawOffset={scene.yawOffset}
+          coverage={scene.coverage}
+          stereo={scene.stereo}
+          stereoPreview={scene.stereoPreview}
+          visible={visible}
+          playbackOwner={owner}
+          recoverySceneId={scene.id}
+          onLoad={onReady}
+          onError={(event) => {
+            if (event.source !== "track") onError(event.error);
+          }}
         />
       );
       break;
@@ -1156,6 +1221,7 @@ function ScenesController({
     // Slots own the textures and load lifecycle. Calibration is live metadata.
     if (latest?.type !== source.type ||
         (latest.levelCorrection === source.levelCorrection && latest.northYaw === source.northYaw &&
+          latest.timeline === source.timeline &&
           latest.blurRegions === source.blurRegions &&
           (!("coverage" in latest) || latest.coverage === ("coverage" in source ? source.coverage : undefined)) &&
           (!("stereo" in latest) || latest.stereo === ("stereo" in source ? source.stereo : undefined)))) return source;
@@ -1163,6 +1229,7 @@ function ScenesController({
       ...source,
       levelCorrection: latest.levelCorrection,
       northYaw: latest.northYaw,
+      timeline: latest.timeline,
       blurRegions: latest.blurRegions,
       ...("coverage" in latest ? {
         coverage: latest.coverage,
@@ -1241,6 +1308,15 @@ function ScenesController({
                       return;
                     }
                     reportError(source.id, error);
+                    const live = slotsRef.current[liveSlotRef.current];
+                    if (
+                      source.type === "video" &&
+                      slot !== liveSlotRef.current &&
+                      phaseRef.current === "preloading" &&
+                      live
+                    ) {
+                      requestSceneChange(live.id);
+                    }
                   }
                 }}
               />

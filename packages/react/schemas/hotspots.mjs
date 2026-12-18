@@ -25,6 +25,10 @@ const base = object({
   pointerEvents: choice("auto", "none"),
   cursor: string,
   renderOrder: number,
+  timeRange: {
+    ...object({ start: nonnegative, end: positive }, ["start", "end"]),
+    description: "Show this hotspot while scene time is in [start, end). Times are seconds.",
+  },
   action: { ...ref("Action"), description: "Legacy click fallback. Prefer events.click." },
   events: object({ click: ref("Action"), pointerenter: ref("Action"), pointerleave: ref("Action") }),
 }, ["id"]);
@@ -138,7 +142,7 @@ export const hotspotDefinitions = {
   PointPlacement: open(point),
   HotspotTooltip: open(tooltip),
   SceneAction: tagged("scene", { sceneId: { ...nonblank, description: "ID of an existing scene." } }, ["sceneId"]),
-  Action: {
+  LeafAction: {
     oneOf: [
       ref("SceneAction"),
       tagged("popup", { popupId: { ...nonblank, description: "ID of an existing project popup." } }, ["popupId"]),
@@ -146,6 +150,18 @@ export const hotspotDefinitions = {
       tagged("custom", { actionId: nonblank, params: { type: "object" } }, ["actionId"]),
     ],
   },
+  HotspotCondition: {
+    oneOf: [
+      tagged("sceneVisited", { sceneId: { ...nonblank, description: "ID of an existing scene." } }, ["sceneId"]),
+      tagged("tourPlaying", {}, []),
+    ],
+  },
+  BranchAction: tagged("branch", {
+    when: ref("HotspotCondition"),
+    then: { ...ref("LeafAction"), description: "Action used when the condition matches. Nesting another condition is not supported." },
+    else: { ...ref("LeafAction"), description: "Optional action used when the condition does not match." },
+  }, ["when", "then"]),
+  Action: { oneOf: [ref("LeafAction"), ref("BranchAction")] },
   Graphic: {
     oneOf: [
       graphic(choice("circle", "triangle", "diamond", "star", "arrow"), paint),

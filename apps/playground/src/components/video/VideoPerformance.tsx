@@ -1,6 +1,7 @@
-import { usePlaygroundLanguage } from "../../i18n/language";
+import { isUnexpectedVideoStall } from "@ericchen1990/pano-view";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useState, type RefObject } from "react";
+import { usePlaygroundLanguage } from "../../i18n/language";
 
 const MOTION_FRAME_LIMIT = 240;
 
@@ -26,6 +27,8 @@ type Metrics = {
   stallMs: number;
   dropRate?: number;
   motionP95?: number;
+  playhead?: number;
+  switchMs?: number;
 };
 
 const EMPTY_METRICS: Metrics = { stalls: 0, stallMs: 0 };
@@ -47,6 +50,30 @@ export function VideoPerformanceMetrics({
     let detach: (() => void) | undefined;
     let sample: (() => void) | undefined;
     const frameTiming = new WeakMap<HTMLVideoElement, { start: number; firstFrame?: number }>();
+    let stalls = 0;
+    let stallMs = 0;
+    let switchStarted: number | undefined;
+    let switchMs: number | undefined;
+    const publish = (video: HTMLVideoElement | null, waitingSince: number | undefined, baseline: VideoPlaybackQuality | undefined) => {
+      if (!video) {
+        setMetrics(EMPTY_METRICS);
+        return;
+      }
+      const frameCounts = video.getVideoPlaybackQuality?.();
+      const total = (frameCounts?.totalVideoFrames ?? 0) - (baseline?.totalVideoFrames ?? 0);
+      const dropped = (frameCounts?.droppedVideoFrames ?? 0) - (baseline?.droppedVideoFrames ?? 0);
+      const frames = [...motion.frames].sort((a, b) => a - b);
+      setMetrics({
+        firstFrame: frameTiming.get(video)?.firstFrame,
+        resolution: video.videoWidth ? `${video.videoWidth} × ${video.videoHeight}` : undefined,
+        stalls,
+        stallMs: stallMs + (waitingSince === undefined ? 0 : performance.now() - waitingSince),
+        dropRate: total > 0 && dropped >= 0 ? dropped / total : undefined,
+        motionP95: frames[Math.ceil(frames.length * 0.95) - 1],
+        playhead: Number.isFinite(video.currentTime) ? video.currentTime : undefined,
+        switchMs,
+      });
+    };
     const onMediaTiming = (event: Event) => {
       const video = event.target;
       if (!(video instanceof HTMLVideoElement) || !video.hasAttribute("data-pano-texture-video")) return;
@@ -65,23 +92,40 @@ export function VideoPerformanceMetrics({
       // candidate is appended and becomes active when the old video is removed.
       const video = container.querySelector<HTMLVideoElement>("video[data-pano-texture-video]");
       if (video === active) return;
+      const previous = active;
       detach?.();
       active = video;
-      motion.frames.length = 0;
-      motion.nextFrame = 0;
       if (!video) {
         detach = undefined;
         sample = undefined;
+        stalls = 0;
+        stallMs = 0;
+        switchStarted = undefined;
+        switchMs = undefined;
+        motion.frames.length = 0;
+        motion.nextFrame = 0;
         setMetrics(EMPTY_METRICS);
         return;
       }
+      const continuing = previous !== null && frameTiming.get(previous)?.firstFrame !== undefined;
+      if (!continuing) {
+        stalls = 0;
+        stallMs = 0;
+        switchStarted = undefined;
+        switchMs = undefined;
+        motion.frames.length = 0;
+        motion.nextFrame = 0;
+      } else if (switchStarted === undefined) {
+        switchStarted = performance.now();
+      }
 
       let waitingSince: number | undefined;
-      let stalls = 0;
-      let stallMs = 0;
-      let baseline: VideoPlaybackQuality | undefined = video.getVideoPlaybackQuality?.();
+      let waiting = false;
+      let baseline: VideoPlaybackQuality | undefined = continuing ? undefined : video.getVideoPlaybackQuality?.();
       const reset = () => {
+        if (continuing) return;
         waitingSince = undefined;
+        waiting = false;
         stalls = 0;
         stallMs = 0;
         baseline = undefined;
@@ -89,16 +133,28 @@ export function VideoPerformanceMetrics({
         motion.nextFrame = 0;
       };
       const onWaiting = () => {
-        const timing = frameTiming.get(video);
-        if (video.readyState >= video.HAVE_METADATA && !video.paused && !video.seeking &&
-            (!timing || timing.firstFrame !== undefined) && waitingSince === undefined) {
-          stalls += 1;
-          waitingSince = performance.now();
-        }
+        if (!isUnexpectedVideoStall({
+          paused: video.paused,
+          seeking: video.seeking,
+          readyState: video.readyState,
+          haveMetadata: HTMLMediaElement.HAVE_METADATA,
+          startupComplete: frameTiming.get(video)?.firstFrame !== undefined,
+          alreadyWaiting: waiting,
+        })) return;
+        waiting = true;
+        stalls += 1;
+        waitingSince = performance.now();
       };
       const endWaiting = () => {
         if (waitingSince !== undefined) stallMs += performance.now() - waitingSince;
         waitingSince = undefined;
+        waiting = false;
+      };
+      const onTime = () => {
+        if (switchStarted !== undefined && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          switchMs = performance.now() - switchStarted;
+          switchStarted = undefined;
+        }
       };
       const listeners = {
         loadstart: reset,
@@ -106,6 +162,9 @@ export function VideoPerformanceMetrics({
         playing: endWaiting,
         pause: endWaiting,
         seeking: endWaiting,
+        seeked: endWaiting,
+        timeupdate: onTime,
+        loadeddata: onTime,
         ended: endWaiting,
         error: endWaiting,
       };
@@ -113,20 +172,7 @@ export function VideoPerformanceMetrics({
       detach = () => {
         for (const [event, listener] of Object.entries(listeners)) video.removeEventListener(event, listener);
       };
-      sample = () => {
-        const frameCounts = video.getVideoPlaybackQuality?.();
-        const total = (frameCounts?.totalVideoFrames ?? 0) - (baseline?.totalVideoFrames ?? 0);
-        const dropped = (frameCounts?.droppedVideoFrames ?? 0) - (baseline?.droppedVideoFrames ?? 0);
-        const frames = [...motion.frames].sort((a, b) => a - b);
-        setMetrics({
-          firstFrame: frameTiming.get(video)?.firstFrame,
-          resolution: video.videoWidth ? `${video.videoWidth} × ${video.videoHeight}` : undefined,
-          stalls,
-          stallMs: stallMs + (waitingSince === undefined ? 0 : performance.now() - waitingSince),
-          dropRate: total > 0 && dropped >= 0 ? dropped / total : undefined,
-          motionP95: frames[Math.ceil(frames.length * 0.95) - 1],
-        });
-      };
+      sample = () => publish(video, waitingSince, baseline);
       sample();
     };
 
@@ -151,6 +197,8 @@ export function VideoPerformanceMetrics({
     ["First decoded frame", time(metrics.firstFrame)],
     ["Buffer waits", `${metrics.stalls} / ${(metrics.stallMs / 1_000).toFixed(1)} s`],
     ["Video frames dropped", metrics.dropRate === undefined ? "—" : `${(metrics.dropRate * 100).toFixed(1)}%`],
+    ["Playhead", metrics.playhead === undefined ? "—" : `${metrics.playhead.toFixed(1)} s`],
+    ["Quality switch", time(metrics.switchMs)],
     ["Moving frame p95", time(metrics.motionP95)],
   ];
   return (

@@ -199,6 +199,7 @@ export type HotspotCommonProps = {
   /** Required for keyboard-accessible clickable hotspots. */
   ariaLabel?: string;
   onClick?: (event: HotspotInteractionEvent) => void;
+  onContextMenu?: (event: HotspotInteractionEvent) => void;
   onHoverChange?: (hovered: boolean, event: HotspotInteractionEvent) => void;
   onDragStart?: (event: HotspotDragEvent) => void;
   onPositionChange?: (event: HotspotDragEvent) => void;

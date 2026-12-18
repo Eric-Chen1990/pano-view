@@ -47,6 +47,21 @@ test("viewer visits start empty and update immutable snapshots only once per sce
   assert.equal(notifications, 2);
 });
 
+test("editing remembers the displayed scene without counting a visit", () => {
+  const host = createScenesHost();
+  host.recordVisits = false;
+  let notifications = 0;
+  const unsubscribe = subscribeScenesHost(host, () => notifications++);
+  markSceneVisited(host, "hall");
+  assert.equal(host.visitedSceneIds.size, 0);
+  assert.equal(host.displayedSceneId, "hall");
+  assert.equal(notifications, 0);
+  host.recordVisits = true;
+  markSceneVisited(host, host.displayedSceneId ?? "");
+  assert.deepEqual([...host.visitedSceneIds], ["hall"]);
+  unsubscribe();
+});
+
 test("each viewer owns its history and a fresh viewer resets it", () => {
   const first = createScenesHost();
   const second = createScenesHost();

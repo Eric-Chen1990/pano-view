@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   PanoMapOverlay,
   PanoOverlay,
   PanoSceneLoadProgress,
-  PanoSceneMenu,
   PanoViewer,
   ProjectScenes,
   loadPanoProject,
   type LoadedPanoProject,
   type ProjectPopupDefinition,
 } from "@ericchen1990/pano-view";
+import { PlayerChrome, playerChromeStyle } from "../src/player-chrome";
 import { ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
 import "@ericchen1990/pano-view/styles.css";
 import "@ericchen1990/pano-view/ui/styles.css";
@@ -74,16 +74,6 @@ export function App() {
 
   useEffect(() => load(), [load, reloadToken]);
 
-  const menuItems = useMemo(
-    () =>
-      project?.scenes.map(({ scene, title }) => ({
-        id: scene.id,
-        title: title ?? scene.id,
-        thumbnailUrl: scene.previewUrl,
-      })) ?? [],
-    [project],
-  );
-
   if (error) {
     return (
       <div className="tour-player">
@@ -109,7 +99,7 @@ export function App() {
 
   return (
     <div className="tour-player">
-      <PanoViewer className="tour-player__viewer" aria-label={project.title ?? "Panorama tour"}>
+      <PanoViewer className="tour-player__viewer" style={playerChromeStyle(project.skin)} aria-label={project.title ?? "Panorama tour"}>
         <ProjectScenes
           project={project}
           activeSceneId={activeSceneId}
@@ -128,18 +118,14 @@ export function App() {
         />
         <PanoOverlay>
           <PanoSceneLoadProgress />
-          {menuItems.length > 1 ? (
-            <PanoSceneMenu
-              items={menuItems}
-              activeId={activeSceneId}
-              onSelect={(id) => {
-                setActiveSceneId(id);
-                setPopup(null);
-              }}
-              collapsible
-              showArrows
-            />
-          ) : null}
+          <PlayerChrome
+            project={project}
+            activeSceneId={activeSceneId}
+            onSelectScene={(id) => {
+              setActiveSceneId(id);
+              setPopup(null);
+            }}
+          />
           {project.map ? (
             <PanoMapOverlay
               map={project.map}

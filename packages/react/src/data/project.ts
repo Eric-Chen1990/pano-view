@@ -9,7 +9,17 @@ import {
   requiredString,
   type ViewerConfig,
 } from "../../../../shared/viewer-config";
-import type { TileScene, SphereTileScene } from "../scenes";
+import type { SphereScene, SphereTileScene, TileScene, VideoScene } from "../scenes";
+import type { PanoPlayerSkin } from "../player-skin";
+import { parsePlayerSkin } from "../player-skin";
+import type { PanoSceneTimeline, PanoTourDefinition } from "../tour/timeline";
+import { parsePanoTour, parseSceneTimeline } from "../tour/timeline";
+import {
+  isDirectSceneSource,
+  materializeDirectScene,
+  parseDirectSceneSource,
+  type PanoDirectSceneSource,
+} from "./direct-scene";
 import type { PanoViewerState } from "../types";
 import { PanoDataError, aborted } from "./errors";
 import {
@@ -17,6 +27,7 @@ import {
   parseHotspotSizing,
   projectHotspotTriggers,
   hotspotAction,
+  hotspotLeafActions,
   parsePosition,
   resolveHotspotAssets,
   type HotspotSizing,
@@ -47,6 +58,7 @@ export type PanoProjectSceneDefinition = {
   source: (
     | { viewerUrl: string; viewerConfig?: never }
     | { viewerConfig: ViewerConfig; viewerUrl?: never }
+    | PanoDirectSceneSource
   ) & { baseUrl?: string };
   initialView?: Partial<PanoViewerState>;
   /** Initial horizontal field of view. Ignored when `initialView.fov` is set. */
@@ -57,6 +69,8 @@ export type PanoProjectSceneDefinition = {
   /** Viewer yaw when facing true north, in degrees. */
   northYaw?: number;
   levelCorrection?: PanoLevelCorrection;
+  /** Camera keyframes sampled in seconds. Video scenes use media time. */
+  timeline?: PanoSceneTimeline;
   hotspots?: ProjectHotspotDefinition[];
   blurRegions?: PanoBlurRegion[];
   /** Floor declared in `floors`. Omitted scenes can still appear on the legacy project map. */
@@ -89,9 +103,13 @@ export type PanoProjectDefinition = {
   popups?: ProjectPopupDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
+  /** Ordered automatic tour. Omitted projects stay on manual navigation. */
+  tour?: PanoTourDefinition;
+  /** Optional player chrome. Omitted projects keep the built-in appearance. */
+  skin?: PanoPlayerSkin;
 };
 export type LoadedProjectScene = {
-  scene: TileScene | SphereTileScene;
+  scene: TileScene | SphereTileScene | SphereScene | VideoScene;
   title?: string;
   floorId?: string;
   zone?: string;
@@ -107,6 +125,8 @@ export type LoadedPanoProject = {
   floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
+  tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
 };
 export type LazyPanoProjectSceneIndex = {
   id: string;
@@ -136,6 +156,8 @@ export type LazyPanoProject = {
   floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
+  tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
   /** Load one scene description. Concurrent callers for the same id share one request. */
   loadScene(id: string, options?: LoadLazySceneOptions): Promise<LoadedProjectScene>;
   /** Return a cached scene without starting a new request. */
@@ -273,19 +295,8 @@ function validateSceneReferences(
       }
       for (const trigger of projectHotspotTriggers) {
         const action = hotspotAction(hotspot, trigger);
-        if (action?.type === "popup" && !popups?.some((popup) => popup.id === action.popupId))
-          throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
-            sceneId: scene.id, field: `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.popupId`,
-          });
-        if (action?.type === "scene" && !ids.has(action.sceneId))
-          throw new PanoDataError(
-            "INVALID_REFERENCE",
-            "Hotspot target scene does not exist",
-            {
-              sceneId: scene.id,
-              field: `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.sceneId`,
-            }
-          );
+        const field = `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}`;
+        assertActionReferences(action, ids, popups, scene.id, field);
       }
     }
   }
@@ -306,21 +317,20 @@ function parseSceneDefinition(
     if (!isRecord(entry.source))
       throw new Error("source: expected an object");
     const src = entry.source;
-    if (
-      (src.viewerUrl !== undefined) ===
-      (src.viewerConfig !== undefined)
-    )
-      throw new Error(
-        "source: provide exactly one of viewerUrl or viewerConfig"
-      );
     const baseUrl = optionalString(src, "baseUrl");
-    const source: PanoProjectSceneDefinition["source"] =
-      src.viewerUrl !== undefined
-        ? {
-            viewerUrl: requiredString(src.viewerUrl, "source.viewerUrl"),
-            baseUrl,
-          }
+    let source: PanoProjectSceneDefinition["source"];
+    if (src.type === "sphere" || src.type === "video") {
+      source = { ...parseDirectSceneSource(src), ...(baseUrl === undefined ? {} : { baseUrl }) };
+    } else if (src.type !== undefined) {
+      throw new Error("source.type: expected sphere or video");
+    } else if ((src.viewerUrl !== undefined) === (src.viewerConfig !== undefined)) {
+      throw new Error("source: provide exactly one of viewerUrl or viewerConfig");
+    } else {
+      source = src.viewerUrl !== undefined
+        ? { viewerUrl: requiredString(src.viewerUrl, "source.viewerUrl"), baseUrl }
         : { viewerConfig: parseConfig(src.viewerConfig), baseUrl };
+    }
+    const timeline = parseSceneTimeline(entry.timeline);
     const blurRegions = parseBlurRegions(entry.blurRegions);
     const viewLimits = parseViewLimits(entry.viewLimits);
     const levelCorrection = parseLevelCorrection(entry.levelCorrection);
@@ -382,6 +392,7 @@ function parseSceneDefinition(
       ...(viewLimits === undefined ? {} : { viewLimits }),
       ...(northYaw === undefined ? {} : { northYaw: normalizePanoYaw(northYaw) }),
       ...(levelCorrection === undefined ? {} : { levelCorrection }),
+      ...(timeline === undefined ? {} : { timeline }),
       hotspots,
       ...(blurRegions === undefined ? {} : { blurRegions }),
       ...(floorId === undefined ? {} : { floorId }),
@@ -443,6 +454,11 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       value.hotspotSizing === undefined
         ? undefined
         : parseHotspotSizing(value.hotspotSizing, "hotspotSizing");
+    const tour = parsePanoTour(value.tour, scenes.map((scene) => ({
+      id: scene.id,
+      video: isDirectSceneSource(scene.source) && scene.source.type === "video",
+    })));
+    const skin = parsePlayerSkin(value.skin);
     return {
       schemaVersion: 1,
       title: optionalString(value, "title"),
@@ -453,6 +469,8 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       ...(floors === undefined ? {} : { floors }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
+      ...(tour === undefined ? {} : { tour }),
+      ...(skin === undefined ? {} : { skin }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -484,6 +502,8 @@ type ProjectIndex = {
   floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
+  tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
 };
 
 /** Index-only parse for lazy loading: shared project fields are strict; scene bodies are deferred. */
@@ -544,6 +564,14 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       value.hotspotSizing === undefined
         ? undefined
         : parseHotspotSizing(value.hotspotSizing, "hotspotSizing");
+    const tour = parsePanoTour(value.tour, sceneIndex.map((scene) => {
+      const rawSource = deferred.get(scene.id)?.raw.source;
+      return {
+        id: scene.id,
+        video: isRecord(rawSource) && rawSource.type === "video",
+      };
+    }));
+    const skin = parsePlayerSkin(value.skin);
     return {
       title: optionalString(value, "title"),
       initialSceneId,
@@ -555,6 +583,8 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       ...(popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
+      ...(tour === undefined ? {} : { tour }),
+      ...(skin === undefined ? {} : { skin }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -598,22 +628,8 @@ function parseDeferredScene(
     }
     for (const trigger of projectHotspotTriggers) {
       const action = hotspotAction(hotspot, trigger);
-      if (action?.type === "popup" && !popups?.some((popup) => popup.id === action.popupId)) {
-        throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
-          sceneId: scene.id,
-          field: `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.popupId`,
-        });
-      }
-      if (action?.type === "scene" && !sceneIds.has(action.sceneId)) {
-        throw new PanoDataError(
-          "INVALID_REFERENCE",
-          "Hotspot target scene does not exist",
-          {
-            sceneId: scene.id,
-            field: `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.sceneId`,
-          }
-        );
-      }
+      const field = `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}`;
+      assertActionReferences(action, sceneIds, popups, scene.id, field);
     }
   }
   return scene;
@@ -635,8 +651,9 @@ async function materializeProjectScene(
       id: item.id,
       resolveAssetUrl: options.resolveAssetUrl,
     };
-    const scene =
-      item.source.viewerUrl !== undefined
+    const scene: SphereScene | VideoScene | TileScene | SphereTileScene = isDirectSceneSource(item.source)
+      ? materializeDirectScene(item.id, item.source, root, options.resolveAssetUrl, item.timeline)
+      : item.source.viewerUrl !== undefined
         ? await loadSceneFromJson(
             resolveResource(root, item.source.viewerUrl),
             {
@@ -653,6 +670,7 @@ async function materializeProjectScene(
             baseUrl: sourceBase ?? root,
           });
     aborted(signal);
+    if (!isDirectSceneSource(item.source) && item.timeline !== undefined) scene.timeline = item.timeline;
     if (item.blurRegions !== undefined) scene.blurRegions = item.blurRegions;
     if (item.viewLimits !== undefined) scene.viewLimits = item.viewLimits;
     if (item.northYaw !== undefined) scene.northYaw = item.northYaw;
@@ -684,9 +702,11 @@ async function materializeProjectScene(
           );
     const field = `scenes[${index}].${
       error.field ??
-      (item.source.viewerUrl !== undefined
+      ("viewerUrl" in item.source && item.source.viewerUrl !== undefined
         ? "source.viewerUrl"
-        : "source.viewerConfig")
+        : "viewerConfig" in item.source
+          ? "source.viewerConfig"
+          : "source")
     }`;
     throw new PanoDataError(
       error.code,
@@ -710,7 +730,7 @@ function resolveFloorAssets(
 }
 
 function resolveSharedProjectAssets(
-  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap">,
+  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap" | "tour" | "skin">,
   root: string,
   options: LoadPanoProjectOptions,
 ): Omit<LoadedPanoProject, "scenes"> {
@@ -736,7 +756,52 @@ function resolveSharedProjectAssets(
             options.resolveAssetUrl,
           ),
         }),
+    ...(definition.tour === undefined ? {} : { tour: definition.tour }),
+    ...(definition.skin === undefined ? {} : { skin: definition.skin }),
   };
+}
+
+function assertLeafReference(
+  leaf: ReturnType<typeof hotspotLeafActions>[number],
+  sceneIds: ReadonlySet<string>,
+  popups: ProjectPopupDefinition[] | undefined,
+  sceneId: string,
+  field: string,
+): void {
+  if (leaf.type === "popup" && !popups?.some((popup) => popup.id === leaf.popupId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
+      sceneId,
+      field: `${field}.popupId`,
+    });
+  }
+  if (leaf.type === "scene" && !sceneIds.has(leaf.sceneId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot target scene does not exist", {
+      sceneId,
+      field: `${field}.sceneId`,
+    });
+  }
+}
+
+function assertActionReferences(
+  action: ReturnType<typeof hotspotAction>,
+  sceneIds: ReadonlySet<string>,
+  popups: ProjectPopupDefinition[] | undefined,
+  sceneId: string,
+  field: string,
+): void {
+  if (!action) return;
+  if (action.type !== "branch") {
+    assertLeafReference(action, sceneIds, popups, sceneId, field);
+    return;
+  }
+  if (action.when.type === "sceneVisited" && !sceneIds.has(action.when.sceneId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot condition scene does not exist", {
+      sceneId,
+      field: `${field}.when.sceneId`,
+    });
+  }
+  assertLeafReference(action.then, sceneIds, popups, sceneId, `${field}.then`);
+  if (action.else) assertLeafReference(action.else, sceneIds, popups, sceneId, `${field}.else`);
 }
 
 async function readProjectSource(

@@ -17,6 +17,8 @@ import {
 } from "three";
 import { HotspotMediaPlane } from "./hotspot-media-plane";
 import { usePanoMediaActivationIntent } from "../media-activation";
+import { isAutoplayPolicyError } from "../media-activation-event";
+import { MediaLifecycleContext } from "../media-lifecycle";
 import { applyVideoRecovery } from "../media-recovery";
 import { MediaRecoveryContext } from "../media-recovery-context";
 import { useVideoFrameRender } from "../video/frame-render";
@@ -63,6 +65,7 @@ export type VideoHotspotProps = HotspotCommonProps & HotspotCornerProps & {
 };
 
 type VideoResource = {
+  isActive: () => boolean;
   video: HTMLVideoElement;
   texture: VideoTexture;
   ready: boolean;
@@ -218,6 +221,7 @@ function useVideoResource({
 >) {
   const gl = useThree((state) => state.gl);
   const mediaRecovery = useContext(MediaRecoveryContext);
+  const lifecycle = useContext(MediaLifecycleContext);
   const [resource, setResource] = useState<VideoResource | null>(null);
   const preloadRef = useRef(preload);
   preloadRef.current = preload;
@@ -229,13 +233,13 @@ function useVideoResource({
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
 
   useEffect(() => {
-    if (!src) {
+    if (!src || lifecycle?.hasExited()) {
       setResource(null);
       return;
     }
 
     let active = true;
-    const video = document.createElement("video");
+    const video = gl.domElement.ownerDocument.createElement("video");
     if (crossOrigin !== undefined) {
       video.crossOrigin = crossOrigin;
     }
@@ -277,7 +281,13 @@ function useVideoResource({
       onEndedRef.current?.();
     };
     const handlePause = () => notifyState("paused");
-    const handlePlay = () => notifyState("playing");
+    const handlePlay = () => {
+      if (lifecycle?.isHidden()) {
+        video.pause();
+        return;
+      }
+      notifyState("playing");
+    };
     video.addEventListener("canplay", markReady);
     video.addEventListener("ended", handleEnded);
     video.addEventListener("error", reportError);
@@ -302,16 +312,17 @@ function useVideoResource({
       }),
       refresh: refreshTexture,
     });
-    setResource({ video, texture, ready: false });
+    setResource({ video, texture, ready: false, isActive: () => active });
     video.preload = preloadRef.current ?? "metadata";
     video.src = src;
     video.load();
 
-    return () => {
+    const dispose = () => {
+      if (!active) return;
+      active = false;
       window.clearTimeout(clearRecovery);
       gl.domElement.removeEventListener("webglcontextrestored", refreshTexture);
       unregister?.();
-      active = false;
       video.removeEventListener("canplay", markReady);
       video.removeEventListener("ended", handleEnded);
       video.removeEventListener("error", reportError);
@@ -323,7 +334,12 @@ function useVideoResource({
       video.remove();
       texture.dispose();
     };
-  }, [crossOrigin, gl, id, mediaRecovery, playsInline, poster, src]);
+    const unregisterLifecycle = lifecycle?.register({ dispose });
+    return () => {
+      unregisterLifecycle?.();
+      dispose();
+    };
+  }, [crossOrigin, gl, id, lifecycle, mediaRecovery, playsInline, poster, src]);
 
   const video = resource?.video;
   useLayoutEffect(() => {
@@ -375,16 +391,38 @@ export function VideoHotspot({
     src,
   });
   const video = resource?.video;
+  const isActive = resource?.isActive;
+  const lifecycle = useContext(MediaLifecycleContext);
+  const playbackRevision = useRef(0);
+  const playingVideo = useRef<HTMLVideoElement | null>(null);
+  const onPlaybackErrorRef = useRef(onPlaybackError);
+  const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
+  onPlaybackErrorRef.current = onPlaybackError;
+  onPlaybackStateChangeRef.current = onPlaybackStateChange;
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   mediaRef.current = video ?? null;
   const controller = usePanoMediaController(mediaRef);
-  const exposedController = useMemo<PanoMediaController>(() => ({ ...controller, play: async () => {
-    try { await controller.play(); } catch (error) {
-      onPlaybackStateChangeRef.current?.("blocked");
-      onPlaybackErrorRef.current?.(error);
-      throw error;
-    }
-  } }), [controller]);
+  const exposedController = useMemo<PanoMediaController>(() => ({
+    ...controller,
+    play: async () => {
+      if (!video || !isActive?.() || lifecycle?.isHidden() || lifecycle?.hasExited()) return;
+      const revision = playbackRevision.current;
+      try {
+        await video.play();
+      } catch (error) {
+        if (revision !== playbackRevision.current || !isActive() ||
+            (error instanceof DOMException && error.name === "AbortError")) return;
+        if (isAutoplayPolicyError(error)) onPlaybackStateChangeRef.current?.("blocked");
+        onPlaybackErrorRef.current?.(error);
+        throw error;
+      }
+    },
+    pause: () => {
+      playbackRevision.current++;
+      playingVideo.current = null;
+      if (isActive?.()) video?.pause();
+    },
+  }), [controller, isActive, lifecycle, video]);
   useImperativeHandle(ref, () => exposedController, [exposedController]);
   useEffect(() => {
     if (video) mediaControllers.set(video, exposedController);
@@ -395,10 +433,6 @@ export function VideoHotspot({
   const posterTexture = usePosterTexture(id, poster, onError);
   const playbackIconTexture = usePlaybackIconTexture(showPlaybackIcon, width, height);
   const [mediaPlaying, setMediaPlaying] = useState(false);
-  const onPlaybackErrorRef = useRef(onPlaybackError);
-  const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
-  onPlaybackErrorRef.current = onPlaybackError;
-  onPlaybackStateChangeRef.current = onPlaybackStateChange;
 
   useEffect(() => {
     if (!video) {
@@ -436,31 +470,41 @@ export function VideoHotspot({
   }, [video, volume]);
 
   useEffect(() => {
-    if (!video) {
-      return;
-    }
-    let active = true;
-    if (!playing) {
-      video.pause();
-      return () => {
-        active = false;
-      };
-    }
-
-    void video.play().catch((error: unknown) => {
-      if (!active) {
-        return;
-      }
-      onPlaybackStateChangeRef.current?.("blocked");
-      onPlaybackErrorRef.current?.(error);
-    });
-
-    return () => {
-      active = false;
+    if (!video || !lifecycle) return;
+    const trackPlaying = () => {
+      if (!video.paused && !lifecycle.isHidden()) playingVideo.current = video;
     };
-  }, [playing, video]);
+    const clearPlaying = () => {
+      if (playingVideo.current === video) playingVideo.current = null;
+    };
+    trackPlaying();
+    video.addEventListener("playing", trackPlaying);
+    video.addEventListener("ended", clearPlaying);
+    const unregister = lifecycle.register({
+      suspend: () => {
+        // Safari can dispatch pause before telling the document it is hidden.
+        const wasPlaying = playingVideo.current === video && !video.ended;
+        exposedController.pause();
+        const revision = playbackRevision.current;
+        if (wasPlaying) return () => {
+          if (revision === playbackRevision.current && !video.ended) void exposedController.play().catch(() => {});
+        };
+      },
+    });
+    return () => {
+      unregister?.();
+      clearPlaying();
+      video.removeEventListener("playing", trackPlaying);
+      video.removeEventListener("ended", clearPlaying);
+    };
+  }, [exposedController, lifecycle, video]);
 
-  useVideoFrameRender(video ?? null, resource?.ready ? resource.texture : null, anchorProps.visible !== false);
+  useEffect(() => {
+    if (playing) void exposedController.play().catch(() => {});
+    else exposedController.pause();
+  }, [exposedController, playing]);
+
+  useVideoFrameRender(video ?? null, resource?.ready ? resource.texture : null, anchorProps.visible !== false, lifecycle);
 
   const activeTexture = resource?.ready ? resource.texture : posterTexture;
   const showIcon = showPlaybackIcon && !mediaPlaying && playbackIconTexture !== null;

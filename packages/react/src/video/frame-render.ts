@@ -1,10 +1,12 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect } from "react";
 import type { VideoTexture } from "three";
+import type { createMediaLifecycle } from "../media-lifecycle";
 
 /** Three.js owns texture updates. In demand mode we wake the canvas. */
 export function useVideoFrameRender(
   video: HTMLVideoElement | null, texture: VideoTexture | null, visible: boolean,
+  lifecycle?: ReturnType<typeof createMediaLifecycle> | null,
 ) {
   const frameloop = useThree((state) => state.frameloop);
   const invalidate = useThree((state) => state.invalidate);
@@ -31,13 +33,21 @@ export function useVideoFrameRender(
       callback = video.requestVideoFrameCallback(renderFrame);
     }
     wake();
-    return () => {
-      if (callback !== undefined) video.cancelVideoFrameCallback(callback);
+    const dispose = () => {
+      if (callback !== undefined) {
+        video.cancelVideoFrameCallback(callback);
+        callback = undefined;
+      }
       video.removeEventListener("seeked", seeked);
       video.removeEventListener("playing", wake);
       video.removeEventListener("loadeddata", wake);
     };
-  }, [active, frameloop, hasFrameCallback, invalidate, texture, video]);
+    const unregister = lifecycle?.register({ dispose });
+    return () => {
+      unregister?.();
+      dispose();
+    };
+  }, [active, frameloop, hasFrameCallback, invalidate, lifecycle, texture, video]);
 
   useFrame((state) => {
     if (state.frameloop === "demand" && active && !hasFrameCallback && video &&

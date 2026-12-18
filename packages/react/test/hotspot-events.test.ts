@@ -33,3 +33,45 @@ test("unified callback precedes legacy click and either can cancel; hover has no
   await assert.rejects(async () => handleProjectHotspotClick(hotspot, "room", interaction(), undefined, () => {}, () => {}, async () => { throw new Error("request failed"); }), /request failed/);
   handleProjectHotspotClick({ id: "audio", type: "audio", src: "a.mp3", position: hotspot.position }, "room", interaction(), () => assert.fail(), () => assert.fail(), () => assert.fail(), undefined, "pointerleave");
 });
+test("a branch runs one side after callbacks and a miss does not toggle media", () => {
+  const branch = {
+    type: "branch" as const,
+    when: { type: "sceneVisited" as const, sceneId: "hall" },
+    then: { type: "scene" as const, sceneId: "exit" },
+    else: { type: "popup" as const, popupId: "info" },
+  };
+  const media = { id: "go", type: "audio" as const, src: "a.mp3", position: hotspot.position, events: { click: branch } };
+  const navigated: string[] = [];
+  const executed: string[] = [];
+  let toggled = 0;
+  const context = (visited: string[], tourPlaying = false) => ({ visitedSceneIds: new Set(visited), tourPlaying });
+  handleProjectHotspotClick(media, "room", interaction(), undefined, (id) => navigated.push(id), () => { toggled += 1; }, (action) => executed.push(action.type), "click", undefined, context(["hall"]));
+  handleProjectHotspotClick(media, "room", interaction(), undefined, () => assert.fail(), () => { toggled += 1; }, (action) => executed.push(action.type), "click", undefined, context([]));
+  const miss = { ...media, events: { click: { type: "branch" as const, when: { type: "tourPlaying" as const }, then: branch.then } } };
+  handleProjectHotspotClick(miss, "room", interaction(), undefined, () => assert.fail(), () => { toggled += 1; }, () => assert.fail(), "click", undefined, context(["hall"], false));
+  handleProjectHotspotClick(media, "room", interaction(), (event) => event.preventDefault(), () => assert.fail(), () => assert.fail(), () => assert.fail(), "click", undefined, context(["hall"], true));
+  assert.deepEqual(navigated, ["exit"]);
+  assert.deepEqual(executed, ["popup"]);
+  assert.equal(toggled, 0);
+});
+test("branch parsing rejects nesting and a portal click stays a direct scene change", () => {
+  const input = project();
+  input.scenes[0]!.hotspots![0]!.events!.click = {
+    type: "branch",
+    when: { type: "sceneVisited", sceneId: "room" },
+    then: { type: "popup", popupId: "info" },
+  };
+  const parsed = parsePanoProject(input);
+  assert.equal(parsed.scenes[0]!.hotspots![0]!.events?.click?.type, "branch");
+  input.scenes[0]!.hotspots![0]!.events!.click = {
+    type: "branch",
+    when: { type: "tourPlaying" },
+    then: { type: "branch", when: { type: "tourPlaying" }, then: { type: "popup", popupId: "info" } },
+  };
+  assert.throws(() => parsePanoProject(input), /nested conditions/);
+  input.scenes[0]!.hotspots![0] = {
+    id: "door", type: "portal", position: hotspot.position, width: 10, height: 16,
+    events: { click: { type: "branch", when: { type: "tourPlaying" }, then: { type: "scene", sceneId: "room" } } },
+  };
+  assert.throws(() => parsePanoProject(input), /Portal requires a target scene/);
+});

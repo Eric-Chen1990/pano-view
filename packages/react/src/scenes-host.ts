@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useSyncExternalStore } from "react";
 
 export type ScenesController = {
   setScene: (id: string) => boolean;
@@ -9,13 +9,48 @@ export type ScenesController = {
   isTransitioning: () => boolean;
 };
 
+export type GuidedTourStatus = "idle" | "playing" | "paused" | "blocked" | "ended";
+
+export type GuidedTourSnapshot = {
+  status: GuidedTourStatus;
+  stepIndex: number;
+  stepCount: number;
+  sceneId: string | null;
+  time: number;
+  error: string | null;
+  canStart: boolean;
+};
+
+export type GuidedTourController = {
+  getSnapshot: () => GuidedTourSnapshot;
+  subscribe: (onStoreChange: () => void) => () => void;
+  start: () => void;
+  pause: () => void;
+  resume: () => void;
+  stop: () => void;
+};
+
+export type GuidedTourRecovery = {
+  project: object;
+  sceneId: string;
+  stepIndex: number;
+  time: number;
+  status: Exclude<GuidedTourStatus, "idle" | "ended">;
+};
+
 export type ScenesHost = {
   controller: ScenesController | null;
   project: object | null;
   sceneNorthYaws?: ReadonlyMap<string, number>;
   recovery: { id: string; project: object | null } | null;
+  tour: GuidedTourController | null;
+  tourRecovery: GuidedTourRecovery | null;
   /** Saves the displayed scene and camera before an in-place WebGL restore. */
   prepareRecovery: (() => void) | null;
+  /** When false, successful scene display does not count as a visitor arrival. */
+  recordVisits: boolean;
+  /** Last scene that became paintable. Recording can count it without another load. */
+  displayedSceneId?: string;
   visitedSceneIds: ReadonlySet<string>;
   revision: number;
   listeners: Set<() => void>;
@@ -28,7 +63,10 @@ export function createScenesHost(): ScenesHost {
     controller: null,
     project: null,
     recovery: null,
+    tour: null,
+    tourRecovery: null,
     prepareRecovery: null,
+    recordVisits: true,
     visitedSceneIds: new Set(),
     revision: 0,
     listeners: new Set(),
@@ -37,9 +75,32 @@ export function createScenesHost(): ScenesHost {
 
 /** Called only when a scene becomes paintable, never when navigation is requested. */
 export function markSceneVisited(host: ScenesHost, id: string): void {
-  if (host.visitedSceneIds.has(id)) return;
+  host.displayedSceneId = id;
+  if (!host.recordVisits || host.visitedSceneIds.has(id)) return;
   host.visitedSceneIds = new Set(host.visitedSceneIds).add(id);
   notifyScenesHost(host);
+}
+
+export function clearVisitedScenes(host: ScenesHost): void {
+  if (host.visitedSceneIds.size === 0) return;
+  host.visitedSceneIds = new Set();
+  notifyScenesHost(host);
+}
+
+/** Isolate visitor arrivals to one preview session. Editing leaves recording off. */
+export function PanoVisitSession({ enabled }: { enabled: boolean }) {
+  const host = useContext(ScenesHostContext);
+  useLayoutEffect(() => {
+    if (!host) return;
+    host.recordVisits = enabled;
+    clearVisitedScenes(host);
+    if (enabled && host.displayedSceneId) markSceneVisited(host, host.displayedSceneId);
+    return () => {
+      host.recordVisits = false;
+      clearVisitedScenes(host);
+    };
+  }, [enabled, host]);
+  return null;
 }
 
 const EMPTY_VISITED_SCENE_IDS: ReadonlySet<string> = new Set();

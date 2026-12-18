@@ -1547,6 +1547,8 @@ export function SphereExample() {
 
 `PanoVideo` 将 2:1 等距圆柱视频映射到与 `Sphere` 相同的内表面球体上。可传单个 `src`，或传含多档质量的 `variants`，以便浏览器选择 mp4 / webm，且控制栏可切换分辨率。切换质量时保留当前时间与播放/暂停状态。
 
+页面隐藏时，查看器暂停全景视频、视频热点和内置弹窗的音视频。返回页面后，查看器仅尝试恢复隐藏前正在播放且仍有效的媒体。浏览器可能要求再次交互才能恢复。旧场景退出时释放其媒体，关闭或卸载查看器时也会释放背景音轨。
+
 默认播放栏挂载在查看器叠加层上，包含播放／暂停、进度、时间、音量、倍速、画质、字幕、VR 与全屏。查看器挂载 `WebVR` 且可进入 VR 时，会显示头显图标。当浏览器允许 `HTMLMediaElement.volume` 时，音量使用垂直滑块，iOS Safari 则提供静音按钮。字幕菜单提供字号与背景不透明度设置。查看器较窄时，倍速、画质与字幕会收入「更多」菜单。
 
 传 `controls={false}` 可隐藏整条播放栏。传入对象可同时配置按钮和外观。所有可用按钮默认启用，可在 `controls.buttons` 中将 `play`、`volume`、`playbackRate`、`quality`、`captions`、`vr` 或 `fullscreen` 设为 `false`，同时隐藏它在「更多」中的入口。例如，`controls={{ buttons: { vr: false, fullscreen: false } }}` 会隐藏 VR 与全屏按钮。
@@ -1883,7 +1885,11 @@ import "@ericchen1990/pano-view/styles.css";
 
 ## Scenes
 
-`Scenes` 支持单张等距圆柱图像、立方体瓦片与等距圆柱瓦片场景之间的切换，并支持受控与非受控模式。过渡使用 GPU 帧缓冲快照与目标场景进行混合。目标场景在隐藏状态下加载预览；瓦片场景同时加载视野附近的最低分辨率层级。目标场景首次可绘制后，当前帧缓冲成为临时 GPU 纹理，并释放旧场景的源纹理。目标随即进入 `full`：转场期间已经清晰的瓦片立刻盖住预览，尚未就绪的区域继续显示父层瓦片或预览。旧场景释放后，目标场景才开始加载细节瓦片；瓦片选择范围包含当前视野及其周边的少量预留区域。
+`Scenes` 支持单张等距圆柱图像、立方体瓦片、等距圆柱瓦片和 360° 视频之间的切换，并支持受控与非受控模式。过渡使用 GPU 帧缓冲快照与目标场景进行混合。视频只在当前可见槽位成为播放所有者：即将进入的视频只准备封面，不占用共享视频控制器，也不出声，直到可以绘制。`project.json` 的 `source` 可以继续指向 `viewer.json`，也可以直接使用 `type: "sphere"` 或 `type: "video"`。场景可选 `timeline`，用秒记录 `yaw`、`pitch` 和 `fov` 关键帧。热点的 `timeRange` 是 `[start, end)`，只在这段时间内显示。`tour.steps` 显式给出场景顺序。静态步骤必须写 `duration`；视频步骤默认播到结束，也可以用 `duration` 提前结束。拖动或缩放会暂停导览和当前视频。手动切换场景会退出导览。VR 中时间轴继续，但不会改写头显朝向。编辑器不会把单图或视频来源打进瓦片包，这些文件需要自行托管。示例见 Playground 的 `/guided-tour`。
+
+项目可以可选地设置 `skin`，模板为 `classic-dark` 或 `simple-light`。覆盖项只接受 `accent`（`#RGB` 或 `#RRGGBB`）、`radius`（0–32）、`menuEdge`（`top`、`bottom`、`left`、`right`）和 `menuExpanded`。`resolvePlayerChrome` 把它们映射为场景菜单属性和导览按钮、弹窗使用的 CSS 变量。没有 `skin` 时保持原有外观。React 宿主仍然自己决定渲染哪些控件。打开旧项目不会自动补上 `skin`。
+
+目标场景在隐藏状态下加载预览；瓦片场景同时加载视野附近的最低分辨率层级。目标场景首次可绘制后，当前帧缓冲成为临时 GPU 纹理，并释放旧场景的源纹理。目标随即进入 `full`：转场期间已经清晰的瓦片立刻盖住预览，尚未就绪的区域继续显示父层瓦片或预览。旧场景释放后，目标场景才开始加载细节瓦片；瓦片选择范围包含当前视野及其周边的少量预留区域。
 
 ```tsx
 import {
@@ -2413,7 +2419,7 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 </PanoViewer>;
 ```
 
-**每个场景一条音轨** — 传 `sources`（键为 `Scene.id`）和当前的 `sceneId`。省略 `sceneId` 会抛错。切换场景时，若文件变了会按 `fadeMs` 交叉淡化（默认 400 毫秒；`0` 表示立即切换）；若两个场景指向同一文件则连续播放，不重新开始。
+**每个场景一条音轨** — 传 `sources`（键为 `Scene.id`）和当前的 `sceneId`。省略 `sceneId` 会抛错。切换场景时，若文件变了会按 `fadeMs` 交叉淡化，默认 400 毫秒，`0` 表示立即切换。每个组件最多同时保留当前音轨和一条正在淡出的旧音轨。两个场景共用同一文件时，播放保持连续。
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
@@ -2452,7 +2458,7 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 - `loop` — 默认 `true`。
 - `muted` — 默认 `false`。
 - `volume` — 默认 `1`，范围 0–1。
-- `pauseWhenHidden` — 默认 `true`；页面隐藏时暂停。
+- `pauseWhenHidden` — 默认 `true`。页面隐藏时暂停，返回后仅在当前音轨隐藏前正在播放且仍允许播放时恢复。
 - `fadeMs` — 切轨交叉淡化毫秒，默认 `400`；`0` 为硬切。
 - `crossOrigin` — `""` | `"anonymous"` | `"use-credentials"`；省略则不设。
 - `onPlaybackStateChange` — `"playing" | "paused" | "ended" | "blocked"`。
@@ -3274,7 +3280,7 @@ WebGL 和 WebGPU 都支持矩形热点、四角热点和视频封面的抠像。
 
 对于 `blob:` 等没有扩展名的音频地址，可传 `format="mp3"`，或按素材顺序传格式数组。`project.json` 中的音频定义也支持可选 `format` 字段。
 
-`playing` 与 `VideoHotspot` 一样受控。`loop` 默认 `false`，`muted` 默认 `false`，`volume` 默认 `1`，`pauseWhenHidden` 默认 `true`（标签页隐藏时暂停，`playing` 仍为 `true` 时，在标签页恢复可见后继续播放）。首次用户手势会解锁音频；若自动播放被阻止，会报告 `"blocked"`，并在 `playing` 仍为 true 时于下一次指针或按键后重试 `play()`。
+`playing` 与 `VideoHotspot` 一样受控。`loop` 默认 `false`，`muted` 默认 `false`，`volume` 默认 `1`，`pauseWhenHidden` 默认 `true`。标签页重新可见时，仅恢复隐藏前正在播放、仍有效且 `playing` 仍为 `true` 的热点。首次用户手势会解锁音频；若自动播放被阻止，会报告 `"blocked"`，并在 `playing` 仍为 true 时于下一次指针或按键后重试 `play()`。
 
 默认标记在 **停止**（扬声器）与 **播放**（扬声器 + 声波）之间切换。可用 `icon` 自定义停止图标、`playingIcon` 自定义播放图标。只设 `icon` 时两种状态共用该图。`marker={false}` 隐藏标记，仍保留定点声源。整个漫游共用或按场景切换的非空间背景音频请使用 [`BackgroundAudio`](#backgroundaudio)。
 
@@ -3580,6 +3586,8 @@ viewLimits: {
 ```
 
 旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器，项目 schemaVersion 仍为 1。没有点击动作的媒体继续切换播放，悬停没有默认动作。
+
+事件也可以是一层条件 `{ type: "branch", when, then, else? }`。`when` 为 `{ type: "sceneVisited", sceneId }` 或 `{ type: "tourPlaying" }`。`then` 必填，`else` 可省略，两侧都不能再嵌套条件。传送门点击仍然必须直接指向场景。宿主回调先执行；回调允许后，播放器读取实时访问记录，并只在导览状态为 `playing` 时认为导览正在播放，然后只执行选中的动作。未命中且没有 `else` 时不执行任何动作，也不切换媒体播放。`ProjectHotspotAction` 包含新的 `branch` 变体，对动作类型做穷举判断时必须处理它。只有作者设置了分支，项目里才会出现该字段。
 
 `ProjectScenes.onHotspotEvent(event)` 提供 `trigger`、`sceneId`、`hotspot`、`interaction` 和 `preventDefault()`。点击时先调用它，再调用原有 `onHotspotClick`，任一回调均可取消动作。`onCustomAction(event)` 额外提供 `action`，支持返回 Promise。宿主按稳定的 `action.actionId` 分发，校验业务参数，对未知动作抛出错误。缺少执行器、同步异常和 Promise 拒绝进入附带 `trigger` 的 `onHotspotError`。请求、鉴权、取消、防重复和迟到响应由宿主负责；各事件独立分发，不自动重试。
 

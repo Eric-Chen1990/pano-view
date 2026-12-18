@@ -27,6 +27,7 @@ export type PanoOverlayRenderContext = {
 
 export const PanoOverlayContext = createContext<PanoOverlayRenderContext | null>(null);
 export const PanoModalHostContext = createContext<PanoModalHost | null>(null);
+export { MediaLifecycleContext } from "../media-lifecycle";
 
 /** True only inside the viewer-plane overlay outlet (not the Three.js tree). */
 export const PanoOverlayOutletContext = createContext(false);

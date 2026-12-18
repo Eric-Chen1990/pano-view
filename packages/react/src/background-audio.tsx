@@ -13,6 +13,7 @@ import {
 import type { AudioPlaybackState } from "./hotspot/audio-hotspot";
 import { clampAudioVolume } from "./hotspot/audio-spatial";
 import { usePanoMediaActivationIntent } from "./media-activation";
+import { MediaLifecycleContext } from "./media-lifecycle";
 import { applyHowlRecovery } from "./media-recovery";
 import { MediaRecoveryContext } from "./media-recovery-context";
 import { PanoramaViewContext } from "./panorama-view-runtime";
@@ -55,10 +56,17 @@ export type BackgroundAudioProps = {
 };
 
 type AudioSlot = {
+  recoveryTimer?: number;
   handle: UnlockingHowlHandle;
   key: string;
   crossOrigin: "" | "anonymous" | "use-credentials" | undefined;
 };
+
+function disposeSlot(slot: AudioSlot | null) {
+  if (!slot) return;
+  window.clearTimeout(slot.recoveryTimer);
+  slot.handle.dispose();
+}
 
 function resolveFadeMs(value: number | undefined): number {
   if (!Number.isFinite(value)) {
@@ -131,7 +139,16 @@ export function BackgroundAudio({
   const trackKey = urls.join("\0");
 
   const currentRef = useRef<AudioSlot | null>(null);
-  const outgoingRef = useRef<AudioSlot[]>([]);
+  const outgoingRef = useRef<{ slot: AudioSlot; timer: number } | null>(null);
+  const lifecycle = useContext(MediaLifecycleContext);
+  const playbackRevision = useRef(0);
+  const clearOutgoing = () => {
+    const outgoing = outgoingRef.current;
+    if (!outgoing) return;
+    outgoingRef.current = null;
+    window.clearTimeout(outgoing.timer);
+    disposeSlot(outgoing.slot);
+  };
   const fadingInRef = useRef(false);
   const isFirstTrackRef = useRef(true);
   const playingRef = useRef(playing);
@@ -199,7 +216,9 @@ export function BackgroundAudio({
         if (isControlledRef.current) {
           return false;
         }
-        currentRef.current?.handle.play();
+        if (!lifecycle?.hasExited() && !(pauseWhenHiddenRef.current && lifecycle?.isHidden())) {
+          currentRef.current?.handle.play();
+        }
         setInternalPlaying(true);
         return true;
       },
@@ -207,6 +226,7 @@ export function BackgroundAudio({
         if (isControlledRef.current) {
           return;
         }
+        playbackRevision.current++;
         setInternalPlaying(false);
       },
       togglePlay: () => {
@@ -242,7 +262,7 @@ export function BackgroundAudio({
         notifySnapshot({ muted: next });
       },
     }),
-    [],
+    [lifecycle],
   );
 
   const bgmHost = useContext(BackgroundAudioHostContext);
@@ -265,19 +285,38 @@ export function BackgroundAudio({
   }, [bgmHost, controller]);
 
   useEffect(() => {
-    return () => {
+    const dispose = () => {
       fadingInRef.current = false;
       isFirstTrackRef.current = true;
-      currentRef.current?.handle.dispose();
+      const current = currentRef.current;
       currentRef.current = null;
-      for (const slot of outgoingRef.current) {
-        slot.handle.dispose();
-      }
-      outgoingRef.current = [];
+      disposeSlot(current);
+      clearOutgoing();
     };
-  }, []);
+    const unregister = lifecycle?.register({
+      suspend: () => {
+        if (!pauseWhenHiddenRef.current) return;
+        const slot = currentRef.current;
+        const wasPlaying = slot?.handle.howl.playing();
+        const revision = ++playbackRevision.current;
+        slot?.handle.pause();
+        clearOutgoing();
+        if (wasPlaying) return () => {
+          if (slot === currentRef.current && revision === playbackRevision.current && playingRef.current) {
+            slot?.handle.play();
+          }
+        };
+      },
+      dispose,
+    });
+    return () => {
+      unregister?.();
+      dispose();
+    };
+  }, [lifecycle]);
 
   useEffect(() => {
+    if (lifecycle?.hasExited()) return;
     const previous = currentRef.current;
     if (
       previous?.key === trackKey &&
@@ -289,21 +328,24 @@ export function BackgroundAudio({
     const durationMs = fadeMsRef.current;
     const targetVolume = clampAudioVolume(volumeRef.current);
     const nextUrls = trackKey.length > 0 ? trackKey.split("\0") : [];
+    clearOutgoing();
 
     const retire = (slot: AudioSlot) => {
       const howl = slot.handle.howl;
       const from = howl.volume();
-      outgoingRef.current.push(slot);
-      if (durationMs <= 0 || from <= 0 || !howl.playing()) {
-        slot.handle.dispose();
-        outgoingRef.current = outgoingRef.current.filter((item) => item !== slot);
+      window.clearTimeout(slot.recoveryTimer);
+      if (durationMs <= 0 || from <= 0 || !howl.playing() ||
+          (pauseWhenHiddenRef.current && lifecycle?.isHidden())) {
+        disposeSlot(slot);
         return;
       }
-      howl.once("fade", () => {
-        slot.handle.dispose();
-        outgoingRef.current = outgoingRef.current.filter((item) => item !== slot);
-      });
       howl.fade(from, 0, durationMs);
+      const timer = window.setTimeout(() => {
+        if (outgoingRef.current?.slot !== slot) return;
+        clearOutgoing();
+        if (!currentRef.current) onPlaybackStateChangeRef.current?.("paused");
+      }, durationMs);
+      outgoingRef.current = { slot, timer };
     };
 
     if (nextUrls.length > 0) {
@@ -314,11 +356,11 @@ export function BackgroundAudio({
           src: nextUrls,
           loop: loopRef.current,
           crossOrigin,
-          isActive: () => currentRef.current?.key === trackKey,
+          isActive: () => currentRef.current === incoming,
           shouldRetryPlay: () =>
-            currentRef.current?.key === trackKey &&
+            currentRef.current === incoming &&
             playingRef.current &&
-            !(pauseWhenHiddenRef.current && document.hidden),
+            !(pauseWhenHiddenRef.current && lifecycle?.isHidden()),
           onEnded: () => {
             notifySnapshot({ playing: false, ended: true });
             if (!isControlledRef.current) {
@@ -371,33 +413,25 @@ export function BackgroundAudio({
       }
       currentRef.current = incoming;
       const restore = () => {
+        if (currentRef.current !== incoming) return;
         const recovery = mediaRecovery?.peek(`background-audio:${trackKey}`);
         if (!recovery) return;
         applyHowlRecovery(incoming.handle.howl, recovery);
-        window.setTimeout(() => mediaRecovery?.clear(`background-audio:${trackKey}`), 0);
+        incoming.recoveryTimer = window.setTimeout(() => mediaRecovery?.clear(`background-audio:${trackKey}`), 0);
       };
       if (incoming.handle.howl.state() === "loaded") restore();
       else incoming.handle.howl.once("load", restore);
-      if (playingRef.current) {
-        incoming.handle.play();
-      }
     } else {
       fadingInRef.current = false;
       isFirstTrackRef.current = false;
       currentRef.current = null;
-      if (previous && durationMs > 0 && previous.handle.howl.playing()) {
-        previous.handle.howl.once("fade", () => {
-          onPlaybackStateChangeRef.current?.("paused");
-        });
-      } else if (previous) {
-        onPlaybackStateChangeRef.current?.("paused");
-      }
     }
 
     if (previous) {
       retire(previous);
+      if (!currentRef.current && !outgoingRef.current) onPlaybackStateChangeRef.current?.("paused");
     }
-  }, [crossOrigin, mediaRecovery, trackKey]);
+  }, [crossOrigin, lifecycle, mediaRecovery, trackKey]);
   useEffect(() => {
     if (!mediaRecovery) return;
     return mediaRecovery.register({
@@ -421,20 +455,16 @@ export function BackgroundAudio({
 
   useEffect(() => {
     const handle = currentRef.current?.handle;
-    if (!handle) {
-      return;
-    }
     if (!playing) {
+      playbackRevision.current++;
       fadingInRef.current = false;
-      handle.pause();
-      for (const slot of outgoingRef.current) {
-        slot.handle.dispose();
-      }
-      outgoingRef.current = [];
+      handle?.pause();
+      clearOutgoing();
       return;
     }
-    handle.play();
-  }, [playing, trackKey]);
+    if (lifecycle?.hasExited() || (pauseWhenHidden && lifecycle?.isHidden())) return;
+    handle?.play();
+  }, [crossOrigin, lifecycle, pauseWhenHidden, playing, trackKey]);
 
   useEffect(() => {
     const slot = currentRef.current;
@@ -451,29 +481,6 @@ export function BackgroundAudio({
       volume: clampAudioVolume(volumeRef.current),
     });
   }, [loop, muted, trackKey, volume]);
-
-  useEffect(() => {
-    if (!pauseWhenHidden) {
-      return;
-    }
-    const handleVisibility = () => {
-      const handle = currentRef.current?.handle;
-      if (document.hidden) {
-        handle?.pause();
-        for (const slot of outgoingRef.current) {
-          slot.handle.pause();
-        }
-        return;
-      }
-      if (playingRef.current && handle) {
-        handle.play();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [pauseWhenHidden, trackKey]);
 
   return null;
 }

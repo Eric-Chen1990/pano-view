@@ -1639,6 +1639,13 @@ export function SphereExample() {
 browser can pick mp4 / webm and the control bar can switch resolution. Changing
 quality keeps the current time and play/pause state.
 
+When the page is hidden, the viewer pauses panorama video, video hotspots, and
+its built-in popup media. When the page is visible again, it tries to resume
+only media that was playing before it hid and still belongs to the viewer.
+Browser playback restrictions may require another interaction. A scene change
+releases the previous scene's media when it leaves the viewer. Closing or
+unmounting the viewer also releases its background tracks.
+
 A default playback bar is mounted on the viewer overlay: play/pause, seek, time,
 volume, speed, resolution, captions, VR, and fullscreen. The VR button appears
 when the viewer mounts `WebVR` and a VR mode is available. Volume is a hover (or tap)
@@ -2031,7 +2038,21 @@ On a constrained device (at most 4 GB of memory, or at most four logical cores) 
 
 `Scenes` switches between single-image equirectangular, cube-tile, and
 equirectangular-tile scenes in controlled or uncontrolled mode. Transitions blend
-a GPU framebuffer snapshot with the incoming scene. The incoming scene stays hidden while it loads its preview; tiled scenes also
+a GPU framebuffer snapshot with the incoming scene. A scene may also be a 360° video.
+The incoming video prepares its poster and does not take the shared video controller
+or play audio until the transition can draw it. `project.json` can point `source` at `viewer.json`, or set
+`type` to `sphere` or `video` directly. An optional `timeline` holds `yaw`, `pitch`,
+and `fov` keyframes in seconds. A hotspot `timeRange` of `[start, end)` shows it only
+inside that interval. `tour.steps` is the explicit scene order. Static steps need a
+`duration`; a video step plays to the end unless `duration` ends it early. Dragging or
+zooming pauses the tour and the current video. Changing scenes manually leaves the
+tour. In VR the tour keeps moving the timeline but does not rewrite the headset pose.
+The editor does not package sphere or video sources; host those files yourself.
+See the Playground `/guided-tour` example.
+
+An optional project `skin` selects `classic-dark` or `simple-light`. Overrides are limited to `accent` (`#RGB` or `#RRGGBB`), `radius` (0–32), `menuEdge` (`top`, `bottom`, `left`, or `right`), and `menuExpanded`. `resolvePlayerChrome` maps that onto scene-menu props and CSS variables for the tour controls and dialogs. Omitting `skin` keeps the built-in appearance. The React host still decides which controls to render. Opening an older project does not add `skin`.
+
+The incoming scene stays hidden while it loads its preview; tiled scenes also
 load the lowest-resolution tiles around the view. Once the scene can be drawn, the current framebuffer becomes a temporary GPU
 texture and the outgoing source textures are released. The incoming scene then switches to
 full detail immediately: tiles that are already sharp replace the preview during the blend,
@@ -2687,8 +2708,9 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 
 **A different track per scene** — pass `sources` (keys are `Scene.id`) and the
 current `sceneId`. Omitting `sceneId` throws. When the file changes, playback
-crossfades over `fadeMs` (default 400 ms; `0` is a hard cut). When two scenes
-point at the same file, playback continues without restarting.
+crossfades over `fadeMs` (default 400 ms; `0` is a hard cut). Only the current
+track and one outgoing track can overlap. When two scenes point at the same
+file, playback continues without restarting.
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
@@ -2731,7 +2753,7 @@ For a sound attached to a point in the panorama that pans with the view, use
 - `loop` — default `true`.
 - `muted` — default `false`.
 - `volume` — default `1`, range 0–1.
-- `pauseWhenHidden` — default `true`; pauses while the page is hidden.
+- `pauseWhenHidden` — default `true`. Pauses while the page is hidden and resumes the current track if it was playing and playback is still enabled.
 - `fadeMs` — crossfade milliseconds when the resolved track changes, default `400`; `0` is a hard cut.
 - `crossOrigin` — `""` | `"anonymous"` | `"use-credentials"`; omit to leave unset.
 - `onPlaybackStateChange` — `"playing" | "paused" | "ended" | "blocked"`.
@@ -3824,8 +3846,9 @@ streaming to retain stereo panning.
 For extensionless sources such as `blob:` URLs, pass `format="mp3"` (or an array of container hints in source order). The optional `format` field is also supported by audio definitions in `project.json`.
 
 `playing` is controlled like `VideoHotspot`. `loop` defaults to `false`,
-`muted` to `false`, `volume` to `1`, and `pauseWhenHidden` to `true` (pause
-when the tab is hidden, resume if `playing` is still true). A first user
+`muted` to `false`, `volume` to `1`, and `pauseWhenHidden` to `true`. It
+resumes on return only if it was playing when the tab was hidden and `playing`
+is still true. A first user
 gesture unlocks audio; if autoplay is blocked, the hotspot reports
 `"blocked"` and retries `play()` after the next pointer or key event while
 `playing` remains true.
@@ -4235,6 +4258,8 @@ Scene limits take effect when the incoming scene takes over, before its initial 
 ```
 
 Legacy `action` remains a click fallback; `events.click` wins. Editing or clearing click removes the legacy fallback. Loading a project does not migrate it. New event configurations require an updated viewer (project schemaVersion remains 1). Media without a click action still toggles playback; hover has no default action.
+
+An event can also be one condition, `{ type: "branch", when, then, else? }`. `when` is `{ type: "sceneVisited", sceneId }` or `{ type: "tourPlaying" }`. `then` is required, `else` may be omitted, and neither side may contain another condition. A portal click remains a direct scene change. Host callbacks run first. When they allow the event, the viewer reads the live visit set and whether the tour status is `playing`, then runs only the selected action. A miss without `else` does nothing and does not toggle media. `ProjectHotspotAction` includes this `branch` variant, so an exhaustive switch over the action must handle it. A project gains a branch only when an author sets one.
 
 `ProjectScenes.onHotspotEvent(event)` receives `trigger`, `sceneId`, `hotspot`, `interaction` and `preventDefault()`. On clicks it runs before the existing `onHotspotClick`; either callback can cancel the action. `onCustomAction(event)` additionally receives `action` and may return a Promise. Dispatch by the stable `action.actionId`, validate business parameters and throw for unknown actions. Missing handlers, synchronous exceptions and rejected Promises reach `onHotspotError` with `trigger`. Requests, authentication, cancellation, duplicate prevention and response ordering are host responsibilities; events dispatch independently without automatic retries.
 

@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createStepClock } from "../src/tour/clock";
+import {
+  createGuidedTourState,
+  reduceGuidedTour,
+} from "../src/tour/machine";
+import { guidedTourSceneReady } from "../src/tour/driver";
+import {
+  hotspotActiveAt,
+  parseHotspotTimeRange,
+  parsePanoTour,
+  parseSceneTimeline,
+  sampleSceneKeyframes,
+  shortestTourYawDelta,
+} from "../src/tour/timeline";
+
+const steps = [
+  { sceneId: "still", duration: 2 },
+  { sceneId: "clip" },
+  { sceneId: "after", duration: 1 },
+];
+
+test("keyframes take the short way across the antimeridian", () => {
+  assert.equal(shortestTourYawDelta(170, -170), 20);
+  const view = sampleSceneKeyframes([
+    { time: 0, yaw: 170, pitch: 0, fov: 90 },
+    { time: 2, yaw: -170, pitch: 10, fov: 70 },
+  ], 1);
+  assert.equal(view?.yaw, 180);
+  assert.equal(shortestTourYawDelta(-170, 170), -20);
+  assert.equal(sampleSceneKeyframes([
+    { time: 0, yaw: -170, pitch: 0 },
+    { time: 2, yaw: 170, pitch: 0 },
+  ], 1)?.yaw, 180);
+  assert.equal(view?.pitch, 5);
+  assert.equal(view?.fov, 80);
+  assert.equal(sampleSceneKeyframes([{ time: 0, yaw: 0, pitch: 0 }], -1)?.yaw, 0);
+});
+
+test("timed hotspots use a half-open range and ignore reverse jumps outside it", () => {
+  const range = parseHotspotTimeRange({ start: 1, end: 3 });
+  assert.equal(hotspotActiveAt(undefined, 0), true);
+  assert.equal(hotspotActiveAt(range, 1), true);
+  assert.equal(hotspotActiveAt(range, 2.9), true);
+  assert.equal(hotspotActiveAt(range, 3), false);
+  assert.equal(hotspotActiveAt(range, 0.5), false);
+  assert.throws(() => parseHotspotTimeRange({ start: 3, end: 1 }), /after start/);
+});
+
+test("a static clock does not advance while paused", () => {
+  let now = 1_000;
+  const clock = createStepClock(() => now);
+  assert.equal(clock.read(), 0);
+  clock.resume();
+  now = 2_500;
+  assert.equal(clock.read(), 1.5);
+  clock.pause();
+  now = 9_000;
+  assert.equal(clock.read(), 1.5);
+  clock.resume();
+  now = 10_000;
+  assert.equal(clock.read(), 2.5);
+  clock.seek(0.25);
+  assert.equal(clock.read(), 0.25);
+  clock.pause();
+  now = 40_000;
+  clock.seek(0);
+  assert.equal(clock.read(), 0);
+  now = 48_000;
+  assert.equal(clock.read(), 0);
+  clock.resume();
+  now = 49_500;
+  assert.equal(clock.read(), 1.5);
+});
+
+test("tour steps wait for arrival, ignore stale ticks, and stop on a manual exit", () => {
+  let state = reduceGuidedTour(createGuidedTourState(), { type: "start" }, steps);
+  assert.equal(state.pendingSceneId, "still");
+  const generation = state.generation;
+  state = reduceGuidedTour(state, { type: "tick", time: 5, generation, ended: true }, steps);
+  assert.equal(state.stepIndex, 0);
+  state = reduceGuidedTour(state, { type: "arrived", sceneId: "still", generation }, steps);
+  state = reduceGuidedTour(state, { type: "tick", time: 2, generation: state.generation }, steps);
+  assert.equal(state.pendingSceneId, "clip");
+  const stale = state.generation;
+  state = reduceGuidedTour(state, { type: "arrived", sceneId: "clip", generation: stale }, steps);
+  state = reduceGuidedTour(state, { type: "tick", time: 9, generation: stale - 1, ended: true }, steps);
+  assert.equal(state.stepIndex, 1);
+  state = reduceGuidedTour(state, { type: "pause" }, steps);
+  state = reduceGuidedTour(state, { type: "tick", time: 9, generation: state.generation, ended: true }, steps);
+  assert.equal(state.status, "paused");
+  state = reduceGuidedTour(state, { type: "resume" }, steps);
+  state = reduceGuidedTour(state, { type: "tick", time: 4, generation: state.generation, ended: true }, steps);
+  assert.equal(state.pendingSceneId, "after");
+  state = reduceGuidedTour(state, { type: "manual" }, steps);
+  assert.equal(state.status, "idle");
+  assert.ok(state.generation > generation);
+});
+
+test("the last step ends and a failed load can be resumed without skipping", () => {
+  let state = reduceGuidedTour(createGuidedTourState(), { type: "start" }, [{ sceneId: "only", duration: 1 }]);
+  state = reduceGuidedTour(state, { type: "arrived", sceneId: "only", generation: state.generation }, [{ sceneId: "only", duration: 1 }]);
+  state = reduceGuidedTour(state, { type: "tick", time: 1, generation: state.generation }, [{ sceneId: "only", duration: 1 }]);
+  assert.equal(state.status, "ended");
+  assert.equal(state.pendingSceneId, null);
+
+  let failed = reduceGuidedTour(createGuidedTourState(), { type: "start" }, steps);
+  failed = reduceGuidedTour(failed, { type: "fail", message: "offline" }, steps);
+  assert.equal(failed.status, "paused");
+  assert.equal(failed.pendingSceneId, "still");
+  failed = reduceGuidedTour(failed, { type: "resume" }, steps);
+  assert.equal(failed.error, null);
+  assert.equal(failed.stepIndex, 0);
+});
+
+test("project tour rules reject a static step with no duration", () => {
+  const scenes = [{ id: "still", video: false }, { id: "clip", video: true }];
+  assert.throws(
+    () => parsePanoTour({ steps: [{ sceneId: "still" }] }, scenes),
+    /requires a duration/,
+  );
+  assert.deepEqual(
+    parsePanoTour({ steps: [{ sceneId: "clip" }, { sceneId: "still", duration: 2 }] }, scenes)?.steps,
+    [{ sceneId: "clip" }, { sceneId: "still", duration: 2 }],
+  );
+  assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 1, yaw: 0, pitch: 0 }, { time: 1, yaw: 1, pitch: 0 }] }), /after the previous/);
+});
+
+test("a tour step is ready only when that scene is already loaded", () => {
+  const loaded = { scenes: [{ scene: { id: "entrance" } }] } as Parameters<typeof guidedTourSceneReady>[0];
+  assert.equal(guidedTourSceneReady(loaded, "entrance"), true);
+  assert.equal(guidedTourSceneReady(loaded, "hall"), false);
+  const lazy = { sceneIndex: [{ id: "hall" }], loadScene: async () => undefined } as Parameters<typeof guidedTourSceneReady>[0];
+  assert.equal(guidedTourSceneReady(lazy, "hall"), true);
+  assert.equal(guidedTourSceneReady(lazy, "entrance"), false);
+});

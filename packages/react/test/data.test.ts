@@ -1180,3 +1180,58 @@ function link(id: string, sceneId: string) {
     action: { type: "scene" as const, sceneId },
   };
 }
+
+test("direct sphere and video scenes keep old viewer projects working", async () => {
+  const legacy = parsePanoProject(project());
+  assert.equal(legacy.tour, undefined);
+  assert.equal(legacy.scenes[0]?.source && "viewerConfig" in legacy.scenes[0].source, true);
+
+  const definition = {
+    schemaVersion: 1 as const,
+    scenes: [
+      {
+        id: "still",
+        source: { type: "sphere" as const, src: "still.webp", previewUrl: "still-preview.webp" },
+        timeline: {
+          keyframes: [
+            { time: 0, yaw: 170, pitch: 0 },
+            { time: 4, yaw: -170, pitch: 0 },
+          ],
+        },
+        hotspots: [{
+          id: "note",
+          type: "graphic" as const,
+          position: { yaw: 0, pitch: 0 },
+          graphic: { kind: "arrow" as const },
+          timeRange: { start: 1, end: 3 },
+        }],
+      },
+      { id: "tiles", source: { viewerConfig: cube, baseUrl: "cube/" } },
+      { id: "clip", source: { type: "video" as const, src: "clip.mp4", poster: "poster.webp", muted: true } },
+    ],
+    tour: {
+      steps: [
+        { sceneId: "still", duration: 4 },
+        { sceneId: "tiles", duration: 3 },
+        { sceneId: "clip" },
+      ],
+    },
+  };
+  assert.equal(validateProjectSchema(definition), true, JSON.stringify(validateProjectSchema.errors));
+  const parsed = parsePanoProject(definition);
+  assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.end, 3);
+  assert.throws(() => parsePanoProject({
+    ...definition,
+    tour: { steps: [{ sceneId: "tiles" }] },
+  }), /requires a duration/);
+
+  const loaded = await loadPanoProject(definition, { baseUrl: "https://cdn.test/tour/" });
+  assert.equal(loaded.scenes[0]?.scene.type, "sphere");
+  assert.equal(loaded.scenes[1]?.scene.type, "tile");
+  assert.equal(loaded.scenes[2]?.scene.type, "video");
+  if (loaded.scenes[2]?.scene.type === "video") {
+    assert.equal(loaded.scenes[2].scene.src, "https://cdn.test/tour/clip.mp4");
+  }
+  assert.equal(loaded.tour?.steps[2]?.sceneId, "clip");
+  assert.equal(loaded.scenes[0]?.scene.timeline?.keyframes[1]?.yaw, -170);
+});

@@ -43,6 +43,12 @@ export type PanoEditorProps = {
   onPreviewCustomAction?: (event: ProjectCustomActionEvent) => void | Promise<void>;
   /** Controlled document. Empty scenes are allowed while authoring, but cannot be exported. */
   value?: PanoProjectDefinition;
+  /**
+   * Opt-in IndexedDB draft for an uncontrolled editor.
+   * Host-managed and controlled documents ignore it. The key isolates workspaces;
+   * it is not derived from a folder name.
+   */
+  draftKey?: string;
   defaultValue?: PanoProjectDefinition;
   onChange?: (project: PanoProjectDefinition) => void;
   onSave?: (project: PanoProjectDefinition) => void | Promise<void>;
@@ -58,6 +64,8 @@ export type PanoEditorProps = {
   onPickAsset?: (request: PanoAssetRequest) => Promise<string | undefined>;
   onPickPopupAsset?: (request: PanoPopupAssetRequest) => Promise<string | undefined>;
   locale?: "en" | "zh-CN";
+  /** Viewer backend. `webgl` forces the WebGL path; `auto` uses WebGPU when available. */
+  renderer?: "auto" | "webgl";
   className?: string;
   style?: CSSProperties & { [variable: `--pne-${string}`]: string | number };
 };

@@ -10,7 +10,7 @@ export type SingleSoundPlayback = {
   play: () => number | null;
   pause: () => void;
   notePlay: (soundId: number) => void;
-  noteSoundId: (soundId: number) => void;
+  notePlayError: (soundId?: number) => void;
 };
 
 /**
@@ -59,8 +59,9 @@ export function createSingleSoundPlayback({
         pause(soundId);
       }
     },
-    noteSoundId: (id) => {
-      soundId = id;
+    notePlayError: (id) => {
+      if (id !== undefined) soundId = id;
+      playPending = false;
     },
   };
 }

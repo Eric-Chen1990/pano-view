@@ -28,6 +28,7 @@ import { ExampleCode } from "../ExampleCode";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
+import { playgroundRenderMode, useReportedRendererBackend } from "../../viewer-mode";
 import { PlaygroundVRViewer } from "../webvr/PlaygroundVRViewer";
 import { VideoMotionSampler, VideoPerformanceMetrics, type VideoMotionStats } from "./VideoPerformance";
 
@@ -124,6 +125,8 @@ ${tracks.map((track) => `          { src: "${track.src}", srcLang: "${track.srcL
 export function VideoPage() {
   const { t } = usePlaygroundLanguage();
   const viewer = usePanoViewer();
+  const renderMode = playgroundRenderMode();
+  useReportedRendererBackend(viewer);
   const [{ profile, muted, volume }, setSource] = useState<{
     profile: VideoProfile;
     muted?: boolean;
@@ -312,6 +315,8 @@ export function VideoPage() {
         <div className="bg-[#020607]" ref={viewerRoot}>
           <PlaygroundVRViewer
             viewer={viewer}
+            renderer={renderMode.renderer}
+            frameloop={renderMode.frameloop}
             aria-label={t("360 panorama video demo")}
             onViewChange={markViewChange}
             mediaActivation={{

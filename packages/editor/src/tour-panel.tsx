@@ -1,0 +1,174 @@
+import type { PanoViewerState } from "@ericchen1990/pano-view";
+import type {
+  PanoProjectDefinition,
+  PanoSceneKeyframe,
+} from "@ericchen1990/pano-view/data";
+import { ConceptHelp } from "./field-help";
+import type { Translate } from "./i18n";
+import {
+  isVideoScene,
+  removeSceneKeyframe,
+  removeTourStep,
+  setHotspotTimeRange,
+  setSceneKeyframe,
+  setTourStepDuration,
+} from "./tour-document";
+import type { TimelineSelection } from "./tour-timeline";
+
+function roundTime(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** Precise values for the timeline selection. Dragging the tracks commits the same fields. */
+export function TimelineInspector({
+  project,
+  selection,
+  onChange,
+  onBegin,
+  onEnd,
+  getView,
+  onSelect,
+  onAddTiming,
+  t,
+}: {
+  project: PanoProjectDefinition;
+  selection: TimelineSelection;
+  onChange: (project: PanoProjectDefinition) => void;
+  onBegin: () => void;
+  onEnd: () => void;
+  getView: () => PanoViewerState | undefined;
+  onSelect?: (selection: TimelineSelection) => void;
+  onAddTiming?: (sceneId: string, hotspotId: string) => void;
+  t: Translate;
+}) {
+  const step = selection.kind === "step" ? project.tour?.steps[selection.index] : undefined;
+  const stepScene = project.scenes.find((scene) => scene.id === (step?.sceneId ?? (selection.kind === "step" ? undefined : selection.sceneId)));
+  const shared = step ? (project.tour?.steps.filter((item) => item.sceneId === step.sceneId).length ?? 0) > 1 : false;
+  const keyframe = selection.kind === "keyframe"
+    ? stepScene?.timeline?.keyframes.find((frame) => frame.time === selection.time)
+    : undefined;
+  const hotspot = selection.kind === "hotspot"
+    ? stepScene?.hotspots?.find((item) => item.id === selection.hotspotId)
+    : undefined;
+  if (selection.kind === "step" && step && stepScene) {
+    const video = isVideoScene(stepScene);
+    return (
+      <section className="pne-timeline-fields" aria-label={t("Tour step")}>
+        <h3>{stepScene.title ?? stepScene.id}</h3>
+        {shared ? <p className="pne-hint">{t("This scene is shared by multiple steps. Camera and hotspot times apply to every step.")} <ConceptHelp label={t("Shared")} help={t("Shared scenes use one camera and one hotspot timeline. Each step keeps its own stay.")} action={t("Field help")} /></p> : null}
+        <label>
+          {t("Stay (seconds)")}
+          <input
+            type="number"
+            min={video ? undefined : 0.1}
+            step={0.1}
+            value={step.duration ?? ""}
+            placeholder={video ? t("Play to the end") : undefined}
+            onFocus={onBegin}
+            onBlur={onEnd}
+            onChange={(event) => {
+              const duration = event.currentTarget.value === "" ? undefined : event.currentTarget.valueAsNumber;
+              if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0)) return;
+              if (!video && duration === undefined) return;
+              onChange(setTourStepDuration(project, selection.index, duration));
+            }}
+          />
+        </label>
+        <button type="button" onClick={() => onChange(removeTourStep(project, selection.index))}>{t("Remove from tour")}</button>
+        <p className="pne-hint">{t("Remove from tour keeps the scene.")}</p>
+      </section>
+    );
+  }
+  if (selection.kind === "keyframe" && keyframe && stepScene) {
+    const frames = stepScene.timeline?.keyframes ?? [];
+    return (
+      <section className="pne-timeline-fields" aria-label={t("Camera keyframes")}>
+        <h3>{t("Camera keyframes")} <ConceptHelp label={t("Camera keyframes")} help={t("Camera keyframes move the view while this scene plays.")} action={t("Field help")} /></h3>
+        {(["time", "yaw", "pitch", "fov"] as const).map((key) => (
+          <label key={key}>
+            {t(key === "time" ? "Time (seconds)" : key === "yaw" ? "Horizontal angle (°)" : key === "pitch" ? "Vertical angle (°)" : "Field of view (°)")}
+            <input
+              type="number"
+              step={0.1}
+              value={key === "fov" ? keyframe.fov ?? "" : keyframe[key]}
+              onFocus={onBegin}
+              onBlur={onEnd}
+              onChange={(event) => {
+                const value = event.currentTarget.value === "" ? undefined : event.currentTarget.valueAsNumber;
+                if (key !== "fov" && (value === undefined || !Number.isFinite(value))) return;
+                if (key === "fov" && value !== undefined && (!Number.isFinite(value) || value <= 0 || value >= 180)) return;
+                if (key === "pitch" && (value! < -90 || value! > 90)) return;
+                if (key === "time" && (value! < 0 || frames.some((frame) => frame.time === value && frame.time !== keyframe.time))) return;
+                const next: PanoSceneKeyframe = { ...keyframe, ...(key === "fov" && value === undefined ? {} : { [key]: value }) };
+                if (key === "fov" && value === undefined) delete next.fov;
+                onChange(setSceneKeyframe(project, stepScene.id, next, key === "time" ? keyframe.time : undefined));
+                if (key === "time" && value !== undefined) onSelect?.({ kind: "keyframe", sceneId: stepScene.id, time: value });
+              }}
+            />
+          </label>
+        ))}
+        <button type="button" onClick={() => {
+          const view = getView();
+          if (!view) return;
+          onChange(setSceneKeyframe(project, stepScene.id, {
+            time: keyframe.time,
+            yaw: view.yaw,
+            pitch: view.pitch,
+            ...(view.fov === undefined ? {} : { fov: view.fov }),
+          }, keyframe.time));
+        }}>{t("Use current view")}</button>
+        <button type="button" onClick={() => onChange(removeSceneKeyframe(project, stepScene.id, keyframe.time))}>{t("Remove keyframe")}</button>
+      </section>
+    );
+  }
+  if (selection.kind === "hotspot" && hotspot && stepScene) {
+    return (
+      <section className="pne-timeline-fields" aria-label={t("Hotspot timing")}>
+        <h3>{hotspot.label || hotspot.id}</h3>
+        <p className="pne-hint">{t("A hotspot without times stays available. The end time is not included.")} <ConceptHelp label={t("Hotspot timing")} help={t("A hotspot range includes the start and excludes the end.")} action={t("Field help")} /></p>
+        {!hotspot.timeRange ? (
+          <button type="button" onClick={() => onAddTiming?.(stepScene.id, hotspot.id)}>{t("Add timing")}</button>
+        ) : <>
+        <label>
+          {t("Start (seconds)")}
+          <input
+            type="number"
+            min={0}
+            step={0.1}
+            value={hotspot.timeRange?.start ?? ""}
+            onFocus={onBegin}
+            onBlur={onEnd}
+            onChange={(event) => {
+              const start = event.currentTarget.valueAsNumber;
+              if (!Number.isFinite(start) || start < 0) return;
+              const end = hotspot.timeRange?.end ?? start + 1;
+              if (end <= start) return;
+              onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, { start: roundTime(start), end: roundTime(end) }));
+            }}
+          />
+        </label>
+        <label>
+          {t("End (seconds)")}
+          <input
+            type="number"
+            min={0}
+            step={0.1}
+            value={hotspot.timeRange?.end ?? ""}
+            onFocus={onBegin}
+            onBlur={onEnd}
+            onChange={(event) => {
+              const end = event.currentTarget.valueAsNumber;
+              const start = hotspot.timeRange?.start ?? 0;
+              if (!Number.isFinite(end) || end <= start || start < 0) return;
+              onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, { start, end: roundTime(end) }));
+            }}
+          />
+        </label>
+        <button type="button" onClick={() => onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, undefined))}>{t("Clear timing")}</button>
+        <p className="pne-hint">{t("Clear timing keeps the hotspot available for the whole scene.")}</p>
+        </>}
+      </section>
+    );
+  }
+  return null;
+}

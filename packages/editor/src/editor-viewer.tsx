@@ -1,4 +1,6 @@
 import type { PanoBlurRegion } from "@ericchen1990/pano-view/data";
+import { RehearsalView } from "./rehearsal-view";
+import type { RehearsalFrame } from "./tour-schedule";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
 import { customActionIssue } from "./custom-actions";
 import { hotspotAction, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
@@ -24,10 +26,13 @@ import {
   type PanoGeoMapSource,
   PanoOverlay,
   PanoSceneLoadProgress,
+  PanoUiTranslationProvider,
+  PanoVisitSession,
   Scenes,
   ProjectScenes,
   type PanoViewerHandle,
   type PanoViewerState,
+  type HotspotInteractionEvent,
   type HotspotPosition,
   type ProjectHotspotDefinition,
   type ProjectHotspotRenderContext,
@@ -48,6 +53,7 @@ import { SceneSources, projectRoot } from "./sources";
 import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { sceneStartingView, type HotspotGeometryPatch } from "./document";
+import { AppearanceSample, PlayerChrome, playerChromeStyle } from "./player-chrome";
 import { HotspotLayer } from "./hotspot-layer";
 import type { PanoEditorProps } from "./types";
 import type { Translate } from "./i18n";
@@ -141,6 +147,7 @@ export function EditorViewer({
   viewerRef,
   onActive,
   onSelect,
+  onHotspotContextMenu,
   onUpdate,
   onBegin,
   onEnd,
@@ -164,6 +171,10 @@ export function EditorViewer({
   onSelectedMapSpotIdChange,
   onMapSpotsChange,
   t,
+  rehearsalRef,
+  previewChrome,
+  appearancePreview = false,
+  onAppearanceScene,
 }: {
   project: PanoProjectDefinition;
   local?: LocalFiles;
@@ -183,6 +194,7 @@ export function EditorViewer({
   viewerRef: RefObject<PanoViewerHandle | null>;
   onActive: (id: string) => void;
   onSelect: (id: string) => void;
+  onHotspotContextMenu?: (id: string, event: HotspotInteractionEvent) => void;
   onUpdate: (
     id: string,
     patch: HotspotGeometryPatch,
@@ -215,6 +227,11 @@ export function EditorViewer({
   onSelectedMapSpotIdChange?: (id: string | null) => void;
   onMapSpotsChange?: (spots: PanoMapSpotDefinition[], selectedSpotId?: string | null) => void;
   t: Translate;
+  rehearsalRef?: RefObject<RehearsalFrame | null>;
+  previewChrome?: ReactNode;
+  /** Show player chrome in the editing view without visitor actions. */
+  appearancePreview?: boolean;
+  onAppearanceScene?: (sceneId: string) => void;
 }) {
   const [popupSelection, setPopupSelection] = useState<{ id?: string; sceneId?: string; preview: boolean }>({ sceneId: activeId, preview });
   if (popupSelection.sceneId !== activeId || popupSelection.preview !== preview)
@@ -393,6 +410,7 @@ export function EditorViewer({
           northYaw: definition.northYaw,
           levelCorrection: definition.levelCorrection,
           blurRegions: definition.blurRegions,
+          ...(definition.timeline === undefined ? {} : { timeline: definition.timeline }),
         },
         title: definition.title,
         initialView: sceneStartingView(definition),
@@ -452,6 +470,8 @@ export function EditorViewer({
       ...(project.popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
+      ...(project.tour === undefined ? {} : { tour: project.tour }),
+      ...(project.skin === undefined ? {} : { skin: project.skin }),
     };
     return { loaded, issues };
   }, [project, sources, local, directories, media, options.baseUrl, options.resolveAssetUrl, options.resolvePopupAssetUrl]);
@@ -509,7 +529,7 @@ export function EditorViewer({
     // ProjectScenes applies the starting view or a portal's arrival view in Preview.
     if (startTest) {
       viewerRef.current?.setView(testRequest.fromView, { immediate: true });
-    } else if (!preview) {
+    } else if (!preview && !rehearsalRef?.current?.enabled) {
       viewerRef.current?.setView(initialView ?? { yaw: 0, pitch: 0, fov: 75 }, { immediate: true });
     }
     onReady?.(id);
@@ -543,6 +563,14 @@ export function EditorViewer({
         </div>
       ) : null}
       {!viewerSceneId ? (
+        appearancePreview && !project.scenes.length ? (
+          <AppearanceSample
+            skin={project.skin}
+            label={t("Style sample")}
+            reason={t("Add a scene from Scenes to start. Player appearance is saved with the project and does not add sample scenes.")}
+            floating={false}
+          />
+        ) : (
         <p className="pne-empty" role="status">
           {t(
             errors.some((message) => message.startsWith(`${activeId}:`))
@@ -552,11 +580,15 @@ export function EditorViewer({
                 : "Select a scene to begin",
           )}
         </p>
+        )
       ) : (
         <ViewerBoundary key={sourceKey} sceneId={activeId}>
+          <PanoUiTranslationProvider translate={t}>
           <PanoViewer
             ref={viewerRef}
             className="pne-viewer"
+            renderer={options.renderer}
+            style={preview || appearancePreview ? playerChromeStyle(project.skin) : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
             controls={
@@ -582,6 +614,7 @@ export function EditorViewer({
               );
             } : undefined}
           >
+            <PanoVisitSession enabled={preview} />
             {!preview ? (
               <PanoEvents onResize={({ height }) => {
                 if (height > 0) setViewportHeight(height);
@@ -655,20 +688,54 @@ export function EditorViewer({
                     draft={draft}
                     draftKind={draftKind}
                     onSelect={onSelect}
+                    onContextMenu={onHotspotContextMenu}
                     onUpdate={onUpdate}
                     onBegin={onBegin}
                     onEnd={onEnd}
                     onError={onError}
                     t={t}
+                    sceneId={active.scene.id}
+                    rehearsalRef={rehearsalRef}
                   />
                 ) : null}
               />
             )}
+            {!preview && rehearsalRef ? (
+              <RehearsalView
+                rehearsal={rehearsalRef}
+                sceneId={activeId}
+                keyframes={project.scenes.find((scene) => scene.id === activeId)?.timeline?.keyframes ?? []}
+                viewerRef={viewerRef}
+              />
+            ) : null}
             <PanoOverlay>
               <PanoSceneLoadProgress
                 showDelayMs={300}
                 label={t("Loading scene…")}
               />
+              {preview && viewerSceneId ? (
+                <PlayerChrome
+                  project={runtime.loaded}
+                  activeSceneId={viewerSceneId}
+                  onSelectScene={onActive}
+                />
+              ) : null}
+              {appearancePreview && viewerSceneId ? (
+                runtime.loaded.scenes.length > 1 ? (
+                  <PlayerChrome
+                    project={runtime.loaded}
+                    activeSceneId={viewerSceneId}
+                    onSelectScene={onAppearanceScene ?? onActive}
+                    avoidCover
+                  />
+                ) : (
+                  <AppearanceSample
+                    skin={project.skin}
+                    label={t("Style sample")}
+                    reason={t("The scene menu appears when a tour has at least two scenes. This sample shows the style only.")}
+                  />
+                )
+              ) : null}
               {showingDropHint ? (
                 <div className="pne-media-drop" role="status">
                   <span>{t("Drop here to add a media hotspot")}</span>
@@ -741,8 +808,10 @@ export function EditorViewer({
               ) : null}
             </PanoOverlay>
           </PanoViewer>
+          </PanoUiTranslationProvider>
         </ViewerBoundary>
       )}
+      {previewChrome}
     </div>
   );
 }

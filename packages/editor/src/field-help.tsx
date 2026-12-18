@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,6 +11,10 @@ import {
 import { createPortal } from "react-dom";
 
 const HelpContainer = createContext<HTMLDivElement | null>(null);
+
+export function useEditorOverlay() {
+  return useContext(HelpContainer);
+}
 
 /** Keep floating help inside the editor, including when it enters API fullscreen. */
 export function FieldHelpProvider({ children }: { children: ReactNode }) {
@@ -174,7 +179,7 @@ export function FieldHelp({
               onMouseLeave={leave}
             >
               <strong>{label}</strong>
-              <code>{name}</code>
+              {name ? <code>{name}</code> : null}
               <p>{help}</p>
             </div>,
             container
@@ -182,4 +187,10 @@ export function FieldHelp({
         : null}
     </>
   );
+}
+
+/** One or two sentences about a concept or action consequence. */
+export function ConceptHelp({ label, help, action }: { label: string; help: string; action: string }) {
+  const id = useId();
+  return <FieldHelp id={id} label={label} name="" help={help} action={action} />;
 }
