@@ -47,6 +47,7 @@ export function MapLibrary({
   onAdd,
   onClear,
   onAddSpot,
+  onSuggestLinks,
   t,
 }: {
   map?: PanoMapDefinition;
@@ -59,6 +60,7 @@ export function MapLibrary({
   onAdd: () => void;
   onClear: () => void;
   onAddSpot: () => void;
+  onSuggestLinks?: () => void;
   t: Translate;
 }) {
   if (!map) {
@@ -74,6 +76,9 @@ export function MapLibrary({
 
   return (
     <div className="pne-map-library">
+      {onSuggestLinks && map.spots.length > 1 ? (
+        <button type="button" className="pne-suggest-links" onClick={onSuggestLinks}>{t("Suggest scene links")}</button>
+      ) : null}
       <LibrarySection
         title={t("Floor plan")}
         count={map.spots.length}

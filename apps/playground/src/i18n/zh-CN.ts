@@ -229,7 +229,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "View source for {label}": "查看 {label} 源文件",
   "Could not load the sample project.": "无法加载示例项目。",
   "This is the current editor document. Parse it with parsePanoProject and use the sample project directory as the base URL for relative assets.": "这是编辑器当前的项目文档。请用 parsePanoProject 解析，并以示例项目目录作为相对资源路径的基准。",
-  "Embed PanoEditor with a parsed project document and a base URL for panorama and hotspot assets. locale switches the built-in UI strings.": "将解析后的项目文档及全景、热点资源的基准 URL 传给 PanoEditor。locale 用于切换内置界面语言。",
+  "Embed PanoEditor with a parsed project document and a base URL for panorama and hotspot assets. locale switches the built-in UI strings. draftKey keeps a local recovery draft for an uncontrolled editor.": "将解析后的项目文档及全景、热点资源的基准 URL 传给 PanoEditor。locale 用于切换内置界面语言。draftKey 会为非受控编辑器保留一份本地恢复草稿。",
   "Pano View — Open-Source React 360° Panorama Viewer": "Pano View — 开源 React 360° 全景查看器",
   "Build immersive web experiences with Pano View: open-source React components for 360° panoramas, video, hotspots, scene menus, and multiresolution tiles.": "使用 Pano View 构建沉浸式网页体验。开源 React 组件支持 360° 全景、视频、热点、场景菜单和多分辨率切片。",
   "Panorama Basics Demo | Pano View": "全景基础演示 | Pano View",

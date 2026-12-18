@@ -82,6 +82,7 @@ export function GeoMapLibrary({
   onDelete,
   onAdd,
   onClear,
+  onSuggestLinks,
   t,
 }: {
   map?: PanoGeoMapDefinition;
@@ -92,6 +93,7 @@ export function GeoMapLibrary({
   onDelete: (id: string) => void;
   onAdd: () => void;
   onClear: () => void;
+  onSuggestLinks?: () => void;
   t: Translate;
 }) {
   if (!map) {
@@ -106,6 +108,10 @@ export function GeoMapLibrary({
   }
 
   return (
+    <div className="pne-map-library">
+    {onSuggestLinks && map.spots.length > 1 ? (
+      <button type="button" className="pne-suggest-links" onClick={onSuggestLinks}>{t("Suggest scene links")}</button>
+    ) : null}
     <LibrarySection
       title={t("Online map")}
       count={map.spots.length}
@@ -142,6 +148,7 @@ export function GeoMapLibrary({
         </ul>
       ) : null}
     </LibrarySection>
+    </div>
   );
 }
 

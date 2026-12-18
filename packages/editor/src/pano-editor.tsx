@@ -1,7 +1,7 @@
 import { GeoMapInspector, GeoMapLibrary } from "./geo-map-panels";
 import { basemapBlockReason, basemapSessionFromSources, editorBasemapSource } from "./editor-basemap";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
-import { applyPanoramaCalibration, hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import { applyPanoramaCalibration, hotspotAction, setHotspotAction, projectHotspotTriggers, type PanoGeoCoordinateSystem, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { customActionIssue, validateCustomActions } from "./custom-actions";
 import { siteExportImpacts } from "./site-export";
 import { PopupLibrary, PopupInspector } from "./popup-panels";
@@ -64,11 +64,15 @@ import type {
 } from "./types";
 import { DocumentHistory } from "./history";
 import {
+  copyHotspots,
   createHotspot,
+  duplicateScenes,
   emptyProject,
   exportDocument,
   geometryIssue,
   newId,
+  patchHotspots,
+  patchSceneViews,
   readDocument,
   moveScene,
   removeScene,
@@ -76,7 +80,18 @@ import {
   type HotspotKind,
   type HotspotGeometryPatch,
 } from "./document";
-import { LocalFiles } from "./local-files";
+import { LocalFiles, LOCAL_ROOT } from "./local-files";
+import { BatchViewDialog, CopyHotspotsDialog } from "./batch-dialog";
+import {
+  DraftAmbiguousDialog,
+  DraftDirectoryBanner,
+  DraftRecoveryDialog,
+  DraftStatus,
+  useEditorDraft,
+} from "./draft-recovery";
+import type { DraftDirectory, DraftSnapshot } from "./draft-storage";
+import { applySceneLinks } from "./scene-links";
+import { SceneLinkDialog } from "./scene-link-dialog";
 import { hasDraggedFiles } from "./dropped-files";
 import {
   hotspotAssetPicker,
@@ -232,6 +247,28 @@ export function PanoEditor(props: PanoEditorProps) {
     return () => observer.disconnect();
   }, []);
   const [task] = useState(() => new ImportTask());
+  const [batchMode, setBatchMode] = useState<"scenes" | "hotspots">();
+  const [sceneSelection, setSceneSelection] = useState<string[]>([]);
+  const [hotspotSelection, setHotspotSelection] = useState<string[]>([]);
+  const [batchDialog, setBatchDialog] = useState<"view" | "copy">();
+  const [linkSource, setLinkSource] = useState<"map" | "geo">();
+  const [linkImage, setLinkImage] = useState<{ width: number; height: number } | { error: string }>();
+  const rebindRef = useRef<HTMLInputElement>(null);
+  const linkImageToken = useRef(0);
+  const restoreDraftRef = useRef<(snapshot: DraftSnapshot, mediaFiles: LocalFiles[]) => void>(() => {});
+  const bindDraftRef = useRef<(files: LocalFiles, directory: DraftDirectory) => void>(() => {});
+  const draftEnabled = Boolean(props.draftKey) && props.value === undefined && !hostManaged;
+  const drafts = useEditorDraft({
+    enabled: draftEnabled,
+    draftKey: props.draftKey,
+    project,
+    activeSceneId: active?.id,
+    root: local,
+    directories,
+    media,
+    onRestore: (snapshot, mediaFiles) => restoreDraftRef.current(snapshot, mediaFiles),
+    onBind: (files, directory) => bindDraftRef.current(files, directory),
+  });
   const alive = useRef(true);
   const generation = useRef(0);
   const operation = useRef(0);
@@ -458,7 +495,7 @@ export function PanoEditor(props: PanoEditorProps) {
     setDraft([]);
     closeCompactSheet();
   }
-  function resetDocument(next: PanoProjectDefinition, files?: LocalFiles) {
+  function resetDocument(next: PanoProjectDefinition, files?: LocalFiles, options?: { markSaved?: boolean }) {
     generation.current++;
     operation.current++;
     task.cancel();
@@ -467,19 +504,65 @@ export function PanoEditor(props: PanoEditorProps) {
     setProgress(undefined);
     history.replace(next);
     setLocal(files);
-    for (const files of retainedFiles.current) files.dispose();
+    for (const entry of retainedFiles.current) entry.dispose();
     retainedFiles.current = [];
     setDirectories([]);
     setMedia([]);
-    setSaved(JSON.stringify(next));
+    if (options?.markSaved !== false) setSaved(JSON.stringify(next));
     navigate(next.initialSceneId ?? next.scenes[0]?.id ?? "");
     setPreview(false);
     setTestRequest(undefined); previewOrigin.current = undefined; restoreView.current = undefined;
     setSidebarMode("scenes"); setSelectedPopupId(undefined);
+    setBatchMode(undefined); setSceneSelection([]); setHotspotSelection([]); setBatchDialog(undefined);
     setError("");
     props.onChange?.(next);
     render();
   }
+  restoreDraftRef.current = (snapshot, mediaFiles) => {
+    const next = readDocument(snapshot.document);
+    resetDocument(next, undefined, { markSaved: false });
+    for (const entry of mediaFiles) retainedFiles.current.push(entry);
+    setMedia(mediaFiles);
+    if (snapshot.activeSceneId && next.scenes.some((scene) => scene.id === snapshot.activeSceneId))
+      setActiveId(snapshot.activeSceneId);
+  };
+  bindDraftRef.current = (files, directory) => {
+    retainedFiles.current.push(files);
+    if (directory.prefix) setDirectories((current) => [...current, files]);
+    else setLocal(files);
+  };
+  function resolveEditorAsset(path: string): string {
+    const files = [local, ...directories, ...media].find((entry) => entry?.containsPath(path));
+    const base = files ? LOCAL_ROOT : projectRoot(props.baseUrl);
+    const context = { defaultUrl: new URL(path, base).href, kind: "map" as const, sceneId: "" };
+    return files ? files.resolve(path, context) : props.resolveAssetUrl?.(path, context) ?? context.defaultUrl;
+  }
+  function openSceneLinks(source: "map" | "geo") {
+    end();
+    setError("");
+    setLinkImage(undefined);
+    setLinkSource(source);
+    const image = source === "map" ? history.current.map?.image : undefined;
+    if (!image) return;
+    const element = new Image();
+    const token = ++linkImageToken.current;
+    element.onload = () => {
+      if (token !== linkImageToken.current) return;
+      if (element.naturalWidth > 0 && element.naturalHeight > 0)
+        setLinkImage({ width: element.naturalWidth, height: element.naturalHeight });
+      else setLinkImage({ error: t("Could not read the floor plan size.") });
+    };
+    element.onerror = () => {
+      if (token === linkImageToken.current) setLinkImage({ error: t("Could not read the floor plan size.") });
+    };
+    element.src = resolveEditorAsset(image);
+  }
+  const liveSceneSelection = sceneSelection.filter((id) => project.scenes.some((scene) => scene.id === id));
+  const liveHotspotSelection = active?.hotspots?.filter((hotspot) => hotspotSelection.includes(hotspot.id)).map((hotspot) => hotspot.id) ?? [];
+  const linkCoordinateSystem: PanoGeoCoordinateSystem | undefined = editorBasemap?.kind === "amap" ? "gcj02"
+    : editorBasemap?.kind === "baidu" ? "bd09"
+      : editorBasemap?.kind === "google" ? editorBasemap.coordinateSystem ?? "wgs84"
+        : editorBasemap ? "wgs84" : undefined;
   async function openDirectory(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
@@ -1509,6 +1592,7 @@ export function PanoEditor(props: PanoEditorProps) {
           <span className="pne-brand-dot" />
           {t("Tour editor")}
           <small>{local?.name ?? "PANO / VIEW"}</small>
+          {draftEnabled ? <DraftStatus savedAt={drafts.savedAt} error={drafts.error} locale={props.locale ?? "en"} t={t} /> : null}
         </div>
         <div className="pne-toolbar">
           <div className="pne-toolbar-group pne-wide-only" role="group" aria-label={t("File")}>
@@ -1700,6 +1784,7 @@ export function PanoEditor(props: PanoEditorProps) {
           </div>
         </div>
       </div>
+      {draftEnabled ? <DraftDirectoryBanner directories={drafts.unbound} onRelink={() => rebindRef.current?.click()} t={t} /> : null}
       <input
         ref={(node) => {
           directoryRef.current = node;
@@ -1710,6 +1795,25 @@ export function PanoEditor(props: PanoEditorProps) {
         hidden
         aria-label={t("Open directory")}
         onChange={(event) => void openDirectory(event)}
+      />
+      <input
+        ref={(node) => {
+          rebindRef.current = node;
+          if (node) node.setAttribute("webkitdirectory", "");
+        }}
+        type="file"
+        multiple
+        hidden
+        aria-label={t("Relink panorama folder")}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (!files.length) return;
+          void drafts.rebind(files).then((status) => {
+            if (status === "mismatch") report(new Error(t("This folder does not match the saved draft. Choose the original panorama folder.")));
+            else if (status === "none") report(new Error(t("Choose the original panorama folder for this draft.")));
+          });
+        }}
       />
       <input ref={cursorInput} type="file" accept="image/png,.png" hidden aria-label={t("Choose cursor image")} onChange={event => void importCursor(event)} />
       <input ref={geoIconInput} type="file" accept="image/*,.svg" hidden onChange={importGeoIcon} />
@@ -1913,6 +2017,7 @@ export function PanoEditor(props: PanoEditorProps) {
                     spotCount: project.geoMap?.spots.length ?? 0,
                   });
                 }}
+                onSuggestLinks={() => openSceneLinks("geo")}
                 t={t}
               />
             ) : (
@@ -1965,6 +2070,7 @@ export function PanoEditor(props: PanoEditorProps) {
                     spotCount: project.map?.spots.length ?? 0,
                   });
                 }}
+                onSuggestLinks={() => openSceneLinks("map")}
                 t={t}
               />
             )
@@ -1976,6 +2082,38 @@ export function PanoEditor(props: PanoEditorProps) {
               preview={preview}
               busy={busy}
               t={t}
+              batch={preview ? undefined : {
+                mode: batchMode,
+                sceneIds: liveSceneSelection,
+                hotspotIds: liveHotspotSelection,
+                onMode: (mode) => {
+                  end();
+                  setBatchMode(mode);
+                  if (mode !== "scenes") setSceneSelection([]);
+                  if (mode !== "hotspots") setHotspotSelection([]);
+                },
+                onSceneIds: setSceneSelection,
+                onHotspotIds: setHotspotSelection,
+                onEditView: () => setBatchDialog("view"),
+                onDuplicateScenes: () => {
+                  end();
+                  const next = duplicateScenes(history.current, liveSceneSelection, { suffix: ` ${t("Copy")}` });
+                  if (next !== history.current) publish(next);
+                },
+                onVisible: (visible) => {
+                  if (!active) return;
+                  end();
+                  const next = patchHotspots(history.current, active.id, liveHotspotSelection, { visible });
+                  if (next !== history.current) publish(next);
+                },
+                onInteractive: (interactive) => {
+                  if (!active) return;
+                  end();
+                  const next = patchHotspots(history.current, active.id, liveHotspotSelection, { interactive });
+                  if (next !== history.current) publish(next);
+                },
+                onCopyHotspots: () => setBatchDialog("copy"),
+              }}
               onBegin={begin}
               onEnd={end}
               onTitle={(title) => publish({ ...history.current, title })}
@@ -2479,6 +2617,59 @@ export function PanoEditor(props: PanoEditorProps) {
           t={t}
         />
       ) : null}
+      {draftEnabled ? <DraftRecoveryDialog
+        prompt={drafts.prompt}
+        error={drafts.error}
+        onAccept={drafts.accept}
+        onDecline={drafts.decline}
+        onDiscard={drafts.discard}
+        t={t}
+      /> : null}
+      {drafts.ambiguous ? <DraftAmbiguousDialog
+        directories={drafts.ambiguous.directories}
+        onChoose={drafts.chooseAmbiguous}
+        onClose={drafts.cancelAmbiguous}
+        t={t}
+      /> : null}
+      {batchDialog === "view" ? <BatchViewDialog
+        project={project}
+        ids={liveSceneSelection}
+        t={t}
+        onClose={() => setBatchDialog(undefined)}
+        onApply={(patch) => {
+          end();
+          const next = patchSceneViews(history.current, liveSceneSelection, patch);
+          if (next !== history.current) publish(next);
+          setBatchDialog(undefined);
+        }}
+      /> : null}
+      {batchDialog === "copy" && active ? <CopyHotspotsDialog
+        project={project}
+        sceneId={active.id}
+        hotspotIds={liveHotspotSelection}
+        t={t}
+        onClose={() => setBatchDialog(undefined)}
+        onApply={(targetSceneIds) => {
+          end();
+          const result = copyHotspots(history.current, active.id, liveHotspotSelection, targetSceneIds);
+          if (result.applied) publish(result.project);
+          setBatchDialog(undefined);
+        }}
+      /> : null}
+      {linkSource ? <SceneLinkDialog
+        source={linkSource}
+        project={project}
+        image={linkImage}
+        coordinateSystem={linkCoordinateSystem}
+        t={t}
+        onClose={() => setLinkSource(undefined)}
+        onApply={(links) => {
+          end();
+          const next = applySceneLinks(history.current, links, { t });
+          if (next !== history.current) publish(next);
+          setLinkSource(undefined);
+        }}
+      /> : null}
       </FieldHelpProvider>
     </div>
   );

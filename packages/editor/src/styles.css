@@ -1460,3 +1460,44 @@
 }
 
 .pne-inspector-tool { align-self: flex-start; margin: 0.5rem 0.75rem; }
+
+.pne-batch-toggle,
+.pne-batch,
+.pne-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.pne-batch,
+.pne-draft-banner {
+  border-block: 1px solid var(--pne-border);
+}
+
+.pne-batch-check {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin-inline: 4px;
+}
+
+.pne-batch-field {
+  display: grid;
+  gap: 4px;
+}
+
+.pne-suggest-links {
+  margin: 8px 10px 0;
+}
+
+.pne-draft-status {
+  display: block;
+  max-width: 16rem;
+  color: var(--pne-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
+}

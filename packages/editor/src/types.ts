@@ -43,6 +43,12 @@ export type PanoEditorProps = {
   onPreviewCustomAction?: (event: ProjectCustomActionEvent) => void | Promise<void>;
   /** Controlled document. Empty scenes are allowed while authoring, but cannot be exported. */
   value?: PanoProjectDefinition;
+  /**
+   * Opt-in IndexedDB draft for an uncontrolled editor.
+   * Host-managed and controlled documents ignore it. The key isolates workspaces;
+   * it is not derived from a folder name.
+   */
+  draftKey?: string;
   defaultValue?: PanoProjectDefinition;
   onChange?: (project: PanoProjectDefinition) => void;
   onSave?: (project: PanoProjectDefinition) => void | Promise<void>;

@@ -12,12 +12,27 @@ import type { Translate } from "./i18n";
 import { IconChevron, IconDrag, IconEdit, IconTrash } from "./icons";
 import { LibraryRow, LibrarySection } from "./library-list";
 
+export type SceneBatchControls = {
+  mode?: "scenes" | "hotspots";
+  sceneIds: readonly string[];
+  hotspotIds: readonly string[];
+  onMode: (mode: "scenes" | "hotspots" | undefined) => void;
+  onSceneIds: (ids: string[]) => void;
+  onHotspotIds: (ids: string[]) => void;
+  onEditView: () => void;
+  onDuplicateScenes: () => void;
+  onVisible: (visible: boolean) => void;
+  onInteractive: (interactive: boolean) => void;
+  onCopyHotspots: () => void;
+};
+
 export function SceneSidebar({
   project,
   activeId,
   selectedId,
   preview,
   busy,
+  batch,
   onTitle,
   onNavigate,
   onSelectHotspot,
@@ -36,6 +51,7 @@ export function SceneSidebar({
   selectedId?: string;
   preview: boolean;
   busy: boolean;
+  batch?: SceneBatchControls;
   onTitle: (title: string | undefined) => void;
   onNavigate: (id: string) => void;
   onSelectHotspot: (id: string) => void;
@@ -61,6 +77,28 @@ export function SceneSidebar({
   }>(undefined);
   const [drag, setDrag] = useState<{ id: string; beforeId?: string }>();
   const [announcement, setAnnouncement] = useState("");
+  const sceneAnchor = useRef<string | undefined>(undefined);
+  const hotspotAnchor = useRef<string | undefined>(undefined);
+  const activeHotspots = project.scenes.find((scene) => scene.id === activeId)?.hotspots ?? [];
+  const selectedHotspots = activeHotspots.filter((hotspot) => batch?.hotspotIds.includes(hotspot.id));
+  const flagState = (key: "visible" | "interactive") => {
+    const values = selectedHotspots.map((hotspot) => hotspot[key] !== false);
+    if (values.every(Boolean)) return "yes";
+    if (values.length && values.every((value) => !value)) return "no";
+    return "mixed";
+  };
+  function toggleIds(order: readonly string[], selected: readonly string[], id: string, shift: boolean, anchor: { current?: string }) {
+    const next = new Set(selected);
+    if (shift && anchor.current && order.includes(anchor.current)) {
+      const start = order.indexOf(anchor.current);
+      const end = order.indexOf(id);
+      const [from, to] = start < end ? [start, end] : [end, start];
+      for (const item of order.slice(from, to + 1)) next.add(item);
+    } else if (next.has(id)) next.delete(id);
+    else next.add(id);
+    anchor.current = id;
+    return [...next];
+  }
   useEffect(() => {
     if (busy || preview) {
       dragRef.current = undefined;
@@ -139,6 +177,44 @@ export function SceneSidebar({
           t={t}
         />
       </div>
+      {!preview && batch ? (
+        <div className="pne-batch-toggle">
+          <button
+            type="button"
+            aria-pressed={batch.mode === "scenes"}
+            onClick={() => batch.onMode(batch.mode === "scenes" ? undefined : "scenes")}
+          >
+            {t("Select scenes")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={batch.mode === "hotspots"}
+            disabled={!activeId}
+            onClick={() => batch.onMode(batch.mode === "hotspots" ? undefined : "hotspots")}
+          >
+            {t("Select hotspots")}
+          </button>
+        </div>
+      ) : null}
+      {batch?.mode === "scenes" ? (
+        <div className="pne-batch" role="region" aria-label={t("Batch edit")}>
+          <span>{batch.sceneIds.length} {t("selected")}</span>
+          <button type="button" disabled={!batch.sceneIds.length || busy} onClick={batch.onEditView}>{t("Initial view")}</button>
+          <button type="button" disabled={!batch.sceneIds.length || busy} onClick={batch.onDuplicateScenes}>{t("Duplicate scenes")}</button>
+        </div>
+      ) : null}
+      {batch?.mode === "hotspots" ? (
+        <div className="pne-batch" role="region" aria-label={t("Batch edit")}>
+          <span>{batch.hotspotIds.length} {t("selected")}</span>
+          <span>{t("Visible")}: {t(flagState("visible") === "mixed" ? "Mixed" : flagState("visible") === "yes" ? "Yes" : "No")}</span>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onVisible(true)}>{t("Show")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onVisible(false)}>{t("Hide")}</button>
+          <span>{t("Interactive")}: {t(flagState("interactive") === "mixed" ? "Mixed" : flagState("interactive") === "yes" ? "Yes" : "No")}</span>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onInteractive(true)}>{t("Enable")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={() => batch.onInteractive(false)}>{t("Disable")}</button>
+          <button type="button" disabled={!batch.hotspotIds.length || busy} onClick={batch.onCopyHotspots}>{t("Copy to scenes")}</button>
+        </div>
+      ) : null}
       {!preview ? <>
         <p className="pne-reorder-hint">{t("Drag the handle to reorder scenes.")}</p>
         <p className="pne-sr-only" id={`${listId}-reorder-help`}>{t("Press Space or Enter to pick up a scene, arrow keys to move, and Space or Enter to drop. Escape cancels.")}</p>
@@ -153,6 +229,21 @@ export function SceneSidebar({
           return (
             <li className="pne-scene-group" key={scene.id} data-active={current} data-dragging={drag?.id === scene.id} data-drop-before={Boolean(drag && drag.beforeId === scene.id)}>
               <div className="pne-scene-header" data-scene-id={scene.id}>
+                {batch?.mode === "scenes" ? (
+                  <input
+                    className="pne-batch-check"
+                    type="checkbox"
+                    checked={batch.sceneIds.includes(scene.id)}
+                    aria-label={`${t("Select scene")}: ${title}`}
+                    onChange={(event) => batch.onSceneIds(toggleIds(
+                      project.scenes.map((item) => item.id),
+                      batch.sceneIds,
+                      scene.id,
+                      event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey,
+                      sceneAnchor,
+                    ))}
+                  />
+                ) : null}
                 {!preview ? (
                   <button
                     type="button"
@@ -242,6 +333,21 @@ export function SceneSidebar({
                             selected={selectedId === hotspot.id}
                             label={name}
                             detail={t(hotspot.type)}
+                            leading={batch?.mode === "hotspots" ? (
+                              <input
+                                className="pne-batch-check"
+                                type="checkbox"
+                                checked={batch.hotspotIds.includes(hotspot.id)}
+                                aria-label={`${t("Select hotspot")}: ${name}`}
+                                onChange={(event) => batch.onHotspotIds(toggleIds(
+                                  hotspots.map((item) => item.id),
+                                  batch.hotspotIds,
+                                  hotspot.id,
+                                  event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey,
+                                  hotspotAnchor,
+                                ))}
+                              />
+                            ) : undefined}
                             onSelect={() => onSelectHotspot(hotspot.id)}
                             onEdit={() => onEditHotspot(hotspot.id)}
                             editLabel={`${t("Edit hotspot")}: ${name}`}

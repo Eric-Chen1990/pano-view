@@ -26,7 +26,7 @@ export class LocalFiles {
   static reference(path: string) {
     return path.split("/").map(encodeURIComponent).join("/");
   }
-  constructor(files: readonly File[], private prefix = "") {
+  constructor(files: readonly File[], readonly prefix = "") {
     if (!files.length) throw new Error("No files selected");
     const first = files[0]!.webkitRelativePath;
     if (!first || !first.includes("/"))
