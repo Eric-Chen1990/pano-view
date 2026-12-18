@@ -1,5 +1,6 @@
 import { toSourcePanoPosition } from "@ericchen1990/pano-view";
 import {
+  actionSceneTargets,
   hotspotAction,
   projectHotspotTriggers,
   setHotspotAction,
@@ -87,8 +88,7 @@ export function geoBearing(from: PanoGeoPosition, to: PanoGeoPosition): number {
 
 function hasSceneLink(scene: PanoProjectSceneDefinition, targetId: string): boolean {
   return (scene.hotspots ?? []).some((hotspot) => projectHotspotTriggers.some((trigger) => {
-    const action = hotspotAction(hotspot, trigger);
-    return action?.type === "scene" && action.sceneId === targetId;
+    return actionSceneTargets(hotspotAction(hotspot, trigger)).includes(targetId);
   }));
 }
 

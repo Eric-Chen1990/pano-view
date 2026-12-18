@@ -1,7 +1,7 @@
 import { GeoMapInspector, GeoMapLibrary } from "./geo-map-panels";
 import { basemapBlockReason, basemapSessionFromSources, editorBasemapSource } from "./editor-basemap";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
-import { applyPanoramaCalibration, hotspotAction, setHotspotAction, projectHotspotTriggers, type PanoGeoCoordinateSystem, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import { applyPanoramaCalibration, actionReferencesScene, hotspotAction, hotspotCustomActions, sampleSceneKeyframes, setHotspotAction, projectHotspotTriggers, type PanoGeoCoordinateSystem, type PanoPlayerSkin, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
 import { customActionIssue, validateCustomActions } from "./custom-actions";
 import { siteExportImpacts } from "./site-export";
 import { PopupLibrary, PopupInspector } from "./popup-panels";
@@ -10,6 +10,8 @@ import { cursorImage, imageCursor } from "../../../shared/cursor-assets";
 import { validateCursorImage } from "./cursor-image";
 import { projectRoot } from "./sources";
 import { SceneSidebar, SceneSettings } from "./scene-panels";
+import { PlayerSkinPanel } from "./skin-panel";
+import { TourPanel } from "./tour-panel";
 import {
   EditorDialog,
   type EditorDialogState as Dialog,
@@ -151,6 +153,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const [blurSceneId, setBlurSceneId] = useState<string>();
   const [horizonSceneId, setHorizonSceneId] = useState<string>();
   const [sidebarMode, setSidebarMode] = useState<"scenes" | "popups" | "map">("scenes");
+  const [scenePane, setScenePane] = useState<"scenes" | "tour">("scenes");
   const [selectedPopupId, setSelectedPopupId] = useState<string>();
   const selectedPopup = project.popups?.find((popup) => popup.id === selectedPopupId);
   const [selectedMapSpotId, setSelectedMapSpotId] = useState<string>();
@@ -353,7 +356,7 @@ export function PanoEditor(props: PanoEditorProps) {
     if (hotspotId) {
       const target = active.hotspots?.find(item => item.id === hotspotId);
       const action = target && hotspotAction(target, trigger);
-      const issue = action?.type === "custom" ? customActionIssue(action, props.customActions) : undefined;
+      const issue = hotspotCustomActions(action).map((item) => customActionIssue(item, props.customActions)).find(Boolean);
       if (issue) { report(new Error(issue)); return; }
     }
     previewOrigin.current = { sceneId: active.id, hotspotId: selectedId, view: viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 } };
@@ -1565,7 +1568,7 @@ export function PanoEditor(props: PanoEditorProps) {
     dialog?.kind === "delete" && dialog.target === "scene"
       ? project.scenes
           .flatMap((scene) => scene.hotspots ?? [])
-          .filter((hotspot) => projectHotspotTriggers.some(trigger => { const action = hotspotAction(hotspot, trigger); return action?.type === "scene" && action.sceneId === dialog.id; })).length
+          .filter((hotspot) => projectHotspotTriggers.some((trigger) => actionReferencesScene(hotspotAction(hotspot, trigger), dialog.id))).length
       : 0;
 
   return (
@@ -1950,7 +1953,9 @@ export function PanoEditor(props: PanoEditorProps) {
                 ? t("Map")
                 : sidebarMode === "popups"
                   ? t("Popup content")
-                  : t("Scenes")}
+                  : scenePane === "tour"
+                    ? t("Tour")
+                    : t("Scenes")}
             </span>
             <button
               type="button"
@@ -2075,6 +2080,45 @@ export function PanoEditor(props: PanoEditorProps) {
               />
             )
           ) : (
+            <>
+            {!preview ? (
+              <PlayerSkinPanel
+                skin={project.skin}
+                onBegin={begin}
+                onEnd={end}
+                onChange={(skin: PanoPlayerSkin | undefined) => {
+                  const next = { ...history.current };
+                  if (skin) next.skin = skin;
+                  else delete next.skin;
+                  publish(next);
+                }}
+                t={t}
+              />
+            ) : null}
+            {!preview ? (
+              <div className="pne-segmented" role="group" aria-label={t("Scene library")}>
+                <button type="button" aria-pressed={scenePane === "scenes"} onClick={() => setScenePane("scenes")}>{t("Scenes")}</button>
+                <button type="button" aria-pressed={scenePane === "tour"} onClick={() => setScenePane("tour")}>{t("Tour")}</button>
+              </div>
+            ) : null}
+            {scenePane === "tour" && !preview ? (
+              <TourPanel
+                project={project}
+                activeSceneId={active?.id}
+                onChange={publish}
+                onBegin={begin}
+                onEnd={end}
+                getView={() => viewerRef.current?.getView()}
+                onPreviewTime={(time) => {
+                  const current = history.current.scenes.find((scene) => scene.id === active?.id);
+                  const sample = sampleSceneKeyframes(current?.timeline?.keyframes ?? [], time);
+                  const view = viewerRef.current?.getView();
+                  if (!sample || !view) return;
+                  viewerRef.current?.setView({ yaw: sample.yaw, pitch: sample.pitch, fov: sample.fov ?? view.fov }, { immediate: true });
+                }}
+                t={t}
+              />
+            ) : (
             <SceneSidebar
               project={project}
               activeId={active?.id}
@@ -2148,6 +2192,8 @@ export function PanoEditor(props: PanoEditorProps) {
                 publish(moveScene(history.current, id, beforeId));
               }}
             />
+            )}
+            </>
           )}
         </div>
         {!preview ? (

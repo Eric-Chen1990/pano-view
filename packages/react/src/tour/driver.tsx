@@ -11,7 +11,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from "react";
-import type { LoadedPanoProject, LazyPanoProject } from "../data";
+import { isLazyPanoProject, type LoadedPanoProject, type LazyPanoProject } from "../data";
 import { isAutoplayPolicyError } from "../media-activation-event";
 import { usePanoEvents } from "../pano-events";
 import { usePanoUiTranslation } from "../ui-translation";
@@ -52,6 +52,16 @@ export const SceneClockContext = createContext<{ getTime: () => number }>({
 
 function projectSteps(project: LoadedPanoProject | LazyPanoProject): readonly PanoTourStep[] {
   return project.tour?.steps ?? [];
+}
+
+/** A tour step can start only when its scene is already in the loaded project. */
+export function guidedTourSceneReady(
+  project: LoadedPanoProject | LazyPanoProject,
+  sceneId: string,
+): boolean {
+  return isLazyPanoProject(project)
+    ? project.sceneIndex.some((scene) => scene.id === sceneId)
+    : project.scenes.some((entry) => entry.scene.id === sceneId);
 }
 
 function sameSnapshot(current: GuidedTourSnapshot, next: GuidedTourSnapshot): boolean {
@@ -181,7 +191,13 @@ export function GuidedTourDriver({
 
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  const projectRef = useRef(project);
+  projectRef.current = project;
   const go = (id: string) => {
+    if (!guidedTourSceneReady(projectRef.current, id)) {
+      dispatch({ type: "fail", message: "This tour step is not ready yet." });
+      return;
+    }
     owned.current = true;
     navigateRef.current(id);
     owned.current = false;
@@ -388,7 +404,7 @@ const EMPTY_CONTROLLER: GuidedTourController = {
   stop: () => {},
 };
 
-export function PanoTourControls({ className }: { className?: string }) {
+export function PanoTourControls({ className, anchor = "top" }: { className?: string; anchor?: "top" | "bottom" }) {
   const scenesHost = useContext(ScenesHostContext);
   const controller = useSyncExternalStore(
     (listener) => scenesHost ? subscribeScenesHost(scenesHost, listener) : () => {},
@@ -414,11 +430,12 @@ export function PanoTourControls({ className }: { className?: string }) {
       ? controller.pause
       : controller.start;
   return (
-    <div className={className ? `pano-tour-controls ${className}` : "pano-tour-controls"}>
+    <div className={className ? `pano-tour-controls ${className}` : "pano-tour-controls"} data-anchor={anchor}>
       <button type="button" onClick={action}>{t(label)}</button>
       <span>
         {snapshot.stepCount ? `${snapshot.stepIndex + 1} / ${snapshot.stepCount}` : ""}
       </span>
+      {snapshot.error ? <span role="alert">{t(snapshot.error)}</span> : null}
     </div>
   );
 }

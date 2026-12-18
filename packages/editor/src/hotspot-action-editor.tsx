@@ -1,4 +1,12 @@
-import { hotspotAction, setHotspotAction, projectHotspotTriggers, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
+import {
+  hotspotAction,
+  hotspotCustomActions,
+  setHotspotAction,
+  projectHotspotTriggers,
+  type ProjectHotspotAction,
+  type ProjectHotspotLeafAction,
+  type ProjectHotspotTrigger,
+} from "@ericchen1990/pano-view/data";
 import { customActionDefaults, customActionIssue, type PanoCustomActionDefinition } from "./custom-actions";
 import {
   normalizePanoYaw,
@@ -68,6 +76,176 @@ function ViewFields({ view, sliderLimits, onChange, onBegin, onEnd, t }: {
   });
 }
 
+function BranchFields({
+  action, scenes, popups, customActions, getView, onChange, onBegin, onEnd, onCreatePopup, onEditPopup, t,
+}: {
+  action: Extract<ProjectHotspotAction, { type: "branch" }>;
+  scenes: PanoProjectSceneDefinition[];
+  popups: ProjectPopupDefinition[];
+  customActions: readonly PanoCustomActionDefinition[];
+  getView: () => PanoViewerState;
+  onChange: (action: ProjectHotspotAction) => void;
+  onBegin: () => void;
+  onEnd: () => void;
+  onCreatePopup?: () => void;
+  onEditPopup?: (id: string) => void;
+  t: Translate;
+}) {
+  const setLeaf = (slot: "then" | "else", next: ProjectHotspotLeafAction | undefined) => {
+    if (slot === "then") {
+      if (next) onChange({ ...action, then: next });
+      return;
+    }
+    if (!next) {
+      const cleared = { ...action };
+      delete cleared.else;
+      onChange(cleared);
+      return;
+    }
+    onChange({ ...action, else: next });
+  };
+  const choose = (slot: "then" | "else", type: string) => {
+    switch (type) {
+      case "scene":
+        if (scenes[0]) setLeaf(slot, { type: "scene", sceneId: scenes[0].id });
+        break;
+      case "view":
+        setLeaf(slot, { type: "view", view: getView() });
+        break;
+      case "popup":
+        if (popups[0]) setLeaf(slot, { type: "popup", popupId: popups[0].id });
+        else onCreatePopup?.();
+        break;
+      case "custom":
+        if (customActions[0]) setLeaf(slot, { type: "custom", actionId: customActions[0].id, params: customActionDefaults(customActions[0]) });
+        break;
+      default:
+        if (slot === "else") setLeaf(slot, undefined);
+    }
+  };
+  return (
+    <>
+      <label>
+        {t("Condition")}
+        <select value={action.when.type} onChange={(event) => {
+          const when = event.currentTarget.value === "sceneVisited" && scenes[0]
+            ? { type: "sceneVisited" as const, sceneId: scenes[0].id }
+            : { type: "tourPlaying" as const };
+          onChange({ ...action, when });
+        }}>
+          <option value="sceneVisited" disabled={!scenes.length}>{t("Visited scene")}</option>
+          <option value="tourPlaying">{t("Tour is playing")}</option>
+        </select>
+      </label>
+      {action.when.type === "sceneVisited" ? (
+        <label>
+          {t("Scene")}
+          <select value={action.when.sceneId} onChange={(event) => onChange({ ...action, when: { type: "sceneVisited", sceneId: event.currentTarget.value } })}>
+            {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.title ?? scene.id}</option>)}
+          </select>
+        </label>
+      ) : null}
+      <LeafSlot label={t("Then")} action={action.then} required scenes={scenes} popups={popups} customActions={customActions} getView={getView} onChoose={(type) => choose("then", type)} onChange={(next) => next && setLeaf("then", next)} onBegin={onBegin} onEnd={onEnd} onEditPopup={onEditPopup} t={t} />
+      <LeafSlot label={t("Otherwise")} action={action.else} scenes={scenes} popups={popups} customActions={customActions} getView={getView} onChoose={(type) => choose("else", type)} onChange={(next) => setLeaf("else", next)} onBegin={onBegin} onEnd={onEnd} onEditPopup={onEditPopup} t={t} />
+    </>
+  );
+}
+
+function LeafSlot({
+  label, action, required = false, scenes, popups, customActions, getView, onChoose, onChange, onBegin, onEnd, onEditPopup, t,
+}: {
+  label: string;
+  action?: ProjectHotspotLeafAction;
+  required?: boolean;
+  scenes: PanoProjectSceneDefinition[];
+  popups: ProjectPopupDefinition[];
+  customActions: readonly PanoCustomActionDefinition[];
+  getView: () => PanoViewerState;
+  onChoose: (type: string) => void;
+  onChange: (action: ProjectHotspotLeafAction | undefined) => void;
+  onBegin: () => void;
+  onEnd: () => void;
+  onEditPopup?: (id: string) => void;
+  t: Translate;
+}) {
+  const definition = action?.type === "custom" ? customActions.find((item) => item.id === action.actionId) : undefined;
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      <label>
+        {t("Action type")}
+        <select value={action?.type ?? ""} onChange={(event) => onChoose(event.currentTarget.value)}>
+          {required ? null : <option value="">{t("No otherwise action")}</option>}
+          <option value="scene" disabled={!scenes.length}>{t("Switch scene")}</option>
+          <option value="view">{t("Adjust view")}</option>
+          <option value="popup">{t("Open popup")}</option>
+          <option value="custom" disabled={!customActions.length && action?.type !== "custom"}>{t("Custom action")}</option>
+        </select>
+      </label>
+      {action?.type === "scene" ? (
+        <label>
+          {t("Target scene")}
+          <select value={action.sceneId} onChange={(event) => onChange({ type: "scene", sceneId: event.currentTarget.value })}>
+            {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.title ?? scene.id}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {action?.type === "view" ? (
+        <>
+          <ViewFields view={action.view} onChange={(view) => onChange({ ...action, view })} onBegin={onBegin} onEnd={onEnd} t={t} />
+          <Field
+            spec={{ name: "duration", label: "Animation duration (ms)", type: "number", defaultValue: 700, number: { min: 0 } }}
+            value={action.duration}
+            onChange={(duration) => {
+              if (duration !== undefined && typeof duration !== "number") return;
+              const next = { ...action };
+              if (duration === undefined) delete next.duration;
+              else next.duration = duration;
+              onChange(next);
+            }}
+            onBegin={onBegin} onEnd={onEnd} t={t}
+          />
+          <button type="button" onClick={() => onChange({ ...action, view: getView() })}>{t("Capture current view")}</button>
+        </>
+      ) : null}
+      {action?.type === "popup" ? (
+        <label>
+          {t("Popup")}
+          <select value={action.popupId} onChange={(event) => {
+            if (event.currentTarget.value === "__edit" && onEditPopup) onEditPopup(action.popupId);
+            else onChange({ type: "popup", popupId: event.currentTarget.value });
+          }}>
+            {popups.map((popup) => <option key={popup.id} value={popup.id}>{popup.title || popup.id}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {action?.type === "custom" ? (
+        <label>
+          {t("Custom action")}
+          <select value={action.actionId} onChange={(event) => {
+            const next = customActions.find((item) => item.id === event.currentTarget.value);
+            if (next) onChange({ type: "custom", actionId: next.id, params: customActionDefaults(next) });
+          }}>
+            {!definition ? <option value={action.actionId}>{action.actionId}</option> : null}
+            {customActions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {action?.type === "custom" && definition ? definition.fields.map((field) => (
+        <Field key={`${action.actionId}:${field.name}`}
+          spec={{ name: field.name, label: field.label, type: field.type === "string" || field.type === "select" ? undefined : field.type, options: field.type === "select" ? field.options : undefined, number: field.type === "number" ? { min: field.min, max: field.max, required: field.required } : undefined }}
+          value={action.params?.[field.name]} onBegin={onBegin} onEnd={onEnd} t={t}
+          onChange={(value) => {
+            const params = { ...action.params };
+            if (value === undefined) delete params[field.name];
+            else params[field.name] = value as string | number | boolean;
+            onChange({ ...action, params });
+          }} />
+      )) : null}
+    </fieldset>
+  );
+}
+
 function sliderValue(axis: keyof PanoViewerState, value: number, min: number, max: number): number {
   if (value >= min && value <= max) return value;
   if (axis !== "yaw") return Math.max(min, Math.min(max, value));
@@ -98,8 +276,9 @@ function EventActionEditor({
 }) {
   const action = hotspotAction(hotspot, trigger);
   const update: typeof onChange = next => onChange(setHotspotAction(hotspot, trigger, next.action));
+  const setAction = (next?: ProjectHotspotAction) => update({ ...hotspot, action: next });
   const definition = action?.type === "custom" ? customActions.find(item => item.id === action.actionId) : undefined;
-  const issue = action?.type === "custom" ? customActionIssue(action, customActions) : undefined;
+  const issue = hotspotCustomActions(action).map((item) => customActionIssue(item, customActions)).find(Boolean);
   const canTest = hotspot.visible !== false && hotspot.interactive !== false && hotspot.pointerEvents !== "none";
   const changeView = (patch: Partial<PanoViewerState>) => {
     if (action?.type === "view")
@@ -126,6 +305,15 @@ function EventActionEditor({
               case "custom":
                 if (customActions[0]) update({ ...hotspot, action: { type: "custom", actionId: customActions[0].id, params: customActionDefaults(customActions[0]) } });
                 break;
+              case "branch": {
+                const then: ProjectHotspotLeafAction = action && action.type !== "branch"
+                  ? action
+                  : scenes[0]
+                    ? { type: "scene", sceneId: scenes[0].id }
+                    : { type: "view", view: getView() };
+                update({ ...hotspot, action: { type: "branch", when: { type: "tourPlaying" }, then } });
+                break;
+              }
               default:
                 update({ ...hotspot, action: undefined });
             }
@@ -135,8 +323,24 @@ function EventActionEditor({
             <option value="view">{t("Adjust view")}</option>
             <option value="popup">{t("Open popup")}</option>
             <option value="custom" disabled={!customActions.length && action?.type !== "custom"}>{t("Custom action")}</option>
+            <option value="branch">{t("If")}</option>
           </select>
         </label>
+        {action?.type === "branch" ? (
+          <BranchFields
+            action={action}
+            scenes={scenes}
+            popups={popups}
+            customActions={customActions}
+            getView={getView}
+            onChange={setAction}
+            onBegin={onBegin}
+            onEnd={onEnd}
+            onCreatePopup={onCreatePopup ? () => onCreatePopup(trigger) : undefined}
+            onEditPopup={onEditPopup}
+            t={t}
+          />
+        ) : null}
         {action?.type === "scene" ? (
           <label>
             {t("Target scene")}

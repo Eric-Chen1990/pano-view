@@ -10,6 +10,8 @@ import {
   type ViewerConfig,
 } from "../../../../shared/viewer-config";
 import type { SphereScene, SphereTileScene, TileScene, VideoScene } from "../scenes";
+import type { PanoPlayerSkin } from "../player-skin";
+import { parsePlayerSkin } from "../player-skin";
 import type { PanoSceneTimeline, PanoTourDefinition } from "../tour/timeline";
 import { parsePanoTour, parseSceneTimeline } from "../tour/timeline";
 import {
@@ -25,6 +27,7 @@ import {
   parseHotspotSizing,
   projectHotspotTriggers,
   hotspotAction,
+  hotspotLeafActions,
   parsePosition,
   resolveHotspotAssets,
   type HotspotSizing,
@@ -102,6 +105,8 @@ export type PanoProjectDefinition = {
   geoMap?: PanoGeoMapDefinition;
   /** Ordered automatic tour. Omitted projects stay on manual navigation. */
   tour?: PanoTourDefinition;
+  /** Optional player chrome. Omitted projects keep the built-in appearance. */
+  skin?: PanoPlayerSkin;
 };
 export type LoadedProjectScene = {
   scene: TileScene | SphereTileScene | SphereScene | VideoScene;
@@ -121,6 +126,7 @@ export type LoadedPanoProject = {
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
 };
 export type LazyPanoProjectSceneIndex = {
   id: string;
@@ -151,6 +157,7 @@ export type LazyPanoProject = {
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
   /** Load one scene description. Concurrent callers for the same id share one request. */
   loadScene(id: string, options?: LoadLazySceneOptions): Promise<LoadedProjectScene>;
   /** Return a cached scene without starting a new request. */
@@ -288,19 +295,8 @@ function validateSceneReferences(
       }
       for (const trigger of projectHotspotTriggers) {
         const action = hotspotAction(hotspot, trigger);
-        if (action?.type === "popup" && !popups?.some((popup) => popup.id === action.popupId))
-          throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
-            sceneId: scene.id, field: `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.popupId`,
-          });
-        if (action?.type === "scene" && !ids.has(action.sceneId))
-          throw new PanoDataError(
-            "INVALID_REFERENCE",
-            "Hotspot target scene does not exist",
-            {
-              sceneId: scene.id,
-              field: `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.sceneId`,
-            }
-          );
+        const field = `scenes[${index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}`;
+        assertActionReferences(action, ids, popups, scene.id, field);
       }
     }
   }
@@ -462,6 +458,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       id: scene.id,
       video: isDirectSceneSource(scene.source) && scene.source.type === "video",
     })));
+    const skin = parsePlayerSkin(value.skin);
     return {
       schemaVersion: 1,
       title: optionalString(value, "title"),
@@ -473,6 +470,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
       ...(tour === undefined ? {} : { tour }),
+      ...(skin === undefined ? {} : { skin }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -505,6 +503,7 @@ type ProjectIndex = {
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
+  skin?: PanoPlayerSkin;
 };
 
 /** Index-only parse for lazy loading: shared project fields are strict; scene bodies are deferred. */
@@ -572,6 +571,7 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
         video: isRecord(rawSource) && rawSource.type === "video",
       };
     }));
+    const skin = parsePlayerSkin(value.skin);
     return {
       title: optionalString(value, "title"),
       initialSceneId,
@@ -584,6 +584,7 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
       ...(tour === undefined ? {} : { tour }),
+      ...(skin === undefined ? {} : { skin }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -627,22 +628,8 @@ function parseDeferredScene(
     }
     for (const trigger of projectHotspotTriggers) {
       const action = hotspotAction(hotspot, trigger);
-      if (action?.type === "popup" && !popups?.some((popup) => popup.id === action.popupId)) {
-        throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
-          sceneId: scene.id,
-          field: `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.popupId`,
-        });
-      }
-      if (action?.type === "scene" && !sceneIds.has(action.sceneId)) {
-        throw new PanoDataError(
-          "INVALID_REFERENCE",
-          "Hotspot target scene does not exist",
-          {
-            sceneId: scene.id,
-            field: `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}.sceneId`,
-          }
-        );
-      }
+      const field = `scenes[${entry.index}].hotspots[${i}].${hotspot.events?.[trigger] ? `events.${trigger}` : "action"}`;
+      assertActionReferences(action, sceneIds, popups, scene.id, field);
     }
   }
   return scene;
@@ -743,7 +730,7 @@ function resolveFloorAssets(
 }
 
 function resolveSharedProjectAssets(
-  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap" | "tour">,
+  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap" | "tour" | "skin">,
   root: string,
   options: LoadPanoProjectOptions,
 ): Omit<LoadedPanoProject, "scenes"> {
@@ -770,7 +757,51 @@ function resolveSharedProjectAssets(
           ),
         }),
     ...(definition.tour === undefined ? {} : { tour: definition.tour }),
+    ...(definition.skin === undefined ? {} : { skin: definition.skin }),
   };
+}
+
+function assertLeafReference(
+  leaf: ReturnType<typeof hotspotLeafActions>[number],
+  sceneIds: ReadonlySet<string>,
+  popups: ProjectPopupDefinition[] | undefined,
+  sceneId: string,
+  field: string,
+): void {
+  if (leaf.type === "popup" && !popups?.some((popup) => popup.id === leaf.popupId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot target popup does not exist", {
+      sceneId,
+      field: `${field}.popupId`,
+    });
+  }
+  if (leaf.type === "scene" && !sceneIds.has(leaf.sceneId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot target scene does not exist", {
+      sceneId,
+      field: `${field}.sceneId`,
+    });
+  }
+}
+
+function assertActionReferences(
+  action: ReturnType<typeof hotspotAction>,
+  sceneIds: ReadonlySet<string>,
+  popups: ProjectPopupDefinition[] | undefined,
+  sceneId: string,
+  field: string,
+): void {
+  if (!action) return;
+  if (action.type !== "branch") {
+    assertLeafReference(action, sceneIds, popups, sceneId, field);
+    return;
+  }
+  if (action.when.type === "sceneVisited" && !sceneIds.has(action.when.sceneId)) {
+    throw new PanoDataError("INVALID_REFERENCE", "Hotspot condition scene does not exist", {
+      sceneId,
+      field: `${field}.when.sceneId`,
+    });
+  }
+  assertLeafReference(action.then, sceneIds, popups, sceneId, `${field}.then`);
+  if (action.else) assertLeafReference(action.else, sceneIds, popups, sceneId, `${field}.else`);
 }
 
 async function readProjectSource(

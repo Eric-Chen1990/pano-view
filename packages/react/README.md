@@ -2043,6 +2043,8 @@ tour. In VR the tour keeps moving the timeline but does not rewrite the headset 
 The editor does not package sphere or video sources; host those files yourself.
 See the Playground `/guided-tour` example.
 
+An optional project `skin` selects `classic-dark` or `simple-light`. Overrides are limited to `accent` (`#RGB` or `#RRGGBB`), `radius` (0–32), `menuEdge` (`top`, `bottom`, `left`, or `right`), and `menuExpanded`. `resolvePlayerChrome` maps that onto scene-menu props and CSS variables for the tour controls and dialogs. Omitting `skin` keeps the built-in appearance. The React host still decides which controls to render. Opening an older project does not add `skin`.
+
 The incoming scene stays hidden while it loads its preview; tiled scenes also
 load the lowest-resolution tiles around the view. Once the scene can be drawn, the current framebuffer becomes a temporary GPU
 texture and the outgoing source textures are released. The incoming scene then switches to
@@ -4247,6 +4249,8 @@ Scene limits take effect when the incoming scene takes over, before its initial 
 ```
 
 Legacy `action` remains a click fallback; `events.click` wins. Editing or clearing click removes the legacy fallback. Loading a project does not migrate it. New event configurations require an updated viewer (project schemaVersion remains 1). Media without a click action still toggles playback; hover has no default action.
+
+An event can also be one condition, `{ type: "branch", when, then, else? }`. `when` is `{ type: "sceneVisited", sceneId }` or `{ type: "tourPlaying" }`. `then` is required, `else` may be omitted, and neither side may contain another condition. A portal click remains a direct scene change. Host callbacks run first. When they allow the event, the viewer reads the live visit set and whether the tour status is `playing`, then runs only the selected action. A miss without `else` does nothing and does not toggle media. `ProjectHotspotAction` includes this `branch` variant, so an exhaustive switch over the action must handle it. A project gains a branch only when an author sets one.
 
 `ProjectScenes.onHotspotEvent(event)` receives `trigger`, `sceneId`, `hotspot`, `interaction` and `preventDefault()`. On clicks it runs before the existing `onHotspotClick`; either callback can cancel the action. `onCustomAction(event)` additionally receives `action` and may return a Promise. Dispatch by the stable `action.actionId`, validate business parameters and throw for unknown actions. Missing handlers, synchronous exceptions and rejected Promises reach `onHotspotError` with `trigger`. Requests, authentication, cancellation, duplicate prevention and response ordering are host responsibilities; events dispatch independently without automatic retries.
 

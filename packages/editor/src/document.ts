@@ -1,4 +1,15 @@
-import { hotspotAction, setHotspotAction, projectHotspotTriggers } from "@ericchen1990/pano-view/data";
+import {
+  actionCopyIssue,
+  actionReferencesPopup,
+  actionReferencesScene,
+  actionWithoutPopup,
+  actionWithoutScene,
+  hotspotAction,
+  projectHotspotTriggers,
+  retargetActionScenes,
+  setHotspotAction,
+  type ProjectHotspotAction,
+} from "@ericchen1990/pano-view/data";
 import { mapCursorAssets } from "../../../shared/cursor-assets";
 import {
   parsePanoProject,
@@ -38,6 +49,7 @@ export function readDocument(value: unknown): PanoProjectDefinition {
     ...(parsed.title ? { title: parsed.title } : {}),
     ...(parsed.popups === undefined ? {} : { popups: parsed.popups }),
     ...(parsed.map === undefined ? {} : { map: parsed.map }),
+    ...(parsed.skin === undefined ? {} : { skin: parsed.skin }),
   } : parsed;
 }
 
@@ -129,16 +141,7 @@ export function removeScene(
     .filter((scene) => scene.id !== id)
     .map((scene) => ({
       ...scene,
-      hotspots: scene.hotspots?.map((hotspot) => {
-        let next = hotspot;
-        for (const trigger of projectHotspotTriggers) {
-          const action = hotspotAction(next, trigger);
-          if (action?.type === "scene" && action.sceneId === id) next = setHotspotAction(next, trigger);
-        }
-        // Remove a shadowed legacy reference too.
-        if (next.action?.type === "scene" && next.action.sceneId === id) { next = { ...next }; delete next.action; }
-        return next;
-      }),
+      hotspots: scene.hotspots?.map((hotspot) => stripSceneReference(hotspot, id)),
     }));
   const map = project.map
     ? {
@@ -146,7 +149,7 @@ export function removeScene(
         spots: project.map.spots.filter((spot) => spot.sceneId !== id),
       }
     : undefined;
-  return {
+  const next: PanoProjectDefinition = {
     ...project,
     scenes,
     initialSceneId:
@@ -156,6 +159,52 @@ export function removeScene(
       geoMap: { ...project.geoMap, spots: project.geoMap.spots.filter((spot) => spot.sceneId !== id) },
     }),
   };
+  if (project.tour) {
+    const steps = project.tour.steps.filter((step) => step.sceneId !== id);
+    if (steps.length) next.tour = { steps };
+    else delete next.tour;
+  }
+  return next;
+}
+
+function replaceAction(
+  hotspot: ProjectHotspotDefinition,
+  current: ProjectHotspotAction | undefined,
+  next: ProjectHotspotAction | undefined,
+  legacy: boolean,
+): ProjectHotspotDefinition {
+  if (next === current) return hotspot;
+  if (!legacy) return setHotspotAction(hotspot, "click", next);
+  const copy = { ...hotspot };
+  if (next) copy.action = next;
+  else delete copy.action;
+  return copy;
+}
+
+function stripSceneReference(hotspot: ProjectHotspotDefinition, sceneId: string): ProjectHotspotDefinition {
+  let next = hotspot;
+  for (const trigger of projectHotspotTriggers) {
+    const action = hotspotAction(next, trigger);
+    const stripped = actionWithoutScene(action, sceneId);
+    if (stripped !== action) next = setHotspotAction(next, trigger, stripped);
+  }
+  if (next.action && actionReferencesScene(next.action, sceneId)) {
+    next = replaceAction(next, next.action, actionWithoutScene(next.action, sceneId), true);
+  }
+  return next;
+}
+
+function stripPopupReference(hotspot: ProjectHotspotDefinition, popupId: string): ProjectHotspotDefinition {
+  let next = hotspot;
+  for (const trigger of projectHotspotTriggers) {
+    const action = hotspotAction(next, trigger);
+    const stripped = actionWithoutPopup(action, popupId);
+    if (stripped !== action) next = setHotspotAction(next, trigger, stripped);
+  }
+  if (next.action && actionReferencesPopup(next.action, popupId)) {
+    next = replaceAction(next, next.action, actionWithoutPopup(next.action, popupId), true);
+  }
+  return next;
 }
 
 export type HotspotKind = ProjectHotspotDefinition["type"];
@@ -292,7 +341,7 @@ export function createHotspot(
 export function popupReferences(project: PanoProjectDefinition, popupId: string) {
   return project.scenes.flatMap(scene => (scene.hotspots ?? []).flatMap(hotspot => projectHotspotTriggers.flatMap(trigger => {
     const action = hotspotAction(hotspot, trigger);
-    return action?.type === "popup" && action.popupId === popupId ? [{ sceneId: scene.id, hotspotId: hotspot.id, trigger, label: `${scene.title ?? scene.id} / ${hotspot.label || hotspot.id} / ${trigger}` }] : [];
+    return actionReferencesPopup(action, popupId) ? [{ sceneId: scene.id, hotspotId: hotspot.id, trigger, label: `${scene.title ?? scene.id} / ${hotspot.label || hotspot.id} / ${trigger}` }] : [];
   })));
 }
 function finitePatch(
@@ -343,16 +392,12 @@ function remapCopiedHotspot(
   const next = structuredClone(hotspot);
   const id = hotspotIds.get(hotspot.id);
   if (id) next.id = id;
-  const retarget = <T extends { type: string; sceneId?: string }>(action: T): T =>
-    action.type === "scene" && action.sceneId && sceneIds.has(action.sceneId)
-      ? { ...action, sceneId: sceneIds.get(action.sceneId)! }
-      : action;
-  if (next.action) next.action = retarget(next.action);
+  if (next.action) next.action = retargetActionScenes(next.action, sceneIds);
   if (next.events) {
     const events = { ...next.events };
     for (const trigger of projectHotspotTriggers) {
       const action = events[trigger];
-      if (action) events[trigger] = retarget(action);
+      if (action) events[trigger] = retargetActionScenes(action, sceneIds);
     }
     next.events = events;
   }
@@ -437,10 +482,8 @@ function hotspotCopyIssue(
   popupIds: ReadonlySet<string>,
 ): HotspotCopySkip["reason"] | undefined {
   for (const trigger of projectHotspotTriggers) {
-    const action = hotspotAction(hotspot, trigger);
-    if (action?.type === "scene" && action.sceneId === targetSceneId) return "self-link";
-    if (action?.type === "scene" && !sceneIds.has(action.sceneId)) return "missing-scene";
-    if (action?.type === "popup" && !popupIds.has(action.popupId)) return "missing-popup";
+    const reason = actionCopyIssue(hotspotAction(hotspot, trigger), targetSceneId, sceneIds, popupIds);
+    if (reason) return reason;
   }
   return undefined;
 }
@@ -511,16 +554,7 @@ export function removePopup(project: PanoProjectDefinition, popupId: string): Pa
     popups: project.popups?.filter((popup) => popup.id !== popupId),
     scenes: project.scenes.map((scene) => ({
       ...scene,
-      hotspots: scene.hotspots?.map((hotspot) => {
-        let next = hotspot;
-        for (const trigger of projectHotspotTriggers) {
-          const action = hotspotAction(next, trigger);
-          if (action?.type === "popup" && action.popupId === popupId) next = setHotspotAction(next, trigger);
-        }
-        // Remove a shadowed legacy reference too.
-        if (next.action?.type === "popup" && next.action.popupId === popupId) { next = { ...next }; delete next.action; }
-        return next;
-      }),
+      hotspots: scene.hotspots?.map((hotspot) => stripPopupReference(hotspot, popupId)),
     })),
   };
 }

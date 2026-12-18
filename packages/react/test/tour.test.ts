@@ -5,6 +5,7 @@ import {
   createGuidedTourState,
   reduceGuidedTour,
 } from "../src/tour/machine";
+import { guidedTourSceneReady } from "../src/tour/driver";
 import {
   hotspotActiveAt,
   parseHotspotTimeRange,
@@ -27,6 +28,11 @@ test("keyframes take the short way across the antimeridian", () => {
     { time: 2, yaw: -170, pitch: 10, fov: 70 },
   ], 1);
   assert.equal(view?.yaw, 180);
+  assert.equal(shortestTourYawDelta(-170, 170), -20);
+  assert.equal(sampleSceneKeyframes([
+    { time: 0, yaw: -170, pitch: 0 },
+    { time: 2, yaw: 170, pitch: 0 },
+  ], 1)?.yaw, 180);
   assert.equal(view?.pitch, 5);
   assert.equal(view?.fov, 80);
   assert.equal(sampleSceneKeyframes([{ time: 0, yaw: 0, pitch: 0 }], -1)?.yaw, 0);
@@ -119,4 +125,13 @@ test("project tour rules reject a static step with no duration", () => {
     [{ sceneId: "clip" }, { sceneId: "still", duration: 2 }],
   );
   assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 1, yaw: 0, pitch: 0 }, { time: 1, yaw: 1, pitch: 0 }] }), /after the previous/);
+});
+
+test("a tour step is ready only when that scene is already loaded", () => {
+  const loaded = { scenes: [{ scene: { id: "entrance" } }] } as Parameters<typeof guidedTourSceneReady>[0];
+  assert.equal(guidedTourSceneReady(loaded, "entrance"), true);
+  assert.equal(guidedTourSceneReady(loaded, "hall"), false);
+  const lazy = { sceneIndex: [{ id: "hall" }], loadScene: async () => undefined } as Parameters<typeof guidedTourSceneReady>[0];
+  assert.equal(guidedTourSceneReady(lazy, "hall"), true);
+  assert.equal(guidedTourSceneReady(lazy, "entrance"), false);
 });

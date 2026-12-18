@@ -1,5 +1,6 @@
 import {
   hotspotAction,
+  hotspotCustomActions,
   projectHotspotTriggers,
   type PanoProjectDefinition,
   type ProjectHotspotTrigger,
@@ -24,15 +25,15 @@ export function siteExportImpacts(
   for (const scene of project.scenes) {
     for (const hotspot of scene.hotspots ?? []) {
       for (const trigger of projectHotspotTriggers) {
-        const action = hotspotAction(hotspot, trigger);
-        if (action?.type !== "custom") continue;
-        impacts.push({
-          kind: "customAction",
-          scene: scene.title ?? scene.id,
-          hotspot: hotspot.label ?? hotspot.id,
-          trigger,
-          actionId: action.actionId,
-        });
+        for (const action of hotspotCustomActions(hotspotAction(hotspot, trigger))) {
+          impacts.push({
+            kind: "customAction",
+            scene: scene.title ?? scene.id,
+            hotspot: hotspot.label ?? hotspot.id,
+            trigger,
+            actionId: action.actionId,
+          });
+        }
       }
     }
   }

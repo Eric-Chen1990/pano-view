@@ -51,6 +51,10 @@
     "tour": {
       "$ref": "#/$defs/Tour",
       "description": "Explicit scene order for an automatic tour. Static steps require duration. Video steps play to the end unless duration ends them early."
+    },
+    "skin": {
+      "$ref": "#/$defs/PlayerSkin",
+      "description": "Optional player appearance. Stores a built-in template id and only the values that differ from that template."
     }
   },
   "required": [
@@ -565,7 +569,7 @@
       ],
       "additionalProperties": false
     },
-    "Action": {
+    "LeafAction": {
       "oneOf": [
         {
           "$ref": "#/$defs/SceneAction"
@@ -627,6 +631,75 @@
             "actionId"
           ],
           "additionalProperties": false
+        }
+      ]
+    },
+    "HotspotCondition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "sceneVisited"
+            },
+            "sceneId": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "ID of an existing scene."
+            }
+          },
+          "required": [
+            "type",
+            "sceneId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tourPlaying"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "BranchAction": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "branch"
+        },
+        "when": {
+          "$ref": "#/$defs/HotspotCondition"
+        },
+        "then": {
+          "$ref": "#/$defs/LeafAction",
+          "description": "Action used when the condition matches. Nesting another condition is not supported."
+        },
+        "else": {
+          "$ref": "#/$defs/LeafAction",
+          "description": "Optional action used when the condition does not match."
+        }
+      },
+      "required": [
+        "type",
+        "when",
+        "then"
+      ],
+      "additionalProperties": false
+    },
+    "Action": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LeafAction"
+        },
+        {
+          "$ref": "#/$defs/BranchAction"
         }
       ]
     },
@@ -2218,6 +2291,47 @@
       },
       "required": [
         "steps"
+      ],
+      "additionalProperties": false
+    },
+    "PlayerSkin": {
+      "type": "object",
+      "properties": {
+        "template": {
+          "enum": [
+            "classic-dark",
+            "simple-light"
+          ]
+        },
+        "overrides": {
+          "type": "object",
+          "properties": {
+            "accent": {
+              "type": "string",
+              "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "menuEdge": {
+              "enum": [
+                "top",
+                "bottom",
+                "left",
+                "right"
+              ]
+            },
+            "menuExpanded": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "template"
       ],
       "additionalProperties": false
     },

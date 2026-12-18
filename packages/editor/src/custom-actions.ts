@@ -1,4 +1,4 @@
-import { hotspotAction, projectHotspotTriggers, type PanoProjectDefinition, type ProjectCustomHotspotAction, type JsonObject } from "@ericchen1990/pano-view/data";
+import { hotspotAction, hotspotCustomActions, projectHotspotTriggers, type PanoProjectDefinition, type ProjectCustomHotspotAction, type JsonObject } from "@ericchen1990/pano-view/data";
 
 export type PanoCustomActionField = {
   name: string;
@@ -29,8 +29,7 @@ export function customActionIssue(action: ProjectCustomHotspotAction, definition
 }
 export function validateCustomActions(project: PanoProjectDefinition, definitions?: readonly PanoCustomActionDefinition[]) {
   for (const scene of project.scenes) for (const hotspot of scene.hotspots ?? []) for (const trigger of projectHotspotTriggers) {
-    const action = hotspotAction(hotspot, trigger);
-    const issue = action?.type === "custom" ? customActionIssue(action, definitions) : undefined;
+    const issue = hotspotCustomActions(hotspotAction(hotspot, trigger)).map((action) => customActionIssue(action, definitions)).find(Boolean);
     if (issue) throw new Error(`${scene.id}/${hotspot.id}/${trigger}: ${issue}`);
   }
 }

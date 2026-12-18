@@ -80,6 +80,15 @@ const definitions = {
   }, ["keyframes"]),
   TourStep: object({ sceneId: nonblank, duration: positive }, ["sceneId"]),
   Tour: object({ steps: array(ref("TourStep"), { minItems: 1 }) }, ["steps"]),
+  PlayerSkin: object({
+    template: choice("classic-dark", "simple-light"),
+    overrides: object({
+      accent: { ...string, pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+      radius: range(0, 32),
+      menuEdge: choice("top", "bottom", "left", "right"),
+      menuExpanded: boolean,
+    }),
+  }, ["template"]),
   Scene: object({
     id: { ...nonblank, description: "Unique scene ID within the project." },
     title: nonblank,
@@ -238,6 +247,10 @@ export const projectSchema = {
     tour: {
       ...ref("Tour"),
       description: "Explicit scene order for an automatic tour. Static steps require duration. Video steps play to the end unless duration ends them early.",
+    },
+    skin: {
+      ...ref("PlayerSkin"),
+      description: "Optional player appearance. Stores a built-in template id and only the values that differ from that template.",
     },
   }, ["schemaVersion", "scenes"]),
   $defs: definitions,

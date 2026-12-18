@@ -267,6 +267,10 @@
   color: var(--pne-text);
   background: #102b31;
 }
+.pne-tour-ruler {
+  width: 100%;
+}
+
 .pne-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;

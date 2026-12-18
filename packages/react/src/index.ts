@@ -248,6 +248,15 @@ export type {
 } from "./scenes";
 export type { ScenesController, GuidedTourSnapshot, GuidedTourController } from "./scenes-host";
 export { PanoTourControls } from "./tour/driver";
+export { PanoVisitSession } from "./scenes-host";
+export { resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES } from "./player-skin";
+export type {
+  PanoPlayerMenuEdge,
+  PanoPlayerSkin,
+  PanoPlayerSkinOverrides,
+  PanoPlayerSkinTemplateId,
+  ResolvedPlayerChrome,
+} from "./player-skin";
 export { ImageHotspot } from "./hotspot/image-hotspot";
 export type { ImageHotspotProps } from "./hotspot/image-hotspot";
 export type { HotspotHitArea } from "./hotspot/content-hit-bounds";

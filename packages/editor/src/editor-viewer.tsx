@@ -24,6 +24,8 @@ import {
   type PanoGeoMapSource,
   PanoOverlay,
   PanoSceneLoadProgress,
+  PanoUiTranslationProvider,
+  PanoVisitSession,
   Scenes,
   ProjectScenes,
   type PanoViewerHandle,
@@ -48,6 +50,7 @@ import { SceneSources, projectRoot } from "./sources";
 import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { sceneStartingView, type HotspotGeometryPatch } from "./document";
+import { PlayerChrome, playerChromeStyle } from "./player-chrome";
 import { HotspotLayer } from "./hotspot-layer";
 import type { PanoEditorProps } from "./types";
 import type { Translate } from "./i18n";
@@ -393,6 +396,7 @@ export function EditorViewer({
           northYaw: definition.northYaw,
           levelCorrection: definition.levelCorrection,
           blurRegions: definition.blurRegions,
+          ...(definition.timeline === undefined ? {} : { timeline: definition.timeline }),
         },
         title: definition.title,
         initialView: sceneStartingView(definition),
@@ -452,6 +456,8 @@ export function EditorViewer({
       ...(project.popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
+      ...(project.tour === undefined ? {} : { tour: project.tour }),
+      ...(project.skin === undefined ? {} : { skin: project.skin }),
     };
     return { loaded, issues };
   }, [project, sources, local, directories, media, options.baseUrl, options.resolveAssetUrl, options.resolvePopupAssetUrl]);
@@ -554,9 +560,11 @@ export function EditorViewer({
         </p>
       ) : (
         <ViewerBoundary key={sourceKey} sceneId={activeId}>
+          <PanoUiTranslationProvider translate={t}>
           <PanoViewer
             ref={viewerRef}
             className="pne-viewer"
+            style={preview ? playerChromeStyle(project.skin) : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
             controls={
@@ -582,6 +590,7 @@ export function EditorViewer({
               );
             } : undefined}
           >
+            <PanoVisitSession enabled={preview} />
             {!preview ? (
               <PanoEvents onResize={({ height }) => {
                 if (height > 0) setViewportHeight(height);
@@ -669,6 +678,13 @@ export function EditorViewer({
                 showDelayMs={300}
                 label={t("Loading scene…")}
               />
+              {preview && viewerSceneId ? (
+                <PlayerChrome
+                  project={runtime.loaded}
+                  activeSceneId={viewerSceneId}
+                  onSelectScene={onActive}
+                />
+              ) : null}
               {showingDropHint ? (
                 <div className="pne-media-drop" role="status">
                   <span>{t("Drop here to add a media hotspot")}</span>
@@ -741,6 +757,7 @@ export function EditorViewer({
               ) : null}
             </PanoOverlay>
           </PanoViewer>
+          </PanoUiTranslationProvider>
         </ViewerBoundary>
       )}
     </div>

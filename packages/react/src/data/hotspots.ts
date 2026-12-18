@@ -40,28 +40,189 @@ function jsonValue(value: unknown, seen = new Set<object>()): JsonValue {
   seen.delete(value);
   return result;
 }
-function parseAction(action: unknown): ProjectHotspotAction {
-  if (!isRecord(action)) throw new Error("action: expected an object");
-  if (action.type === "scene") return { type: "scene", sceneId: requiredString(action.sceneId, "action.sceneId") };
-  if (action.type === "popup") return { type: "popup", popupId: requiredString(action.popupId, "action.popupId") };
+function parseLeaf(action: unknown, field: string): ProjectHotspotLeafAction {
+  if (!isRecord(action)) throw new Error(`${field}: expected an object`);
+  if (action.type === "branch") throw new Error(`${field}: nested conditions are not supported`);
+  if (action.type === "scene") return { type: "scene", sceneId: requiredString(action.sceneId, `${field}.sceneId`) };
+  if (action.type === "popup") return { type: "popup", popupId: requiredString(action.popupId, `${field}.popupId`) };
   if (action.type === "custom") {
-    if (action.params !== undefined && (!isRecord(action.params) || Array.isArray(action.params))) throw new Error("action.params: expected an object");
-    return { type: "custom", actionId: requiredString(action.actionId, "action.actionId"), ...(action.params === undefined ? {} : { params: jsonValue(action.params) as JsonObject }) };
+    if (action.params !== undefined && (!isRecord(action.params) || Array.isArray(action.params))) throw new Error(`${field}.params: expected an object`);
+    return { type: "custom", actionId: requiredString(action.actionId, `${field}.actionId`), ...(action.params === undefined ? {} : { params: jsonValue(action.params) as JsonObject }) };
   }
   if (action.type === "view") {
-    const view = parseView(action.view, "action.view");
-    const duration = action.duration === undefined ? undefined : finite(action.duration, "action.duration");
-    if (duration !== undefined && duration < 0) throw new Error("action.duration: expected a nonnegative number");
+    const view = parseView(action.view, `${field}.view`);
+    const duration = action.duration === undefined ? undefined : finite(action.duration, `${field}.duration`);
+    if (duration !== undefined && duration < 0) throw new Error(`${field}.duration: expected a nonnegative number`);
     return { type: "view", view, ...(duration === undefined ? {} : { duration }) };
   }
-  throw new Error("action.type: unsupported action");
+  throw new Error(`${field}.type: unsupported action`);
 }
 
-export type ProjectHotspotAction =
+function parseCondition(value: unknown, field: string): ProjectHotspotCondition {
+  if (!isRecord(value)) throw new Error(`${field}: expected an object`);
+  if (value.type === "sceneVisited") return { type: "sceneVisited", sceneId: requiredString(value.sceneId, `${field}.sceneId`) };
+  if (value.type === "tourPlaying") return { type: "tourPlaying" };
+  throw new Error(`${field}.type: unsupported condition`);
+}
+
+function parseAction(action: unknown): ProjectHotspotAction {
+  if (!isRecord(action)) throw new Error("action: expected an object");
+  if (action.type !== "branch") return parseLeaf(action, "action");
+  const otherwise = action.else === undefined ? undefined : parseLeaf(action.else, "action.else");
+  return {
+    type: "branch",
+    when: parseCondition(action.when, "action.when"),
+    then: parseLeaf(action.then, "action.then"),
+    ...(otherwise === undefined ? {} : { else: otherwise }),
+  };
+}
+
+export type ProjectHotspotLeafAction =
   | ProjectCustomHotspotAction
   | { type: "scene"; sceneId: string }
   | { type: "view"; view: PanoViewerState; duration?: number }
   | { type: "popup"; popupId: string };
+
+export type ProjectHotspotCondition =
+  | { type: "sceneVisited"; sceneId: string }
+  | { type: "tourPlaying" };
+
+/** One condition with a required result and an optional alternative. Nesting is rejected. */
+export type ProjectHotspotBranchAction = {
+  type: "branch";
+  when: ProjectHotspotCondition;
+  then: ProjectHotspotLeafAction;
+  else?: ProjectHotspotLeafAction;
+};
+
+export type ProjectHotspotAction = ProjectHotspotLeafAction | ProjectHotspotBranchAction;
+
+export type HotspotActionContext = {
+  visitedSceneIds: ReadonlySet<string>;
+  tourPlaying: boolean;
+};
+
+export function hotspotLeafActions(action: ProjectHotspotAction | undefined): ProjectHotspotLeafAction[] {
+  if (!action) return [];
+  if (action.type !== "branch") return [action];
+  return action.else ? [action.then, action.else] : [action.then];
+}
+
+export function hotspotCustomActions(action: ProjectHotspotAction | undefined): ProjectCustomHotspotAction[] {
+  return hotspotLeafActions(action).flatMap((leaf) => leaf.type === "custom" ? [leaf] : []);
+}
+
+function conditionMatches(when: ProjectHotspotCondition, context: HotspotActionContext): boolean {
+  switch (when.type) {
+    case "sceneVisited":
+      return context.visitedSceneIds.has(when.sceneId);
+    case "tourPlaying":
+      return context.tourPlaying;
+    default: {
+      const exhaustive: never = when;
+      return exhaustive;
+    }
+  }
+}
+
+/** Choose the leaf to run. A missed condition without an alternative runs nothing. */
+export function resolveHotspotAction(
+  action: ProjectHotspotAction | undefined,
+  context: HotspotActionContext,
+): ProjectHotspotLeafAction | undefined {
+  if (!action || action.type !== "branch") return action;
+  return conditionMatches(action.when, context) ? action.then : action.else;
+}
+
+export function actionReferencesScene(action: ProjectHotspotAction | undefined, sceneId: string): boolean {
+  if (!action) return false;
+  if (action.type === "branch" && action.when.type === "sceneVisited" && action.when.sceneId === sceneId) return true;
+  return hotspotLeafActions(action).some((leaf) => leaf.type === "scene" && leaf.sceneId === sceneId);
+}
+
+export function actionReferencesPopup(action: ProjectHotspotAction | undefined, popupId: string): boolean {
+  return hotspotLeafActions(action).some((leaf) => leaf.type === "popup" && leaf.popupId === popupId);
+}
+
+/** Scene ids a click can navigate to. A visited-scene condition is not a destination. */
+export function actionSceneTargets(action: ProjectHotspotAction | undefined): string[] {
+  return hotspotLeafActions(action).flatMap((leaf) => leaf.type === "scene" ? [leaf.sceneId] : []);
+}
+
+/**
+ * Remove references to a deleted scene.
+ * Losing the condition or the required branch clears the event.
+ * Losing only the optional branch removes that branch.
+ */
+export function actionWithoutScene(
+  action: ProjectHotspotAction | undefined,
+  sceneId: string,
+): ProjectHotspotAction | undefined {
+  if (!action) return undefined;
+  if (action.type !== "branch") return action.type === "scene" && action.sceneId === sceneId ? undefined : action;
+  if (action.when.type === "sceneVisited" && action.when.sceneId === sceneId) return undefined;
+  if (action.then.type === "scene" && action.then.sceneId === sceneId) return undefined;
+  if (action.else?.type === "scene" && action.else.sceneId === sceneId) {
+    const next: ProjectHotspotBranchAction = { type: "branch", when: action.when, then: action.then };
+    return next;
+  }
+  return action;
+}
+
+/** Same retention rules as `actionWithoutScene`, for a deleted popup. */
+export function actionWithoutPopup(
+  action: ProjectHotspotAction | undefined,
+  popupId: string,
+): ProjectHotspotAction | undefined {
+  if (!action) return undefined;
+  if (action.type !== "branch") return action.type === "popup" && action.popupId === popupId ? undefined : action;
+  if (action.then.type === "popup" && action.then.popupId === popupId) return undefined;
+  if (action.else?.type === "popup" && action.else.popupId === popupId) {
+    return { type: "branch", when: action.when, then: action.then };
+  }
+  return action;
+}
+
+export function retargetActionScenes(
+  action: ProjectHotspotAction,
+  sceneIds: ReadonlyMap<string, string>,
+): ProjectHotspotAction {
+  const retarget = (id: string) => sceneIds.get(id) ?? id;
+  if (action.type === "scene") {
+    const sceneId = retarget(action.sceneId);
+    return sceneId === action.sceneId ? action : { ...action, sceneId };
+  }
+  if (action.type !== "branch") return action;
+  const when = action.when.type === "sceneVisited" && sceneIds.has(action.when.sceneId)
+    ? { type: "sceneVisited" as const, sceneId: sceneIds.get(action.when.sceneId)! }
+    : action.when;
+  const then = retargetActionScenes(action.then, sceneIds);
+  const otherwise = action.else ? retargetActionScenes(action.else, sceneIds) : undefined;
+  if (when === action.when && then === action.then && otherwise === action.else) return action;
+  if (then.type === "branch" || otherwise?.type === "branch") return action;
+  return {
+    type: "branch",
+    when,
+    then,
+    ...(otherwise ? { else: otherwise } : {}),
+  };
+}
+
+export function actionCopyIssue(
+  action: ProjectHotspotAction | undefined,
+  targetSceneId: string,
+  sceneIds: ReadonlySet<string>,
+  popupIds: ReadonlySet<string>,
+): "self-link" | "missing-scene" | "missing-popup" | undefined {
+  if (!action) return undefined;
+  if (action.type === "branch" && action.when.type === "sceneVisited" && !sceneIds.has(action.when.sceneId)) return "missing-scene";
+  for (const leaf of hotspotLeafActions(action)) {
+    if (leaf.type === "scene" && leaf.sceneId === targetSceneId) return "self-link";
+    if (leaf.type === "scene" && !sceneIds.has(leaf.sceneId)) return "missing-scene";
+    if (leaf.type === "popup" && !popupIds.has(leaf.popupId)) return "missing-popup";
+  }
+  return undefined;
+}
 
 export type ProjectHotspotDefinition = HotspotDefinition & {
   /** Legacy click fallback. events.click takes precedence. */

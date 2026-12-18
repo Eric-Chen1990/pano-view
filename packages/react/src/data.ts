@@ -35,13 +35,19 @@ export type {
   PanoTourStep,
 } from "./tour/timeline";
 export {
+  hotspotActiveAt,
+  normalizeTourYaw,
+  sampleSceneKeyframes,
+  shortestTourYawDelta,
+} from "./tour/timeline";
+export {
   findProjectScenePath,
   projectFloorMap,
   queryProjectScenes,
 } from "./data/project-links";
 export { buildScaleProject, measureProjectCatalog } from "./data/project-scale";
 export type { ProjectCatalogMeasurement, ProjectCatalogSource } from "./data/project-scale";
-export type { ProjectHotspotDefinition, ProjectHotspotAction, ProjectHotspotTrigger, ProjectCustomHotspotAction, JsonObject, JsonValue, HotspotSizing, HotspotSizingOptions } from "./data/hotspots";
+export type { ProjectHotspotDefinition, ProjectHotspotAction, ProjectHotspotLeafAction, ProjectHotspotBranchAction, ProjectHotspotCondition, ProjectHotspotTrigger, ProjectCustomHotspotAction, HotspotActionContext, JsonObject, JsonValue, HotspotSizing, HotspotSizingOptions } from "./data/hotspots";
 export { parseHotspotSizing } from "./data/hotspots";
 export type { PortalHotspotDefinition } from "./hotspot/definitions";
 export type { PortalHotspotFrame, PortalHotspotShape } from "./hotspot/portal-geometry";
@@ -85,7 +91,23 @@ export type {
 export { toLeveledPanoPosition, toSourcePanoPosition, type PanoLevelCorrection } from "./level-correction";
 export type { PanoViewLimits } from "./view-limits";
 
-export { hotspotAction, setHotspotAction, projectHotspotTriggers } from "./data/hotspots";
+export {
+  actionCopyIssue,
+  actionReferencesPopup,
+  actionReferencesScene,
+  actionSceneTargets,
+  actionWithoutPopup,
+  actionWithoutScene,
+  hotspotAction,
+  hotspotCustomActions,
+  hotspotLeafActions,
+  projectHotspotTriggers,
+  resolveHotspotAction,
+  retargetActionScenes,
+  setHotspotAction,
+} from "./data/hotspots";
+export type { PanoPlayerSkin, PanoPlayerSkinOverrides, PanoPlayerSkinTemplateId, PanoPlayerMenuEdge, ResolvedPlayerChrome } from "./player-skin";
+export { parsePlayerSkin, resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES } from "./player-skin";
 
 export { parsePanoGeoMap, resolvePanoGeoMapAssets, PANO_GEO_COORDINATE_SYSTEMS } from "./data/geo-map";
 export type { PanoGeoMapDefinition, PanoGeoMapSpot, PanoGeoPosition, PanoGeoCoordinateSystem } from "./data/geo-map";
