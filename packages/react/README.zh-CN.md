@@ -1547,6 +1547,8 @@ export function SphereExample() {
 
 `PanoVideo` 将 2:1 等距圆柱视频映射到与 `Sphere` 相同的内表面球体上。可传单个 `src`，或传含多档质量的 `variants`，以便浏览器选择 mp4 / webm，且控制栏可切换分辨率。切换质量时保留当前时间与播放/暂停状态。
 
+页面隐藏时，查看器暂停全景视频、视频热点和内置弹窗的音视频。返回页面后，查看器仅尝试恢复隐藏前正在播放且仍有效的媒体。浏览器可能要求再次交互才能恢复。旧场景退出时释放其媒体，关闭或卸载查看器时也会释放背景音轨。
+
 默认播放栏挂载在查看器叠加层上，包含播放／暂停、进度、时间、音量、倍速、画质、字幕、VR 与全屏。查看器挂载 `WebVR` 且可进入 VR 时，会显示头显图标。当浏览器允许 `HTMLMediaElement.volume` 时，音量使用垂直滑块，iOS Safari 则提供静音按钮。字幕菜单提供字号与背景不透明度设置。查看器较窄时，倍速、画质与字幕会收入「更多」菜单。
 
 传 `controls={false}` 可隐藏整条播放栏。传入对象可同时配置按钮和外观。所有可用按钮默认启用，可在 `controls.buttons` 中将 `play`、`volume`、`playbackRate`、`quality`、`captions`、`vr` 或 `fullscreen` 设为 `false`，同时隐藏它在「更多」中的入口。例如，`controls={{ buttons: { vr: false, fullscreen: false } }}` 会隐藏 VR 与全屏按钮。
@@ -2417,7 +2419,7 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 </PanoViewer>;
 ```
 
-**每个场景一条音轨** — 传 `sources`（键为 `Scene.id`）和当前的 `sceneId`。省略 `sceneId` 会抛错。切换场景时，若文件变了会按 `fadeMs` 交叉淡化（默认 400 毫秒；`0` 表示立即切换）；若两个场景指向同一文件则连续播放，不重新开始。
+**每个场景一条音轨** — 传 `sources`（键为 `Scene.id`）和当前的 `sceneId`。省略 `sceneId` 会抛错。切换场景时，若文件变了会按 `fadeMs` 交叉淡化，默认 400 毫秒，`0` 表示立即切换。每个组件最多同时保留当前音轨和一条正在淡出的旧音轨。两个场景共用同一文件时，播放保持连续。
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
@@ -2456,7 +2458,7 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 - `loop` — 默认 `true`。
 - `muted` — 默认 `false`。
 - `volume` — 默认 `1`，范围 0–1。
-- `pauseWhenHidden` — 默认 `true`；页面隐藏时暂停。
+- `pauseWhenHidden` — 默认 `true`。页面隐藏时暂停，返回后仅在当前音轨隐藏前正在播放且仍允许播放时恢复。
 - `fadeMs` — 切轨交叉淡化毫秒，默认 `400`；`0` 为硬切。
 - `crossOrigin` — `""` | `"anonymous"` | `"use-credentials"`；省略则不设。
 - `onPlaybackStateChange` — `"playing" | "paused" | "ended" | "blocked"`。
@@ -3278,7 +3280,7 @@ WebGL 和 WebGPU 都支持矩形热点、四角热点和视频封面的抠像。
 
 对于 `blob:` 等没有扩展名的音频地址，可传 `format="mp3"`，或按素材顺序传格式数组。`project.json` 中的音频定义也支持可选 `format` 字段。
 
-`playing` 与 `VideoHotspot` 一样受控。`loop` 默认 `false`，`muted` 默认 `false`，`volume` 默认 `1`，`pauseWhenHidden` 默认 `true`（标签页隐藏时暂停，`playing` 仍为 `true` 时，在标签页恢复可见后继续播放）。首次用户手势会解锁音频；若自动播放被阻止，会报告 `"blocked"`，并在 `playing` 仍为 true 时于下一次指针或按键后重试 `play()`。
+`playing` 与 `VideoHotspot` 一样受控。`loop` 默认 `false`，`muted` 默认 `false`，`volume` 默认 `1`，`pauseWhenHidden` 默认 `true`。标签页重新可见时，仅恢复隐藏前正在播放、仍有效且 `playing` 仍为 `true` 的热点。首次用户手势会解锁音频；若自动播放被阻止，会报告 `"blocked"`，并在 `playing` 仍为 true 时于下一次指针或按键后重试 `play()`。
 
 默认标记在 **停止**（扬声器）与 **播放**（扬声器 + 声波）之间切换。可用 `icon` 自定义停止图标、`playingIcon` 自定义播放图标。只设 `icon` 时两种状态共用该图。`marker={false}` 隐藏标记，仍保留定点声源。整个漫游共用或按场景切换的非空间背景音频请使用 [`BackgroundAudio`](#backgroundaudio)。
 

@@ -45,6 +45,7 @@ export type {
 export {
   PanoOverlay,
   PanoDialogSurfaceContext,
+  MediaLifecycleContext,
   usePanoOverlay,
   usePanoModal,
   PanoOverlayPortalProvider,

@@ -127,6 +127,7 @@ import { PanoQualityContext, PanoQualityTraceBridge } from "./performance/qualit
 import { AdaptiveDpr } from "./performance/adaptive-dpr";
 import type { PanoQualityTrace } from "./performance/quality-trace";
 import { createMediaRecoveryRegistry } from "./media-recovery";
+import { createMediaLifecycle, MediaLifecycleContext } from "./media-lifecycle";
 import { MediaRecoveryContext } from "./media-recovery-context";
 import { PanoEvents } from "./pano-events";
 import { createPanoModalHost } from "./overlay/modal-host";
@@ -490,6 +491,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     }, [compareActive, introEnabled, introHost, sceneLoadProgress]);
     const resumeView = useRef<PanoViewerState | null>(null);
     const mediaRecovery = useMemo(() => createMediaRecoveryRegistry(), []);
+    const mediaLifecycle = useMemo(createMediaLifecycle, []);
+    useLayoutEffect(() => {
+      const doc = rootRef.current?.ownerDocument;
+      if (doc) return mediaLifecycle.attach(doc);
+    }, [mediaLifecycle]);
     const screenshot = useMemo(() => createScreenshotHost(rootRef), []);
     const preserveDisplayedScene = useCallback(() => {
       const runtime = controlsRef.current;
@@ -1168,6 +1174,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                 >
                   <PanoChromeOverlayContext.Provider value={chromeOverlayApi}>
                   <PanoVideoHostContext.Provider value={videoHost}>
+                  <MediaLifecycleContext.Provider value={mediaLifecycle}>
                   <MediaRecoveryContext.Provider value={mediaRecovery}>
                   <PanoFilterHostContext.Provider value={filterHost}>
                   <PanoContextMenuActionsContext.Provider
@@ -1250,6 +1257,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </PanoContextMenuActionsContext.Provider>
                   </PanoFilterHostContext.Provider>
                   </MediaRecoveryContext.Provider>
+                  </MediaLifecycleContext.Provider>
                   </PanoVideoHostContext.Provider>
                   </PanoChromeOverlayContext.Provider>
                 </PanoContextMenuOverlayContext.Provider>
@@ -1287,6 +1295,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
           {hotspotAccessibilityControls}
         </div>
         </div>
+        <MediaLifecycleContext.Provider value={mediaLifecycle}>
         <SpatialHostContext.Provider value={spatialHost}>
         <ScenesHostContext.Provider value={scenesHost}>
         <SceneLoadProgressContext.Provider value={sceneLoadProgress}>
@@ -1317,6 +1326,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         </SceneLoadProgressContext.Provider>
         </ScenesHostContext.Provider>
         </SpatialHostContext.Provider>
+        </MediaLifecycleContext.Provider>
       </div>
     );
   },

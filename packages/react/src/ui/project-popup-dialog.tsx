@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import type { ProjectPopupBlock, ProjectPopupDefinition } from "../data";
+import { MediaLifecycleContext } from "../overlay/pano-overlay";
 import { PanoDialog } from "./dialog";
 
 export type ProjectPopupDialogProps = {
@@ -15,20 +16,51 @@ function PopupMedia({ block, label, onError }: {
   onError?: () => void;
 }) {
   const ref = useRef<HTMLMediaElement | null>(null);
+  const lifecycle = useContext(MediaLifecycleContext);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   useEffect(() => {
     const media = ref.current;
+    if (!media) return;
     // Strict Mode replays cleanup/setup on the same DOM node.
-    if (media && media.getAttribute("src") !== block.src) {
+    if (media.getAttribute("src") !== block.src && !lifecycle?.hasExited()) {
       media.src = block.src;
       media.load();
     }
-    return () => {
-      if (!media) return;
+    let active = true;
+    const onPlay = () => {
+      if (lifecycle?.isHidden() || lifecycle?.hasExited()) media.pause();
+    };
+    media.addEventListener("play", onPlay);
+    const dispose = () => {
+      if (!active) return;
+      active = false;
+      media.removeEventListener("play", onPlay);
       media.pause();
       media.removeAttribute("src");
       media.load();
     };
-  }, [block.src]);
+    const unregister = lifecycle?.register({
+      suspend: () => {
+        const wasPlaying = !media.paused && !media.ended;
+        media.pause();
+        if (wasPlaying) return () => {
+          if (!active) return;
+          void media.play().catch((error: unknown) => {
+            if (active && !(error instanceof DOMException &&
+                (error.name === "AbortError" || error.name === "NotAllowedError"))) {
+              onErrorRef.current?.();
+            }
+          });
+        };
+      },
+      dispose,
+    });
+    return () => {
+      unregister?.();
+      dispose();
+    };
+  }, [block.src, lifecycle]);
   const props = { controls: true, autoPlay: false, preload: "metadata", src: block.src, onError } as const;
   return block.type === "video"
     ? <video {...props} ref={(node) => { ref.current = node; }} playsInline poster={block.poster} aria-label={label} />

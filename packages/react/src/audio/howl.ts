@@ -144,6 +144,7 @@ export function createUnlockingHowl({
         return;
       }
       if (isActive()) {
+        blockedNotified = false;
         removeUnlockListeners();
         onPlay?.();
       }
@@ -162,12 +163,10 @@ export function createUnlockingHowl({
       }
     },
     onplayerror: (soundId, error) => {
-      if (disposed || !isActive()) {
+      if (disposed || !isActive() || !playback.wantsPlaying()) {
         return;
       }
-      if (typeof soundId === "number") {
-        playback.noteSoundId(soundId);
-      }
+      playback.notePlayError(typeof soundId === "number" ? soundId : undefined);
       if (!blockedNotified) {
         blockedNotified = true;
         onPlayError?.(error);
@@ -209,7 +208,7 @@ export function createUnlockingHowl({
   return {
     howl: instance,
     play: () => {
-      if (disposed) {
+      if (disposed || !isActive()) {
         return null;
       }
       return playback.play();
@@ -219,6 +218,8 @@ export function createUnlockingHowl({
         return;
       }
       playback.pause();
+      blockedNotified = false;
+      removeUnlockListeners();
     },
     dispose: () => {
       if (disposed) {

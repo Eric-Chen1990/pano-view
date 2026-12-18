@@ -1,5 +1,71 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createMediaLifecycle } from "../src/media-lifecycle";
+
+function createTestPage() {
+  const window = new EventTarget();
+  const page = Object.assign(new EventTarget(), { hidden: false, defaultView: window });
+  return {
+    document: page as unknown as Document,
+    setHidden(hidden: boolean) {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event("visibilitychange"));
+    },
+    transition(type: "pagehide" | "pageshow", persisted: boolean) {
+      window.dispatchEvent(Object.assign(new Event(type), { persisted }));
+    },
+  };
+}
+
+test("cached navigation resumes only surviving media once the page is visible", () => {
+  const page = createTestPage();
+  const lifecycle = createMediaLifecycle();
+  const detach = lifecycle.attach(page.document);
+  const calls: string[] = [];
+  const register = (name: string) => lifecycle.register({
+    suspend: () => {
+      calls.push(`pause:${name}`);
+      return () => { calls.push(`resume:${name}`); };
+    },
+    dispose: () => { calls.push(`dispose:${name}`); },
+  });
+
+  const unregister = register("old scene");
+  register("global");
+  page.setHidden(true);
+  page.transition("pagehide", true);
+  unregister?.();
+  register("new scene");
+  page.transition("pageshow", true);
+  assert.equal(lifecycle.isHidden(), true);
+  assert.deepEqual(calls, ["pause:old scene", "pause:global"]);
+  page.setHidden(false);
+  page.transition("pageshow", true);
+  assert.deepEqual(calls, ["pause:old scene", "pause:global", "resume:global"]);
+  detach();
+});
+
+test("terminal page exit disposes media once and never resumes it", () => {
+  const page = createTestPage();
+  const lifecycle = createMediaLifecycle();
+  const detach = lifecycle.attach(page.document);
+  const calls: string[] = [];
+  const entry = {
+    suspend: () => () => { calls.push("resume"); },
+    dispose: () => { calls.push("dispose"); },
+  };
+  lifecycle.register(entry);
+  page.setHidden(true);
+  page.transition("pagehide", false);
+  page.transition("pagehide", false);
+  page.setHidden(false);
+  page.transition("pageshow", false);
+  assert.deepEqual(calls, ["dispose"]);
+  assert.equal(lifecycle.hasExited(), true);
+  lifecycle.register(entry);
+  assert.deepEqual(calls, ["dispose", "dispose"]);
+  detach();
+});
 import {
   applyHowlRecovery,
   applyVideoRecovery,

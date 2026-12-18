@@ -1,6 +1,6 @@
 import { getTextureAnisotropy, fitImageTexture } from "../renderer-capabilities";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Howler, type Howl } from "howler";
+import { Howler } from "howler";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   CanvasTexture,
@@ -13,7 +13,8 @@ import {
   TextureLoader,
   Vector3,
 } from "three";
-import { createUnlockingHowl, getAudioPanningModel, sourceList } from "../audio/howl";
+import { createUnlockingHowl, getAudioPanningModel, sourceList, type UnlockingHowlHandle } from "../audio/howl";
+import { MediaLifecycleContext } from "../media-lifecycle";
 import { usePanoMediaActivationIntent } from "../media-activation";
 import { applyHowlRecovery } from "../media-recovery";
 import { MediaRecoveryContext } from "../media-recovery-context";
@@ -260,8 +261,9 @@ function useAudioHowl({
   | "format"
 >) {
   const mediaRecovery = useContext(MediaRecoveryContext);
-  const [howl, setHowl] = useState<Howl | null>(null);
-  const howlRef = useRef<Howl | null>(null);
+  const lifecycle = useContext(MediaLifecycleContext);
+  const [loadedHandle, setLoadedHandle] = useState<UnlockingHowlHandle | null>(null);
+  const revision = useRef(0);
   const playingRef = useRef(playing);
   const pauseWhenHiddenRef = useRef(pauseWhenHidden);
   const loopRef = useRef(loop ?? false);
@@ -282,10 +284,11 @@ function useAudioHowl({
 
   useEffect(() => {
     const sources = sourcesKey.length > 0 ? sourcesKey.split("\0") : [];
-    setHowl(null);
-    if (sources.length === 0) return;
+    setLoadedHandle(null);
+    if (sources.length === 0 || lifecycle?.hasExited()) return;
 
     let active = true;
+    let recoveryTimer: number | undefined;
     const handle = createUnlockingHowl({
       src: sources,
       format: formatsKey ? formatsKey.split("\0") : undefined,
@@ -295,15 +298,12 @@ function useAudioHowl({
       onLoad: (loaded) => {
         const recovery = mediaRecovery?.peek(`audio-hotspot:${id}`);
         if (recovery) applyHowlRecovery(loaded, recovery);
-        window.setTimeout(() => mediaRecovery?.clear(`audio-hotspot:${id}`), 0);
-        if (active) {
-          howlRef.current = loaded;
-          setHowl(loaded);
-        }
+        if (recovery) recoveryTimer = window.setTimeout(() => mediaRecovery?.clear(`audio-hotspot:${id}`), 0);
+        if (active) setLoadedHandle(handle);
       },
       isActive: () => active,
       shouldRetryPlay: () =>
-        playingRef.current && !(pauseWhenHiddenRef.current && document.hidden),
+        playingRef.current && !(pauseWhenHiddenRef.current && lifecycle?.isHidden()),
       onEnded: () => {
         onPlaybackStateChangeRef.current?.("ended");
         onEndedRef.current?.();
@@ -324,8 +324,8 @@ function useAudioHowl({
     });
     const unregister = mediaRecovery?.register({
       capture: () => {
-        const current = howlRef.current;
-        if (!current) return null;
+        const current = handle.howl;
+        if (current.state() !== "loaded") return null;
         const time = current.seek();
         const rate = current.rate();
         const level = current.volume();
@@ -339,22 +339,37 @@ function useAudioHowl({
         };
       },
     });
-    return () => {
-      unregister?.();
+    const dispose = () => {
+      if (!active) return;
       active = false;
+      window.clearTimeout(recoveryTimer);
+      unregister?.();
       handle.dispose();
-      howlRef.current = null;
     };
-  }, [crossOrigin, id, mediaRecovery, sourcesKey, formatsKey, spatialAudio]);
-  useEffect(() => {
-    howlRef.current = howl;
-  }, [howl]);
+    const unregisterLifecycle = lifecycle?.register({
+      suspend: () => {
+        if (!pauseWhenHiddenRef.current) return;
+        const wasPlaying = handle.howl.playing();
+        const pausedAt = ++revision.current;
+        handle.pause();
+        if (wasPlaying) return () => {
+          if (active && revision.current === pausedAt && playingRef.current) handle.play();
+        };
+      },
+      dispose,
+    });
+    return () => {
+      unregisterLifecycle?.();
+      dispose();
+    };
+  }, [crossOrigin, id, lifecycle, mediaRecovery, sourcesKey, formatsKey, spatialAudio]);
+  const howl = loadedHandle?.howl;
 
   useEffect(() => {
     howl?.loop(loop ?? false);
   }, [howl, loop]);
 
-  return howl;
+  return { howl, handle: loadedHandle, revision };
 }
 
 export function AudioHotspot({
@@ -386,7 +401,8 @@ export function AudioHotspot({
   const camera = useThree((state) => state.camera);
   const xr = useThree((state) => state.gl.xr);
   const xrAudioPose = useContext(WebVRRuntimeContext)?.xrAudioPose;
-  const howl = useAudioHowl({
+  const lifecycle = useContext(MediaLifecycleContext);
+  const { howl, handle, revision } = useAudioHowl({
     crossOrigin,
     id,
     loop,
@@ -406,8 +422,6 @@ export function AudioHotspot({
   const markerTexture = playing
     ? playingIconTexture ?? stoppedIconTexture ?? speakerTextures.playing
     : stoppedIconTexture ?? speakerTextures.stopped;
-  const playingRef = useRef(playing);
-  playingRef.current = playing;
   const correction = useContext(HotspotLevelCorrectionContext);
   const { yaw, pitch } = toLeveledPanoPosition(anchorProps.position, correction);
   const source = useMemo(() => panoPositionToVector3(
@@ -470,37 +484,18 @@ export function AudioHotspot({
   }, [audio, camera, howl, spatialAudio, xr, xrAudioPose]);
 
   useEffect(() => {
-    if (!howl || howl.state() !== "loaded") return;
-    if (!playing || (pauseWhenHidden && document.hidden)) {
-      howl.pause();
+    if (!playing) {
+      revision.current++;
+      handle?.pause();
       return;
     }
+    if (!handle || (pauseWhenHidden && lifecycle?.isHidden())) return;
     syncAudio();
-    if (!howl.playing()) howl.play();
-  }, [howl, pauseWhenHidden, playing, syncAudio]);
-
-  useEffect(() => {
-    if (!howl || !pauseWhenHidden) {
-      return;
-    }
-    const handleVisibility = () => {
-      if (document.hidden) {
-        howl.pause();
-        return;
-      }
-      if (playingRef.current && !howl.playing()) {
-        syncAudio();
-        howl.play();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [howl, pauseWhenHidden, syncAudio]);
+    handle.play();
+  }, [handle, lifecycle, pauseWhenHidden, playing, revision, syncAudio]);
 
   useFrame(() => {
-    if (playing && !(pauseWhenHidden && document.hidden)) syncAudio();
+    if (playing && !(pauseWhenHidden && lifecycle?.isHidden())) syncAudio();
   });
 
   return (

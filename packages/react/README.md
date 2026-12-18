@@ -1639,6 +1639,13 @@ export function SphereExample() {
 browser can pick mp4 / webm and the control bar can switch resolution. Changing
 quality keeps the current time and play/pause state.
 
+When the page is hidden, the viewer pauses panorama video, video hotspots, and
+its built-in popup media. When the page is visible again, it tries to resume
+only media that was playing before it hid and still belongs to the viewer.
+Browser playback restrictions may require another interaction. A scene change
+releases the previous scene's media when it leaves the viewer. Closing or
+unmounting the viewer also releases its background tracks.
+
 A default playback bar is mounted on the viewer overlay: play/pause, seek, time,
 volume, speed, resolution, captions, VR, and fullscreen. The VR button appears
 when the viewer mounts `WebVR` and a VR mode is available. Volume is a hover (or tap)
@@ -2701,8 +2708,9 @@ import { BackgroundAudio, PanoViewer, Scenes } from "@ericchen1990/pano-view";
 
 **A different track per scene** — pass `sources` (keys are `Scene.id`) and the
 current `sceneId`. Omitting `sceneId` throws. When the file changes, playback
-crossfades over `fadeMs` (default 400 ms; `0` is a hard cut). When two scenes
-point at the same file, playback continues without restarting.
+crossfades over `fadeMs` (default 400 ms; `0` is a hard cut). Only the current
+track and one outgoing track can overlap. When two scenes point at the same
+file, playback continues without restarting.
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
@@ -2745,7 +2753,7 @@ For a sound attached to a point in the panorama that pans with the view, use
 - `loop` — default `true`.
 - `muted` — default `false`.
 - `volume` — default `1`, range 0–1.
-- `pauseWhenHidden` — default `true`; pauses while the page is hidden.
+- `pauseWhenHidden` — default `true`. Pauses while the page is hidden and resumes the current track if it was playing and playback is still enabled.
 - `fadeMs` — crossfade milliseconds when the resolved track changes, default `400`; `0` is a hard cut.
 - `crossOrigin` — `""` | `"anonymous"` | `"use-credentials"`; omit to leave unset.
 - `onPlaybackStateChange` — `"playing" | "paused" | "ended" | "blocked"`.
@@ -3838,8 +3846,9 @@ streaming to retain stereo panning.
 For extensionless sources such as `blob:` URLs, pass `format="mp3"` (or an array of container hints in source order). The optional `format` field is also supported by audio definitions in `project.json`.
 
 `playing` is controlled like `VideoHotspot`. `loop` defaults to `false`,
-`muted` to `false`, `volume` to `1`, and `pauseWhenHidden` to `true` (pause
-when the tab is hidden, resume if `playing` is still true). A first user
+`muted` to `false`, `volume` to `1`, and `pauseWhenHidden` to `true`. It
+resumes on return only if it was playing when the tab was hidden and `playing`
+is still true. A first user
 gesture unlocks audio; if autoplay is blocked, the hotspot reports
 `"blocked"` and retries `play()` after the next pointer or key event while
 `playing` remains true.
