@@ -8,9 +8,12 @@ import {
   loadSceneFromJson,
   parsePanoProject,
   loadPanoProject,
+  isLazyPanoProject,
+  projectNeighborSceneIds,
   PanoDataError,
   type ViewerConfig,
   type ProjectHotspotDefinition,
+  type LazyPanoProject,
 } from "../src/data";
 import { resolveRelativeTileUrl } from "../src/tile/multires";
 
@@ -691,5 +694,171 @@ test("project loading bounds concurrency, cancels in flight and stops scheduling
       requestInit: { signal: controller.signal },
     }),
     errorCode("ABORTED")
+  );
+});
+
+test("lazy mode indexes large projects without fetching scene descriptions", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return json({ schemaVersion: 1, ...cube });
+  });
+  const definition = {
+    schemaVersion: 1 as const,
+    initialSceneId: "42",
+    scenes: Array.from({ length: 1000 }, (_, i) => ({
+      id: String(i),
+      title: `Scene ${i}`,
+      source: { viewerUrl: `${i}/viewer.json` },
+      hotspots: i === 42
+        ? [{
+            id: "to-next",
+            type: "graphic" as const,
+            position,
+            graphic: { kind: "arrow" as const },
+            action: { type: "scene" as const, sceneId: "43" },
+          }]
+        : undefined,
+    })),
+  };
+  const project = await loadPanoProject(definition, {
+    baseUrl: "https://cdn.test/",
+    mode: "lazy",
+  });
+  assert.ok(isLazyPanoProject(project));
+  assert.equal(calls, 0);
+  assert.equal(project.sceneIndex.length, 1000);
+  assert.equal(project.initialSceneId, "42");
+  assert.equal(project.sceneIndex[42]?.title, "Scene 42");
+  assert.equal(project.getLoadedScene("42"), undefined);
+
+  const loaded = await project.loadScene("42");
+  assert.equal(calls, 1);
+  assert.equal(loaded.scene.id, "42");
+  assert.equal(project.getLoadedScene("42"), loaded);
+  assert.deepEqual(project.neighborSceneIds("42"), ["43"]);
+  assert.deepEqual(projectNeighborSceneIds(project, "0"), ["1"]);
+});
+
+test("lazy mode isolates scene failures and retries without caching errors", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    calls++;
+    const url = String(input);
+    if (url.includes("/bad/")) return new Response("missing", { status: 404 });
+    return json({ schemaVersion: 1, ...cube });
+  });
+  const definition = {
+    schemaVersion: 1 as const,
+    scenes: [
+      { id: "ok", source: { viewerUrl: "ok/viewer.json" } },
+      { id: "bad", source: { viewerUrl: "bad/viewer.json" } },
+      {
+        id: "broken-config",
+        source: {
+          viewerConfig: { type: "tile", multires: "nope" } as unknown as ViewerConfig,
+        },
+      },
+    ],
+  };
+  const project = await loadPanoProject(definition, {
+    baseUrl: "https://cdn.test/",
+    mode: "lazy",
+  }) as LazyPanoProject;
+  const ok = await project.loadScene("ok");
+  assert.equal(ok.scene.id, "ok");
+  await assert.rejects(
+    project.loadScene("bad"),
+    (error: unknown) =>
+      error instanceof PanoDataError &&
+      error.code === "HTTP_ERROR" &&
+      error.sceneId === "bad"
+  );
+  assert.equal(project.getLoadedScene("bad"), undefined);
+  await assert.rejects(project.loadScene("broken-config"), errorCode("INVALID_CONFIG"));
+  assert.equal(calls, 2);
+
+  const recovered = await project.loadScene("ok");
+  assert.equal(recovered.scene.id, "ok");
+  assert.equal(calls, 2);
+});
+
+test("lazy mode merges in-flight requests and bounds background concurrency", async (t) => {
+  let running = 0;
+  let peak = 0;
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    running++;
+    peak = Math.max(peak, running);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    running--;
+    return json({ schemaVersion: 1, ...cube });
+  });
+  const definition = {
+    schemaVersion: 1 as const,
+    scenes: Array.from({ length: 6 }, (_, i) => ({
+      id: String(i),
+      source: { viewerUrl: `${i}/viewer.json` },
+    })),
+  };
+  const project = await loadPanoProject(definition, {
+    baseUrl: "https://cdn.test/",
+    mode: "lazy",
+  }) as LazyPanoProject;
+
+  const first = project.loadScene("0");
+  const duplicate = project.loadScene("0");
+  const background = Array.from({ length: 5 }, (_, i) =>
+    project.loadScene(String(i + 1), { priority: "background" })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(calls, 3);
+  assert.ok(peak <= 3);
+
+  const [a, b, ...rest] = await Promise.all([first, duplicate, ...background]);
+  assert.equal(a.scene.id, "0");
+  assert.equal(b.scene.id, "0");
+  assert.equal(rest.length, 5);
+  assert.equal(calls, 6);
+  assert.ok(peak <= 3);
+});
+
+test("lazy index keeps shared validation strict while deferring scene bodies", async () => {
+  const invalidEntry = {
+    schemaVersion: 1 as const,
+    initialSceneId: "missing",
+    scenes: [{ id: "a", source: { viewerUrl: "a/viewer.json" } }],
+  };
+  await assert.rejects(
+    loadPanoProject(invalidEntry, { baseUrl: "https://cdn.test/", mode: "lazy" }),
+    errorCode("INVALID_REFERENCE")
+  );
+
+  const withBadHotspot = {
+    schemaVersion: 1 as const,
+    scenes: [{
+      id: "a",
+      source: { viewerConfig: cube },
+      hotspots: [{
+        id: "link",
+        type: "graphic" as const,
+        position,
+        graphic: { kind: "arrow" as const },
+        action: { type: "scene" as const, sceneId: "missing" },
+      }],
+    }],
+  };
+  const project = await loadPanoProject(withBadHotspot, {
+    baseUrl: "https://cdn.test/",
+    mode: "lazy",
+  }) as LazyPanoProject;
+  assert.equal(project.sceneIndex.length, 1);
+  await assert.rejects(
+    project.loadScene("a"),
+    (error: unknown) =>
+      error instanceof PanoDataError &&
+      error.code === "INVALID_REFERENCE" &&
+      error.sceneId === "a"
   );
 });

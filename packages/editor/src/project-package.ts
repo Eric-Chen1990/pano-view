@@ -294,6 +294,7 @@ export async function buildProjectPackage(
         ({ config, baseUrl } = await local.source(scene.source));
         previewUrl = new URL(config.previewUrl, baseUrl).href;
       } else {
+        const { mode: _mode, ...requestOptions } = options;
         const loaded = (
           await loadPanoProject(
             {
@@ -301,7 +302,8 @@ export async function buildProjectPackage(
               scenes: [{ id: scene.id, source: scene.source }],
             },
             {
-              ...options,
+              ...requestOptions,
+              mode: "eager",
               baseUrl: projectRoot(options.baseUrl),
               requestInit: { ...options.requestInit, signal },
             },

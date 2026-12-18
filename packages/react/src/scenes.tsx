@@ -140,6 +140,12 @@ export type SceneTransitionErrorEvent = {
 export type ScenesProps = {
   scenes: readonly Scene[];
   /**
+   * Full navigation catalog for `setScene` / `nextScene` / `previousScene` /
+   * `getSceneIds`. Defaults to the ids in `scenes`. Use this when renderable
+   * scenes are a loaded subset of a larger project.
+   */
+  navigationSceneIds?: readonly string[];
+  /**
    * Controlled scene id. When provided, the parent owns the active scene.
    * Imperative `setScene` / `nextScene` / `previousScene` will call
    * `onActiveSceneIdChange` so the parent can update its state.
@@ -1221,13 +1227,19 @@ export function Scenes({
   activeSceneId: controlledId,
   defaultActiveSceneId,
   onActiveSceneIdChange,
+  navigationSceneIds,
   scenes,
   ...rest
 }: ScenesProps) {
   const phaseRef = useRef<Phase>("idle");
   const isTransitioning = useCallback(() => phaseRef.current !== "idle", []);
   const { resolvedId, requestSceneChange } = useSceneSelection({
-    scenes, controlledId, defaultActiveSceneId, onActiveSceneIdChange, isTransitioning,
+    scenes,
+    navigationSceneIds,
+    controlledId,
+    defaultActiveSceneId,
+    onActiveSceneIdChange,
+    isTransitioning,
   });
 
   return (

@@ -9,13 +9,21 @@ export type {
   SceneFromViewerConfigOptions,
   LoadSceneFromJsonOptions,
 } from "./data/viewer";
-export { parsePanoProject, loadPanoProject } from "./data/project";
+export {
+  parsePanoProject,
+  loadPanoProject,
+  isLazyPanoProject,
+  projectNeighborSceneIds,
+} from "./data/project";
 export type {
   PanoProjectDefinition,
   PanoProjectSceneDefinition,
   LoadedPanoProject,
   LoadedProjectScene,
   LoadPanoProjectOptions,
+  LazyPanoProject,
+  LazyPanoProjectSceneIndex,
+  LoadLazySceneOptions,
 } from "./data/project";
 export type { ProjectHotspotDefinition, ProjectHotspotAction, ProjectHotspotTrigger, ProjectCustomHotspotAction, JsonObject, JsonValue, HotspotSizing, HotspotSizingOptions } from "./data/hotspots";
 export { parseHotspotSizing } from "./data/hotspots";

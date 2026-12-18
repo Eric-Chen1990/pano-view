@@ -174,7 +174,9 @@ Deploy this `project.json`, both panorama output directories and your React app 
 
 `source` must contain exactly one of `viewerUrl` or inline `viewerConfig`; optional `baseUrl` overrides panorama assets for that scene. `title`, `initialView` and `hotspots` are optional. The first scene is the default initial scene. Scene IDs must be unique, hotspot IDs unique within a scene, and scene-action targets must exist.
 
-`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It does not preload every texture. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`:
+`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It does not preload every texture. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`.
+
+For tours with hundreds or thousands of scenes, pass `{ mode: "lazy" }`. The call still reads the full `project.json` and validates shared fields (schema, scene ids, entry scene, map, popups), but defers each scene body, hotspot references, and `viewer.json` fetch until that scene is needed. The result is a `LazyPanoProject` with `sceneIndex`, `loadScene(id)`, and `neighborSceneIds(id)`. `ProjectScenes` accepts either project type: it loads the active scene on demand, keeps the current view when a target description fails, retries when the same id is requested again, and after `onSceneReady` prefetches at most two neighbor descriptions (hotspot jump targets first, otherwise list neighbors). Prefetch does not download panorama textures. Inline `viewerConfig` values still travel inside `project.json`, so very large embedded configs keep the manifest heavy even in lazy mode.
 
 ```tsx
 import { useEffect, useState } from "react";

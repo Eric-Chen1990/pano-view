@@ -170,7 +170,9 @@ export function DatabaseTour({ project }: { project: LoadedPanoProject }) {
 
 `source` 必须在 `viewerUrl` 与内嵌 `viewerConfig` 中二选一，可加 `baseUrl` 覆盖该场景的全景资源根目录。`title`、`initialView`、`hotspots` 可省略。未指定 `initialSceneId` 时使用第一项。场景 ID 全项目唯一，热点 ID 在各场景内唯一，跳转目标必须存在。
 
-`loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`：
+`loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`。
+
+场景数达到数百或上千时，可传 `{ mode: "lazy" }`。该模式仍会读取完整 `project.json` 并严格校验共享字段（schema、场景 ID、入口、地图、弹窗），但把各场景正文、热点引用和 `viewer.json` 请求推迟到真正需要时。返回 `LazyPanoProject`，提供 `sceneIndex`、`loadScene(id)` 与 `neighborSceneIds(id)`。`ProjectScenes` 同时接受两种项目类型：按需加载当前场景，目标描述失败时保留当前画面，再次请求同一 ID 可重试；在 `onSceneReady` 后最多预取两个相邻场景描述（优先热点跳转目标，否则取列表前后项）。预取不会下载全景纹理。内嵌 `viewerConfig` 仍随 `project.json` 下发，因此超大内嵌配置即使在 lazy 模式下也会让清单保持庞大。
 
 ```tsx
 import { useEffect, useState } from "react";
