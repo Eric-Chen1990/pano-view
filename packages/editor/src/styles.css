@@ -223,7 +223,8 @@
   /* Defaults live in CSS so container queries can override without fighting inline styles. */
   --pne-library-width: 252px;
   --pne-inspector-width: 286px;
-  --pne-dock-height: 52px;
+  --pne-dock-height: 68px;
+  --pne-appearance-cover: 0px;
   --pne-sheet-max-height: min(58%, 420px);
   position: relative;
   flex: 1;
@@ -233,6 +234,8 @@
     48px var(--pne-library-width) 4px minmax(0, 1fr) 4px var(--pne-inspector-width);
 }
 .pne-icon-rail {
+  position: relative;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -289,6 +292,21 @@
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
+}
+.pne-icon-rail [data-tip]:hover::after,
+.pne-icon-rail [data-tip]:focus-visible::after {
+  top: 50%;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.pne-collapse-left {
+  transform: rotate(180deg);
+}
+.pne-collapse-down {
+  transform: rotate(90deg);
+}
+.pne-collapse-up {
+  transform: rotate(-90deg);
 }
 .pne-tour-ruler {
   width: 100%;
@@ -1178,10 +1196,31 @@
   grid-template-columns: 48px minmax(0, 0px) minmax(0, 0px) minmax(0, 1fr) minmax(0, 0px) minmax(0, 0px);
 }
 .pne-workspace[data-library="closed"] .pne-library-sidebar,
-.pne-workspace[data-inspector="closed"] .pne-inspector {
+.pne-workspace[data-inspector="closed"] .pne-inspector,
+.pne-workspace[data-library="closed"] .pne-splitter[data-side="library"],
+.pne-workspace[data-inspector="closed"] .pne-splitter[data-side="inspector"] {
   visibility: hidden;
   overflow: hidden;
   pointer-events: none;
+}
+.pne-root .pne-workspace[data-focus="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.pne-root .pne-workspace[data-focus="true"] .pne-center {
+  grid-column: 1;
+  grid-row: 1;
+}
+.pne-root .pne-workspace[data-focus="true"] :is(
+  .pne-icon-rail,
+  .pne-library-sidebar,
+  .pne-inspector,
+  .pne-splitter,
+  .pne-dock,
+  .pne-panel-restore,
+  .pne-sheet-dismiss
+) {
+  display: none;
 }
 @container pano-editor (max-width: 950px) {
   .pne-wide-only {
@@ -1251,6 +1290,12 @@
     overscroll-behavior: contain;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+  .pne-workspace[data-sheet="library"][data-library-mode="appearance"] {
+    --pne-appearance-cover: min(46%, 320px);
+  }
+  .pne-workspace[data-sheet="library"][data-library-mode="appearance"] .pne-library-sidebar {
+    max-height: var(--pne-appearance-cover);
+  }
   .pne-workspace[data-sheet="library"] .pne-library-sidebar,
   .pne-workspace[data-sheet="inspector"] .pne-inspector {
     display: flex;
@@ -1298,7 +1343,7 @@
     display: grid;
     grid-column: 1;
     grid-row: 2;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
     min-height: var(--pne-dock-height);
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
@@ -1595,7 +1640,152 @@
   background: #061316;
 }
 .pne-timeline[data-open="false"] {
+  position: absolute;
+  z-index: 6;
+  right: 12px;
+  bottom: 12px;
+  width: auto;
   height: auto;
+  border: 0;
+  background: transparent;
+}
+.pne-timeline-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--pne-border);
+  border-radius: 4px;
+  background: rgb(8 20 24 / 88%);
+  color: var(--pne-text);
+}
+.pne-timeline[data-open="false"] [data-tip]:hover::after,
+.pne-timeline[data-open="false"] [data-tip]:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.pne-panel-restore {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--pne-border);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+  background: var(--pne-panel);
+  color: var(--pne-text);
+}
+.pne-panel-restore[data-tip]:hover::after,
+.pne-panel-restore[data-tip]:focus-visible::after {
+  top: 50%;
+  left: auto;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.pne-skin-panel .pne-hint {
+  padding: 0;
+  line-height: 1.5;
+}
+.pne-skin-panel input[type="color"] {
+  width: 100%;
+  height: 40px;
+  padding: 4px;
+  cursor: pointer;
+}
+.pne-skin-sample {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+.pne-skin-sample[data-edge="bottom"] {
+  right: 12px;
+  bottom: calc(12px + var(--pne-appearance-cover, 0px));
+  left: 12px;
+  justify-content: center;
+}
+.pne-skin-sample[data-edge="top"] {
+  top: 12px;
+  right: 12px;
+  left: 12px;
+  justify-content: center;
+}
+.pne-skin-sample[data-edge="left"] {
+  top: 12px;
+  bottom: calc(12px + var(--pne-appearance-cover, 0px));
+  left: 12px;
+  align-items: center;
+}
+.pne-skin-sample[data-edge="right"] {
+  top: 12px;
+  right: 12px;
+  bottom: calc(12px + var(--pne-appearance-cover, 0px));
+  align-items: center;
+}
+.pne-skin-sample-menu {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+}
+.pne-skin-sample-menu[data-vertical="true"] {
+  flex-direction: column;
+}
+.pne-skin-sample-menu span,
+.pne-skin-sample-toggle {
+  display: grid;
+  place-items: center;
+  min-width: 72px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+.pne-skin-note {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 12px;
+  max-width: min(280px, calc(100% - 24px));
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--pne-border);
+  border-radius: 4px;
+  background: rgb(8 20 24 / 88%);
+  color: var(--pne-text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.pne-skin-note strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.pne-skin-note[data-place="bottom"] {
+  top: auto;
+  bottom: calc(12px + var(--pne-appearance-cover, 0px));
+}
+.pne-skin-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  height: 100%;
+  padding: 24px;
+}
+.pne-skin-empty .pne-skin-sample {
+  position: static;
+}
+.pne-skin-empty .pne-hint {
+  max-width: 360px;
+  padding: 0;
+  text-align: center;
 }
 .pne-timeline-resize {
   height: 6px;

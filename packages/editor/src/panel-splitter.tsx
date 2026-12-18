@@ -19,6 +19,7 @@ export function PanelSplitter({
   label,
   onChange,
   applyCssVars = true,
+  interactive = true,
 }: {
   side: "library" | "inspector";
   value: number;
@@ -30,6 +31,8 @@ export function PanelSplitter({
   onChange: (width: number) => void;
   /** When false, clear the inline override so container-query defaults apply. */
   applyCssVars?: boolean;
+  /** Closed panels and focus mode must not leave a focusable separator. */
+  interactive?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<
@@ -112,7 +115,8 @@ export function PanelSplitter({
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
-      tabIndex={0}
+      tabIndex={interactive ? 0 : -1}
+      aria-hidden={interactive ? undefined : true}
       data-dragging={dragging ? "true" : undefined}
       data-side={side}
       onPointerDown={pointerDown}

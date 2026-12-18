@@ -193,6 +193,25 @@ export function IconMap(props: IconProps) {
   );
 }
 
+export function IconAppearance(props: IconProps) {
+  return (
+    <svg {...icon({ ...props, width: 16, height: 16 })}>
+      <circle cx="8" cy="9" r="3" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="16" cy="13" r="2" />
+      <circle cx="10" cy="16" r="2" />
+    </svg>
+  );
+}
+
+export function IconFocus(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+    </svg>
+  );
+}
+
 export function IconUp(props: IconProps) {
   return (
     <svg {...icon(props)}>

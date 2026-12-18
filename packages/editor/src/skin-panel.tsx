@@ -51,8 +51,10 @@ export function PlayerSkinPanel({
     onChange(withOverride(skin, next));
   };
   return (
-    <details className="pne-fields">
-      <summary>{t("Player appearance")}</summary>
+    <div className="pne-fields pne-skin-panel">
+      <p className="pne-hint">
+        {t("These settings change the player shown to visitors. They do not change the editor theme or hotspot styles. Use Preview to try visitor actions.")}
+      </p>
       <label>
         {t("Template")}
         <select
@@ -112,7 +114,7 @@ export function PlayerSkinPanel({
               ))}
             </select>
           </label>
-          <label>
+          <label className="pne-check">
             <input
               type="checkbox"
               checked={overrides?.menuExpanded ?? true}
@@ -123,6 +125,6 @@ export function PlayerSkinPanel({
           <button type="button" onClick={() => onChange({ template: skin.template })}>{t("Restore template defaults")}</button>
         </>
       ) : null}
-    </details>
+    </div>
   );
 }

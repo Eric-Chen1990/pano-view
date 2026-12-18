@@ -91,6 +91,8 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   activeSceneId?: string;
   selectedHotspotId?: string;
   suspended: boolean;
+  /** Hide the timeline without forgetting whether it was open. */
+  hidden?: boolean;
   rehearsalRef: RefObject<RehearsalFrame | null>;
   viewerRef: RefObject<PanoViewerHandle | null>;
   onChange: (project: PanoProjectDefinition) => void;
@@ -106,6 +108,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   activeSceneId,
   selectedHotspotId,
   suspended,
+  hidden = false,
   rehearsalRef,
   viewerRef,
   onChange,
@@ -189,6 +192,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     project,
     activeSceneId,
     suspended,
+    hidden,
     t,
     viewerRef,
     onChange,
@@ -198,7 +202,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     onSelectionChange,
   });
   api.current = {
-    time, playing, open, pps, hasTour, schedule, localSpan, detailOrigin, project, activeSceneId, suspended, t,
+    time, playing, open, pps, hasTour, schedule, localSpan, detailOrigin, project, activeSceneId, suspended, hidden, t,
     viewerRef, onChange, onEnd, onActivateScene, onSelectHotspot, onSelectionChange,
   };
 
@@ -216,7 +220,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     const localTime = follow ? location?.localTime ?? current.time : 0;
     const previous = rehearsalRef.current ?? emptyRehearsal();
     rehearsalRef.current = {
-      enabled: current.open && !current.suspended,
+      enabled: current.open && !current.hidden && !current.suspended,
       sceneId,
       localTime,
       applyView,
@@ -314,8 +318,14 @@ export const TourTimeline = forwardRef<TimelineHandle, {
 
   useEffect(() => {
     if (dragRef.current?.kind === "playhead") return;
+    if (hidden) {
+      if (playing) setPlaying(false);
+      viewerRef.current?.getVideo()?.pause();
+      writeFrame(false, false, false);
+      return;
+    }
     writeFrame(false, false, playing);
-  }, [time, open, suspended, project, activeSceneId, mediaDurations, playing]);
+  }, [time, open, suspended, hidden, project, activeSceneId, mediaDurations, playing]);
 
   const selectionCallback = useRef(onSelectionChange);
   selectionCallback.current = onSelectionChange;
@@ -630,11 +640,29 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     onChange(setHotspotTimeRange(project, sceneId, hotspotId, undefined));
   };
 
+  if (hidden) return null;
+  if (!open) {
+    return (
+      <section className="pne-timeline" data-open="false" aria-label={t("Timeline")}>
+        <button
+          type="button"
+          className="pne-timeline-restore"
+          aria-expanded={false}
+          aria-label={t("Show timeline")}
+          data-tip={t("Show timeline")}
+          onClick={() => setOpen(true)}
+        >
+          <IconChevron className="pne-collapse-up" />
+          {t("Show timeline")}
+        </button>
+      </section>
+    );
+  }
   return (
     <section
       className="pne-timeline"
-      data-open={open ? "true" : "false"}
-      style={open ? { height } : undefined}
+      data-open="true"
+      style={{ height }}
       aria-label={t("Timeline")}
     >
       {open ? <div
@@ -661,12 +689,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         <button
           type="button"
           className="pne-icon-button"
-          aria-pressed={open}
-          aria-label={t(open ? "Hide timeline" : "Show timeline")}
-          data-tip={t(open ? "Hide timeline" : "Show timeline")}
-          onClick={() => setOpen((value) => !value)}
+          aria-expanded={true}
+          aria-label={t("Hide timeline")}
+          data-tip={t("Hide timeline")}
+          onClick={() => setOpen(false)}
         >
-          <IconChevron className="pne-scene-chevron" data-expanded={open} />
+          <IconChevron className="pne-collapse-down" />
         </button>
         <div className="pne-timeline-group" role="group" aria-label={t("Playback")}>
           <button

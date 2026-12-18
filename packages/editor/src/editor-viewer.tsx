@@ -53,7 +53,7 @@ import { SceneSources, projectRoot } from "./sources";
 import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { sceneStartingView, type HotspotGeometryPatch } from "./document";
-import { PlayerChrome, playerChromeStyle } from "./player-chrome";
+import { AppearanceSample, PlayerChrome, playerChromeStyle } from "./player-chrome";
 import { HotspotLayer } from "./hotspot-layer";
 import type { PanoEditorProps } from "./types";
 import type { Translate } from "./i18n";
@@ -173,6 +173,8 @@ export function EditorViewer({
   t,
   rehearsalRef,
   previewChrome,
+  appearancePreview = false,
+  onAppearanceScene,
 }: {
   project: PanoProjectDefinition;
   local?: LocalFiles;
@@ -227,6 +229,9 @@ export function EditorViewer({
   t: Translate;
   rehearsalRef?: RefObject<RehearsalFrame | null>;
   previewChrome?: ReactNode;
+  /** Show player chrome in the editing view without visitor actions. */
+  appearancePreview?: boolean;
+  onAppearanceScene?: (sceneId: string) => void;
 }) {
   const [popupSelection, setPopupSelection] = useState<{ id?: string; sceneId?: string; preview: boolean }>({ sceneId: activeId, preview });
   if (popupSelection.sceneId !== activeId || popupSelection.preview !== preview)
@@ -558,6 +563,14 @@ export function EditorViewer({
         </div>
       ) : null}
       {!viewerSceneId ? (
+        appearancePreview && !project.scenes.length ? (
+          <AppearanceSample
+            skin={project.skin}
+            label={t("Style sample")}
+            reason={t("Add a scene from Scenes to start. Player appearance is saved with the project and does not add sample scenes.")}
+            floating={false}
+          />
+        ) : (
         <p className="pne-empty" role="status">
           {t(
             errors.some((message) => message.startsWith(`${activeId}:`))
@@ -567,6 +580,7 @@ export function EditorViewer({
                 : "Select a scene to begin",
           )}
         </p>
+        )
       ) : (
         <ViewerBoundary key={sourceKey} sceneId={activeId}>
           <PanoUiTranslationProvider translate={t}>
@@ -574,7 +588,7 @@ export function EditorViewer({
             ref={viewerRef}
             className="pne-viewer"
             renderer={options.renderer}
-            style={preview ? playerChromeStyle(project.skin) : undefined}
+            style={preview || appearancePreview ? playerChromeStyle(project.skin) : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
             controls={
@@ -705,6 +719,22 @@ export function EditorViewer({
                   activeSceneId={viewerSceneId}
                   onSelectScene={onActive}
                 />
+              ) : null}
+              {appearancePreview && viewerSceneId ? (
+                runtime.loaded.scenes.length > 1 ? (
+                  <PlayerChrome
+                    project={runtime.loaded}
+                    activeSceneId={viewerSceneId}
+                    onSelectScene={onAppearanceScene ?? onActive}
+                    avoidCover
+                  />
+                ) : (
+                  <AppearanceSample
+                    skin={project.skin}
+                    label={t("Style sample")}
+                    reason={t("The scene menu appears when a tour has at least two scenes. This sample shows the style only.")}
+                  />
+                )
               ) : null}
               {showingDropHint ? (
                 <div className="pne-media-drop" role="status">
