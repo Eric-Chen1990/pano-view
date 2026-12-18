@@ -2031,7 +2031,19 @@ On a constrained device (at most 4 GB of memory, or at most four logical cores) 
 
 `Scenes` switches between single-image equirectangular, cube-tile, and
 equirectangular-tile scenes in controlled or uncontrolled mode. Transitions blend
-a GPU framebuffer snapshot with the incoming scene. The incoming scene stays hidden while it loads its preview; tiled scenes also
+a GPU framebuffer snapshot with the incoming scene. A scene may also be a 360° video.
+The incoming video prepares its poster and does not take the shared video controller
+or play audio until the transition can draw it. `project.json` can point `source` at `viewer.json`, or set
+`type` to `sphere` or `video` directly. An optional `timeline` holds `yaw`, `pitch`,
+and `fov` keyframes in seconds. A hotspot `timeRange` of `[start, end)` shows it only
+inside that interval. `tour.steps` is the explicit scene order. Static steps need a
+`duration`; a video step plays to the end unless `duration` ends it early. Dragging or
+zooming pauses the tour and the current video. Changing scenes manually leaves the
+tour. In VR the tour keeps moving the timeline but does not rewrite the headset pose.
+The editor does not package sphere or video sources; host those files yourself.
+See the Playground `/guided-tour` example.
+
+The incoming scene stays hidden while it loads its preview; tiled scenes also
 load the lowest-resolution tiles around the view. Once the scene can be drawn, the current framebuffer becomes a temporary GPU
 texture and the outgoing source textures are released. The incoming scene then switches to
 full detail immediately: tiles that are already sharp replace the preview during the blend,

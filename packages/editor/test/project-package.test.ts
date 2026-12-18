@@ -741,3 +741,18 @@ test("static site package includes the player, keeps project data, and stays por
   reopened.dispose();
   local.dispose();
 });
+
+test("sphere and video project sources are not packaged as tiles", async () => {
+  const local = new LocalFiles([file("project.json", "{}")]);
+  await assert.rejects(
+    () => buildProjectPackage({
+      schemaVersion: 1,
+      scenes: [{
+        id: "clip",
+        source: { type: "video", src: "clip.mp4", poster: "poster.webp" },
+      }],
+    }, { local, signal: signal() }),
+    /Cannot package video scene/,
+  );
+  local.dispose();
+});

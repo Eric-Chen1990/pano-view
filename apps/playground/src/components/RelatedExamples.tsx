@@ -22,6 +22,7 @@ const related: Partial<Record<PlaygroundPath, readonly PlaygroundPath[]>> = {
   "/vr-scene-menu": ["/webvr", "/scene-menu", "/spatial-controls"],
   "/spatial-controls": ["/webvr", "/video", "/immersive-tour"],
   "/project": ["/basics", "/overlays", "/editor"],
+  "/guided-tour": ["/project", "/video", "/scene-transitions"],
   "/immersive-tour": ["/overlays", "/spatial-controls", "/webvr"],
   "/editor": ["/project", "/blur", "/hotspots"],
   "/blur": ["/editor", "/project", "/annotations"],

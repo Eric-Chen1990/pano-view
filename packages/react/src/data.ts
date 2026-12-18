@@ -27,6 +27,13 @@ export type {
   LoadLazySceneOptions,
   ProjectSceneQuery,
 } from "./data/project";
+export type {
+  PanoSceneKeyframe,
+  PanoSceneTimeline,
+  PanoHotspotTimeRange,
+  PanoTourDefinition,
+  PanoTourStep,
+} from "./tour/timeline";
 export {
   findProjectScenePath,
   projectFloorMap,

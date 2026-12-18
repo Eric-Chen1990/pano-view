@@ -16,7 +16,8 @@
 .pano-scene-menu-item,
 .pano-scene-menu-thumb,
 .pano-scene-menu-label,
-.pano-scene-menu-control {
+.pano-scene-menu-control,
+.pano-tour-controls {
   box-sizing: border-box;
 }
 
@@ -2598,3 +2599,31 @@
   left: auto;
   right: 12px;
 }
+
+.pano-tour-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(8 20 24 / 82%);
+  color: #e7f2f5;
+  font: 13px/1.2 sans-serif;
+}
+
+.pano-tour-controls button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #df6b42;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pano-tour-controls button:focus-visible {
+  outline: 2px solid #9ad7e2;
+  outline-offset: 2px;
+}
+

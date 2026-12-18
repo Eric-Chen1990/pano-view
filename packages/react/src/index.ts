@@ -207,6 +207,7 @@ export { PlanarTileViewer } from "./planar-tile/planar-tile-viewer";
 export type { PlanarTileViewerProps } from "./planar-tile/planar-tile-viewer";
 export type { PlanarDragMotion } from "./planar-tile/motion";
 export { PanoVideo } from "./video/pano-video";
+export { isUnexpectedVideoStall } from "./video/playback-stall";
 export type { PanoVideoProps } from "./video/pano-video";
 export { PanoVideoControls } from "./video/pano-video-controls";
 export type { PanoVideoControlsProps } from "./video/pano-video-controls";
@@ -243,8 +244,10 @@ export type {
   SphereScene,
   SphereTileScene,
   TileScene,
+  VideoScene,
 } from "./scenes";
-export type { ScenesController } from "./scenes-host";
+export type { ScenesController, GuidedTourSnapshot, GuidedTourController } from "./scenes-host";
+export { PanoTourControls } from "./tour/driver";
 export { ImageHotspot } from "./hotspot/image-hotspot";
 export type { ImageHotspotProps } from "./hotspot/image-hotspot";
 export type { HotspotHitArea } from "./hotspot/content-hit-bounds";

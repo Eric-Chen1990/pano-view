@@ -37,6 +37,7 @@ import { PolylineHotspot } from "./hotspot/polyline-hotspot";
 import { PortalHotspot } from "./hotspot/portal-hotspot";
 import { PortalHostContext } from "./hotspot/portal-host";
 import { HotspotSizingProvider } from "./hotspot/sizing-context";
+import { GuidedTourDriver, TimedHotspot } from "./tour/driver";
 
 export type ProjectHotspotClickEvent = {
   sceneId: string;
@@ -385,6 +386,7 @@ export function ProjectScenes({
   renderHotspot,
   prefetchSceneIds,
   reloadKey,
+  onTransitionEnd,
   ...options
 }: ProjectScenesProps) {
   const controls = useContext(PanoramaViewContext);
@@ -417,6 +419,10 @@ export function ProjectScenes({
   const previousRef = useRef<string | null>(null);
   const neighborRef = useRef<readonly string[]>([]);
   const prefetchIdsRef = useRef<readonly string[]>([]);
+  const tourOwned = useRef(false);
+  const tourBridge = useRef({ settled: (_sceneId: string) => {}, failed: (_message: string) => {} });
+  const [tourPrefetch, setTourPrefetch] = useState<readonly string[]>([]);
+  const [readySceneId, setReadySceneId] = useState<string | null>(null);
   const desiredId =
     activeSceneId ??
     (selection.project === project ? selection.id : project.initialSceneId);
@@ -427,7 +433,7 @@ export function ProjectScenes({
   loadedRef.current = loadedEntries;
   displayIdRef.current = displayId;
   desiredRef.current = desiredId;
-  prefetchIdsRef.current = prefetchSceneIds ?? [];
+  prefetchIdsRef.current = [...new Set([...tourPrefetch, ...(prefetchSceneIds ?? [])])];
   if (seenReload.current !== reloadKey) {
     seenReload.current = reloadKey;
     if (failedRef.current?.id === desiredId) failedRef.current = null;
@@ -487,6 +493,10 @@ export function ProjectScenes({
 
   const navigate = (id: string) => {
     if (!projectHasScene(project, id)) return;
+    const tour = host?.tour?.getSnapshot();
+    if (!tourOwned.current && tour && tour.status !== "idle" && tour.status !== "ended") {
+      host?.tour?.stop();
+    }
     if (
       id === desiredId &&
       (failedRef.current?.id === id || (lazy && !loadedRef.current.has(id)))
@@ -543,11 +553,12 @@ export function ProjectScenes({
         rememberDisplay(requestId);
         if (trackProgress) loadStore?.release(loadOwner);
       })
-      .catch((error) => {
+        .catch((error) => {
         if (!currentRequest()) return;
         failedRef.current = { id: requestId, generation: loadGeneration };
         attempt?.fail(error);
         onTransitionError?.({ sceneId: requestId, error });
+        tourBridge.current.failed(error instanceof Error ? error.message : "Could not load scene");
       });
 
     return () => {
@@ -612,7 +623,7 @@ export function ProjectScenes({
   useEffect(() => {
     if (!lazy || !displayId || readySceneRef.current !== displayId) return;
     prefetchNeighbors(displayId);
-  }, [displayId, lazy, prefetchSceneIds, project]);
+  }, [displayId, lazy, prefetchSceneIds, project, tourPrefetch]);
 
   const presentation = lazy
     ? lazyScenePresentation({
@@ -624,6 +635,16 @@ export function ProjectScenes({
 
   return (
     <HotspotSizingProvider project={project.hotspotSizing}>
+      <GuidedTourDriver
+        project={project}
+        desiredSceneId={desiredId}
+        readySceneId={readySceneId}
+        scene={entries.get(presentation.sceneId ?? "")?.scene}
+        navigate={navigate}
+        owned={tourOwned}
+        onPrefetch={setTourPrefetch}
+        bridgeRef={tourBridge}
+      >
       {presentation.sceneId ? <Scenes
         {...options}
         scenes={scenes}
@@ -632,16 +653,24 @@ export function ProjectScenes({
         onActiveSceneIdChange={navigate}
         onSceneReady={(sceneId) => {
           readySceneRef.current = sceneId;
+          setReadySceneId(sceneId);
           prefetchNeighbors(sceneId);
           onSceneReady?.(sceneId);
         }}
-        onTransitionError={onTransitionError}
+        onTransitionEnd={(event) => {
+          onTransitionEnd?.(event);
+          tourBridge.current.settled(event.sceneId);
+        }}
+        onTransitionError={(event) => {
+          onTransitionError?.(event);
+          tourBridge.current.failed(event.error instanceof Error ? event.error.message : "Could not open scene");
+        }}
         renderHotspots={(scene) =>
           entries
             .get(scene.id)
             ?.hotspots.map((hotspot) => (
+              <TimedHotspot key={`${scene.id}:${hotspot.id}`} range={hotspot.timeRange}>
               <ProjectHotspot
-                key={`${scene.id}:${hotspot.id}`}
                 hotspot={hotspot}
                 sceneId={scene.id}
                 navigate={navigate}
@@ -664,9 +693,11 @@ export function ProjectScenes({
                 onHotspotError={onHotspotError}
                 renderHotspot={renderHotspot}
               />
+              </TimedHotspot>
             ))
         }
       /> : null}
+      </GuidedTourDriver>
     </HotspotSizingProvider>
   );
 }

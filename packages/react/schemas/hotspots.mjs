@@ -25,6 +25,10 @@ const base = object({
   pointerEvents: choice("auto", "none"),
   cursor: string,
   renderOrder: number,
+  timeRange: {
+    ...object({ start: nonnegative, end: positive }, ["start", "end"]),
+    description: "Show this hotspot while scene time is in [start, end). Times are seconds.",
+  },
   action: { ...ref("Action"), description: "Legacy click fallback. Prefer events.click." },
   events: object({ click: ref("Action"), pointerenter: ref("Action"), pointerleave: ref("Action") }),
 }, ["id"]);

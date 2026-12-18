@@ -3,6 +3,8 @@ import { mapCursorAssets } from "../../../../shared/cursor-assets";
 import type { HotspotSizing, HotspotSizingOptions } from "../../../../shared/hotspot-rendering";
 import { isRecord, requiredString } from "../../../../shared/viewer-config";
 import type { HotspotDefinition } from "../hotspot/definitions";
+import type { PanoHotspotTimeRange } from "../tour/timeline";
+import { parseHotspotTimeRange } from "../tour/timeline";
 import type { PanoViewerState } from "../types";
 import { validateHotspotCorners } from "../hotspot/corner-geometry";
 import type { HotspotCorners, HotspotPosition } from "../hotspot/types";
@@ -65,6 +67,8 @@ export type ProjectHotspotDefinition = HotspotDefinition & {
   /** Legacy click fallback. events.click takes precedence. */
   action?: ProjectHotspotAction;
   events?: Partial<Record<ProjectHotspotTrigger, ProjectHotspotAction>>;
+  /** Inclusive start and exclusive end, in seconds. Omitted hotspots stay available. */
+  timeRange?: PanoHotspotTimeRange;
 };
 
 const tooltipCommon = [
@@ -690,6 +694,8 @@ export function parseHotspot(
       }
       result.events = events;
     }
+    const timeRange = parseHotspotTimeRange(value.timeRange);
+    if (timeRange) result.timeRange = timeRange;
     return result as ProjectHotspotDefinition;
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : "Invalid hotspot";

@@ -97,8 +97,13 @@ export function PortalHotspot({
   const painted = useRef(false);
   const previewReady = useRef(onPreviewReady);
   previewReady.current = onPreviewReady;
-  const sourceLocation = target?.type === "sphere" ? target.src : target?.baseUrl;
-  const preview = useMemo(() => new ThreeScene(), [targetSceneId, target?.type, target?.previewUrl, sourceLocation]);
+  const sourceLocation = target?.type === "sphere"
+    ? target.src
+    : target?.type === "video"
+      ? target.src ?? target.poster
+      : target?.baseUrl;
+  const previewUrl = !target || target.type === "video" ? target?.poster : target.previewUrl;
+  const preview = useMemo(() => new ThreeScene(), [targetSceneId, target?.type, previewUrl, sourceLocation]);
   const camera = useMemo(() => new PerspectiveCamera(), []);
   const visual = useWindowMaterial();
   const outerWidth = width ?? (shape === "circle" ? height ?? 10 : 10);
@@ -217,8 +222,8 @@ export function PortalHotspot({
         <SceneLoadSourceContext.Provider value={null}>
           <PortalTileViewportContext.Provider value={tileViewport}>
             <SceneSource scene={target ?? null} visible
-              baseOnly={mode === "preview" && !target?.previewUrl}
-              previewOnly={mode === "preview" && Boolean(target?.previewUrl)}
+              baseOnly={mode === "preview" && !previewUrl}
+              previewOnly={mode === "preview" && Boolean(previewUrl)}
               onReady={() => { readiness.current = true; }}
               onError={(error) => onError?.(error)}
               onPreviewError={(error) => onError?.(error)}

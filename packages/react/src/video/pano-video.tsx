@@ -140,6 +140,13 @@ export type PanoVideoProps = {
   playbackRates?: readonly number[];
   /** Keeps the source mounted for preloading without drawing it. */
   visible?: boolean;
+  /**
+   * The visible scene owns `getVideo()` and audio. Hidden incoming scenes
+   * prepare a poster without starting playback.
+   */
+  playbackOwner?: boolean;
+  /** Distinguishes the same media when it appears in more than one scene. */
+  recoverySceneId?: string;
   onLoad?: () => void;
   onError?: (event: PanoVideoErrorEvent) => void;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
@@ -361,6 +368,8 @@ export function PanoVideo({
   crossOrigin,
   playbackRates = DEFAULT_PANO_VIDEO_PLAYBACK_RATES,
   visible = true,
+  playbackOwner = true,
+  recoverySceneId,
   onLoad,
   onError,
   onPlaybackStateChange,
@@ -428,10 +437,11 @@ export function PanoVideo({
     JSON.stringify(variants.map(({ id, sources, poster }) => ({ id, sources, poster }))),
   [variants]);
   const sourceKey = useMemo(() => JSON.stringify({
+    ...(recoverySceneId ? { recoverySceneId } : {}),
     mediaSourceKey,
     tracks: tracks.map(({ id, src, srcLang, kind }) => [id, src, srcLang, kind]),
     crossOrigin,
-  }), [crossOrigin, mediaSourceKey, tracks]);
+  }), [crossOrigin, mediaSourceKey, recoverySceneId, tracks]);
   const [xrRecovery] = useState(() =>
     visible && host?.xrRecovery?.sourceKey === sourceKey ? host.xrRecovery : null,
   );
@@ -584,6 +594,21 @@ export function PanoVideo({
   const posterUrl = variants.find((variant) => variant.id === switchedVariantId.current)?.poster ??
     activeVariant?.poster ?? (hasAutoFileQuality ? fileLadder[0]?.variant.poster : undefined) ?? poster;
   const { texture: posterTexture, failure: posterFailure } = usePosterTexture(posterUrl, onError);
+  const posterStandby = useRef(false);
+  useEffect(() => {
+    if (playbackOwner) {
+      posterStandby.current = false;
+      return;
+    }
+    if (posterStandby.current) return;
+    if (posterUrl && !posterTexture && !posterFailure) return;
+    posterStandby.current = true;
+    if (posterFailure && !posterTexture) {
+      onErrorRef.current?.({ source: "poster", error: posterFailure.error });
+      return;
+    }
+    onLoadRef.current?.();
+  }, [playbackOwner, posterFailure, posterTexture, posterUrl]);
   const loadKey = useMemo(() => ({ sourceKey: mediaSourceKey, crossOrigin, gl }), [mediaSourceKey, crossOrigin, gl]);
   const canLoadVideo = activeVariant?.sources.some(({ src }) => src.trim().length > 0) === true;
   const load = useStandaloneSceneLoad(
@@ -755,8 +780,18 @@ export function PanoVideo({
     host.captions = screenCaptionsEnabled;
     host.vrControls = vrControls;
     host.vrCaptions = vrCaptionsEnabled;
-    host.clickToTogglePlayback = videoInteractionsEnabled && Boolean(resolvedVariantId) && clickToTogglePlayback;
-    host.showCenterPlayButton = videoInteractionsEnabled && Boolean(resolvedVariantId) && showCenterPlayButton;
+    host.clickToTogglePlayback = playbackOwner && videoInteractionsEnabled && Boolean(resolvedVariantId) && clickToTogglePlayback;
+    host.showCenterPlayButton = playbackOwner && videoInteractionsEnabled && Boolean(resolvedVariantId) && showCenterPlayButton;
+    if (!playbackOwner) {
+      if (host.controller === controller) {
+        host.controller = null;
+        host.visibleSourceKey = null;
+        host.clickToTogglePlayback = false;
+        host.showCenterPlayButton = false;
+        notifyPanoVideoHost(host);
+      }
+      return;
+    }
     host.controller = controller;
     host.visibleSourceKey = videoInteractionsEnabled ? sourceKey : null;
     if (videoInteractionsEnabled && host.xrRecovery?.sourceKey !== sourceKey) {
@@ -772,7 +807,7 @@ export function PanoVideo({
       notifyPanoVideoHost(host);
     };
   }, [
-    clickToTogglePlayback, controller, controls, host, screenCaptionsEnabled,
+    clickToTogglePlayback, controller, controls, host, playbackOwner, screenCaptionsEnabled,
     resolvedVariantId, showCenterPlayButton, sourceKey, variants.length, videoInteractionsEnabled, vrCaptionsEnabled, vrControls,
   ]);
 
@@ -792,6 +827,16 @@ export function PanoVideo({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    if (!playbackOwner) {
+      video.pause();
+      video.muted = true;
+      playAfterLoad.current = false;
+      cancelSwitch();
+      sourceRef.current?.dispose();
+      sourceRef.current = null;
+      resetVideoSource(video);
+      return;
+    }
     const retainedVariant = selectionRevision.current === selection.revision
       ? variants.find(({ id }) => id === switchedVariantId.current)
       : undefined;
@@ -922,7 +967,7 @@ export function PanoVideo({
       source.dispose();
       if (!failedSource.current) resetVideoSource(current);
     };
-  }, [mediaKey, cancelSwitch, maxTextureSize]);
+  }, [mediaKey, cancelSwitch, maxTextureSize, playbackOwner]);
 
   useLayoutEffect(() => {
     if (!video) return;

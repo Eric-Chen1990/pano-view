@@ -1,0 +1,163 @@
+import { isRecord } from "../../../../shared/viewer-config";
+
+export type PanoSceneKeyframe = {
+  time: number;
+  yaw: number;
+  pitch: number;
+  fov?: number;
+};
+
+export type PanoSceneTimeline = {
+  /** Seconds. Static tour steps use their own duration when this is omitted. */
+  duration?: number;
+  keyframes: readonly PanoSceneKeyframe[];
+};
+
+export type PanoHotspotTimeRange = {
+  /** Inclusive start, in seconds. */
+  start: number;
+  /** Exclusive end, in seconds. */
+  end: number;
+};
+
+export type PanoTourStep = {
+  sceneId: string;
+  /**
+   * Seconds to stay on a static scene. A video scene plays until it ends when
+   * this is omitted, or leaves early at this media time.
+   */
+  duration?: number;
+};
+
+export type PanoTourDefinition = {
+  steps: readonly PanoTourStep[];
+};
+
+export type SampledSceneView = {
+  yaw: number;
+  pitch: number;
+  fov?: number;
+};
+
+function finite(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${field}: expected a finite number`);
+  }
+  return value;
+}
+
+export function normalizeTourYaw(yaw: number): number {
+  const wrapped = ((yaw % 360) + 360) % 360;
+  return wrapped > 180 ? wrapped - 360 : wrapped;
+}
+
+/** Shortest signed turn from `from` to `to`, in degrees, within (-180, 180]. */
+export function shortestTourYawDelta(from: number, to: number): number {
+  return normalizeTourYaw(to - from);
+}
+
+export function sampleSceneKeyframes(
+  keyframes: readonly PanoSceneKeyframe[],
+  time: number,
+): SampledSceneView | undefined {
+  if (!keyframes.length || !Number.isFinite(time)) return undefined;
+  const first = keyframes[0]!;
+  const view = (frame: PanoSceneKeyframe): SampledSceneView => ({
+    yaw: frame.yaw,
+    pitch: frame.pitch,
+    ...(frame.fov === undefined ? {} : { fov: frame.fov }),
+  });
+  if (time <= first.time) return view(first);
+  const last = keyframes[keyframes.length - 1]!;
+  if (time >= last.time) return view(last);
+  let index = 1;
+  while (index < keyframes.length && keyframes[index]!.time < time) index += 1;
+  const next = keyframes[index]!;
+  const previous = keyframes[index - 1]!;
+  const span = next.time - previous.time;
+  const amount = span <= 0 ? 1 : (time - previous.time) / span;
+  const yaw = normalizeTourYaw(previous.yaw + shortestTourYawDelta(previous.yaw, next.yaw) * amount);
+  const pitch = previous.pitch + (next.pitch - previous.pitch) * amount;
+  const fov = previous.fov !== undefined && next.fov !== undefined
+    ? previous.fov + (next.fov - previous.fov) * amount
+    : previous.fov ?? next.fov;
+  return { yaw, pitch, ...(fov === undefined ? {} : { fov }) };
+}
+
+/** Hotspots without a range stay available. The end time is exclusive. */
+export function hotspotActiveAt(
+  range: PanoHotspotTimeRange | undefined,
+  time: number,
+): boolean {
+  if (!range) return true;
+  return Number.isFinite(time) && time >= range.start && time < range.end;
+}
+
+export function parseSceneTimeline(value: unknown): PanoSceneTimeline | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error("timeline: expected an object");
+  if (!Array.isArray(value.keyframes) || value.keyframes.length === 0) {
+    throw new Error("timeline.keyframes: expected a nonempty array");
+  }
+  const duration = value.duration === undefined ? undefined : finite(value.duration, "timeline.duration");
+  if (duration !== undefined && duration <= 0) throw new Error("timeline.duration: expected a positive number");
+  const keyframes: PanoSceneKeyframe[] = value.keyframes.map((entry, index) => {
+    const field = `timeline.keyframes[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${field}: expected an object`);
+    const time = finite(entry.time, `${field}.time`);
+    if (time < 0) throw new Error(`${field}.time: expected a nonnegative number`);
+    const yaw = finite(entry.yaw, `${field}.yaw`);
+    const pitch = finite(entry.pitch, `${field}.pitch`);
+    if (pitch < -90 || pitch > 90) throw new Error(`${field}.pitch: expected a number from -90 to 90`);
+    const fov = entry.fov === undefined ? undefined : finite(entry.fov, `${field}.fov`);
+    if (fov !== undefined && (fov <= 0 || fov >= 180)) {
+      throw new Error(`${field}.fov: expected a number between 0 and 180`);
+    }
+    return { time, yaw: normalizeTourYaw(yaw), pitch, ...(fov === undefined ? {} : { fov }) };
+  });
+  for (let index = 1; index < keyframes.length; index += 1) {
+    if (keyframes[index]!.time <= keyframes[index - 1]!.time) {
+      throw new Error(`timeline.keyframes[${index}].time: expected a time after the previous keyframe`);
+    }
+  }
+  const last = keyframes[keyframes.length - 1]!.time;
+  if (duration !== undefined && last > duration) {
+    throw new Error("timeline.duration: expected a duration at or after the last keyframe");
+  }
+  return { ...(duration === undefined ? {} : { duration }), keyframes };
+}
+
+export function parseHotspotTimeRange(value: unknown): PanoHotspotTimeRange | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error("timeRange: expected an object");
+  const start = finite(value.start, "timeRange.start");
+  const end = finite(value.end, "timeRange.end");
+  if (start < 0 || end < 0) throw new Error("timeRange: expected nonnegative times");
+  if (end <= start) throw new Error("timeRange.end: expected a time after start");
+  return { start, end };
+}
+
+export function parsePanoTour(
+  value: unknown,
+  scenes: readonly { id: string; video: boolean }[],
+): PanoTourDefinition | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length === 0) {
+    throw new Error("tour.steps: expected a nonempty array");
+  }
+  const known = new Map(scenes.map((scene) => [scene.id, scene.video]));
+  const steps = value.steps.map((entry, index) => {
+    const field = `tour.steps[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${field}: expected an object`);
+    const sceneId = entry.sceneId;
+    if (typeof sceneId !== "string" || !sceneId.trim()) throw new Error(`${field}.sceneId: expected a nonempty string`);
+    if (!known.has(sceneId)) throw new Error(`${field}.sceneId: scene does not exist`);
+    const duration = entry.duration === undefined ? undefined : finite(entry.duration, `${field}.duration`);
+    if (duration !== undefined && duration <= 0) throw new Error(`${field}.duration: expected a positive number`);
+    if (!known.get(sceneId) && duration === undefined) {
+      throw new Error(`${field}.duration: a static scene requires a duration`);
+    }
+    return { sceneId, ...(duration === undefined ? {} : { duration }) };
+  });
+  return { steps };
+}

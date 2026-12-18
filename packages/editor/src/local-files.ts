@@ -48,7 +48,7 @@ export class LocalFiles {
     return new LocalFiles([named], prefix);
   }
   containsSource(source: PanoProjectSceneDefinition["source"]): boolean {
-    if (!source.viewerUrl) return false;
+    if (!("viewerUrl" in source) || !source.viewerUrl) return false;
     return this.containsPath(source.viewerUrl);
   }
   containsPath(path: string): boolean {
@@ -151,6 +151,9 @@ export class LocalFiles {
     return parsePanoProject(await this.json("project.json"));
   }
   async source(source: PanoProjectSceneDefinition["source"]) {
+    if ("type" in source) {
+      throw new Error("Sphere and video scenes are loaded from their media URLs, not viewer.json.");
+    }
     if (source.viewerConfig)
       return {
         config: source.viewerConfig,
@@ -170,7 +173,12 @@ export class LocalFiles {
         return parsePanoProject({
           schemaVersion: 1,
           scenes: [{ id: "validate", source: { viewerConfig: value } }],
-        }).scenes[0]!.source.viewerConfig!;
+        }).scenes[0]!.source;
+      }).then((source) => {
+        if (!("viewerConfig" in source) || !source.viewerConfig) {
+          throw new Error(`${path}: unsupported viewer.json`);
+        }
+        return source.viewerConfig;
       });
       this.configs.set(path, config);
       void config.catch(() => this.configs.delete(path));

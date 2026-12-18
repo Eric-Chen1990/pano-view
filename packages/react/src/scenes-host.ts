@@ -9,11 +9,42 @@ export type ScenesController = {
   isTransitioning: () => boolean;
 };
 
+export type GuidedTourStatus = "idle" | "playing" | "paused" | "blocked" | "ended";
+
+export type GuidedTourSnapshot = {
+  status: GuidedTourStatus;
+  stepIndex: number;
+  stepCount: number;
+  sceneId: string | null;
+  time: number;
+  error: string | null;
+  canStart: boolean;
+};
+
+export type GuidedTourController = {
+  getSnapshot: () => GuidedTourSnapshot;
+  subscribe: (onStoreChange: () => void) => () => void;
+  start: () => void;
+  pause: () => void;
+  resume: () => void;
+  stop: () => void;
+};
+
+export type GuidedTourRecovery = {
+  project: object;
+  sceneId: string;
+  stepIndex: number;
+  time: number;
+  status: Exclude<GuidedTourStatus, "idle" | "ended">;
+};
+
 export type ScenesHost = {
   controller: ScenesController | null;
   project: object | null;
   sceneNorthYaws?: ReadonlyMap<string, number>;
   recovery: { id: string; project: object | null } | null;
+  tour: GuidedTourController | null;
+  tourRecovery: GuidedTourRecovery | null;
   /** Saves the displayed scene and camera before an in-place WebGL restore. */
   prepareRecovery: (() => void) | null;
   visitedSceneIds: ReadonlySet<string>;
@@ -28,6 +59,8 @@ export function createScenesHost(): ScenesHost {
     controller: null,
     project: null,
     recovery: null,
+    tour: null,
+    tourRecovery: null,
     prepareRecovery: null,
     visitedSceneIds: new Set(),
     revision: 0,

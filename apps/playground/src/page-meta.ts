@@ -70,6 +70,11 @@ export const PAGE_META = {
     description:
       "Explore a React panorama tour built from static JSON, with linked scenes, interactive hotspots, view actions, and reusable popup content.",
   },
+  "/guided-tour": {
+    title: "Guided 360° Tour Demo | Pano View",
+    description:
+      "Play a tour that moves from a single image to cube tiles, a 360° video, and another image, with keyframe cameras and timed hotspots.",
+  },
   "/compare": {
     title: "Panorama Comparison Demo | Pano View",
     description: "Compare synchronized 360° panoramas with a draggable wipe or two complete views, arranged side by side or stacked.",

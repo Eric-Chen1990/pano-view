@@ -65,7 +65,8 @@ export class SceneSources {
     source: PanoProjectSceneDefinition["source"],
     signal: AbortSignal,
   ): Promise<LoadedProjectScene["scene"]> {
-    const local = this.localFor(source);
+    const direct = "type" in source;
+    const local = direct ? undefined : this.localFor(source);
     if (local) {
       const { config, baseUrl } = await local.source(source);
       signal.throwIfAborted();
@@ -78,9 +79,12 @@ export class SceneSources {
       if (scene.type === "tile") {
         const resolve = scene.resolveTileUrl!;
         scene.resolveTileUrl = (address) => local.tile(() => resolve(address));
-      } else {
+        return scene;
+      }
+      if (scene.type === "sphereTile") {
         const resolve = scene.resolveTileUrl!;
         scene.resolveTileUrl = (address) => local.tile(() => resolve(address));
+        return scene;
       }
       return scene;
     }

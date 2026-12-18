@@ -1,6 +1,6 @@
 import {
   array, boolean, choice, draft, nonblank, nonnegative, number, object,
-  positive, range, ref, string, tagged, unit, version,
+  positive, range, ref, safeInteger, string, tagged, unit, version,
 } from "./common.mjs";
 import { hotspotDefinitions } from "./hotspots.mjs";
 import { viewerConfig } from "./viewer.mjs";
@@ -29,6 +29,21 @@ const blurShape = {
 };
 const blurShapeRequired = ["id", "strength", "center", "width", "height", "rotation"];
 
+const coverage = object({
+  fullWidth: safeInteger,
+  fullHeight: safeInteger,
+  width: safeInteger,
+  height: safeInteger,
+  x: nonnegative,
+  y: nonnegative,
+}, ["fullWidth", "fullHeight", "width", "height", "x", "y"]);
+const keyframe = object({
+  time: nonnegative,
+  yaw: number,
+  pitch: range(-90, 90),
+  fov: { ...number, exclusiveMinimum: 0, exclusiveMaximum: 180 },
+}, ["time", "yaw", "pitch"]);
+const videoFile = object({ src: resource, type: nonblank }, ["src"]);
 const definitions = {
   BlurRegion: {
     oneOf: [
@@ -42,6 +57,29 @@ const definitions = {
   },
   ...hotspotDefinitions,
   ViewerConfig: viewerConfig(),
+  VideoVariant: object({
+    id: nonblank,
+    label: nonblank,
+    width: positive,
+    height: positive,
+    poster: resource,
+    decoding: object({ bitrate: positive, framerate: positive }, ["bitrate", "framerate"]),
+    sources: array(videoFile, { minItems: 1 }),
+  }, ["id", "label", "sources"]),
+  VideoTrack: object({
+    id: nonblank,
+    src: resource,
+    srcLang: nonblank,
+    label: nonblank,
+    kind: choice("subtitles", "captions"),
+    default: boolean,
+  }, ["src", "srcLang", "label"]),
+  SceneTimeline: object({
+    duration: positive,
+    keyframes: array(keyframe, { minItems: 1 }),
+  }, ["keyframes"]),
+  TourStep: object({ sceneId: nonblank, duration: positive }, ["sceneId"]),
+  Tour: object({ steps: array(ref("TourStep"), { minItems: 1 }) }, ["steps"]),
   Scene: object({
     id: { ...nonblank, description: "Unique scene ID within the project." },
     title: nonblank,
@@ -52,6 +90,33 @@ const definitions = {
           baseUrl: nonblank,
         }, ["viewerUrl"]),
         object({ viewerConfig: ref("ViewerConfig"), baseUrl: nonblank }, ["viewerConfig"]),
+        object({
+          type: { const: "sphere" },
+          src: resource,
+          previewUrl: resource,
+          baseUrl: nonblank,
+          yawOffset: number,
+          coverage,
+        }, ["type", "src", "previewUrl"]),
+        object({
+          type: { const: "video" },
+          src: resource,
+          poster: resource,
+          variants: array(ref("VideoVariant"), { minItems: 1 }),
+          defaultVariantId: nonblank,
+          autoQuality: boolean,
+          fallbackVariantId: nonblank,
+          tracks: array(ref("VideoTrack")),
+          loop: boolean,
+          muted: boolean,
+          volume: unit,
+          autoPlay: boolean,
+          preload: choice("none", "metadata", "auto"),
+          crossOrigin: choice("", "anonymous", "use-credentials"),
+          baseUrl: nonblank,
+          yawOffset: number,
+          coverage,
+        }, ["type"]),
       ],
     },
     initialView: ref("InitialView"),
@@ -69,6 +134,10 @@ const definitions = {
     northYaw: { ...number, description: "Viewer yaw when facing true north, in degrees." },
     levelCorrection: object({ pitch: range(-90, 90), roll: range(-180, 180) }),
     hotspots: array(ref("Hotspot")),
+    timeline: {
+      ...ref("SceneTimeline"),
+      description: "Camera keyframes in seconds. A video scene samples them from the media clock.",
+    },
     blurRegions: array(ref("BlurRegion")),
     floorId: { ...nonblank, description: "ID of a floor declared in floors. Omit to leave the scene off a specific floor." },
     zone: { ...nonblank, description: "Search label. A zone does not create its own map." },
@@ -166,6 +235,10 @@ export const projectSchema = {
     floors: array(ref("Floor"), { minItems: 1 }),
     map: { ...ref("Map"), description: "Legacy single floor plan. Used when the active floor has no map of its own." },
     geoMap: ref("GeoMap"),
+    tour: {
+      ...ref("Tour"),
+      description: "Explicit scene order for an automatic tour. Static steps require duration. Video steps play to the end unless duration ends them early.",
+    },
   }, ["schemaVersion", "scenes"]),
   $defs: definitions,
 };

@@ -18,6 +18,7 @@ import { GridPage } from "./components/grid/GridPage";
 import { PerformancePage } from "./components/performance/PerformancePage";
 import { WebVRPage } from "./components/webvr/WebVRPage";
 import { ProjectPage } from "./components/project/ProjectPage";
+import { GuidedTourPage } from "./components/guided-tour/GuidedTourPage";
 import { BasicsPage } from "./components/basics/BasicsPage";
 import { ScreenshotPage } from "./components/screenshot/ScreenshotPage";
 import { ControlsPage } from "./components/controls/ControlsPage";
@@ -279,6 +280,13 @@ export const PLAYGROUND_ROUTES: readonly PlaygroundExampleRoute[] = [
     navLabel: "Static JSON tour",
     group: "project",
     Component: ProjectPage,
+  },
+  {
+    path: "/guided-tour",
+    jsonExample: "project",
+    navLabel: "Guided tour",
+    group: "project",
+    Component: GuidedTourPage,
   },
   {
     path: "/immersive-tour",
