@@ -33,11 +33,13 @@ import {
   type AssetUrlResolver,
   type JsonRequestOptions,
 } from "./viewer";
+import { mountLazyProject } from "./lazy-loader";
 import {
   parsePanoMap,
   resolvePanoMapAssets,
   type PanoMapDefinition,
 } from "./map";
+import { clickSceneTargets, selectPrefetchSceneIds } from "./project-links";
 
 export type PanoProjectSceneDefinition = {
   id: string;
@@ -53,12 +55,27 @@ export type PanoProjectSceneDefinition = {
   levelCorrection?: PanoLevelCorrection;
   hotspots?: ProjectHotspotDefinition[];
   blurRegions?: PanoBlurRegion[];
+  /** Floor declared in `floors`. Omitted scenes can still appear on the legacy project map. */
+  floorId?: string;
+  /** Search label. It does not create a separate map. */
+  zone?: string;
+};
+export type PanoFloorDefinition = {
+  id: string;
+  title?: string;
+  /** Floor plan for this level. When omitted, callers fall back to the project map. */
+  map?: PanoMapDefinition;
 };
 export type PanoProjectDefinition = {
   schemaVersion: 1;
   title?: string;
   initialSceneId?: string;
   scenes: PanoProjectSceneDefinition[];
+  /**
+   * Optional multi-floor maps. Each floor reuses the single-floor map schema.
+   * The legacy top-level `map` remains valid and is the fallback.
+   */
+  floors?: PanoFloorDefinition[];
   /**
    * Cross-device floating hotspot size compensation for every scene.
    * Omit for the built-in default. `false` disables. An object sets options.
@@ -72,6 +89,8 @@ export type PanoProjectDefinition = {
 export type LoadedProjectScene = {
   scene: TileScene | SphereTileScene;
   title?: string;
+  floorId?: string;
+  zone?: string;
   initialView?: PanoViewerState;
   hotspots: ProjectHotspotDefinition[];
 };
@@ -81,12 +100,23 @@ export type LoadedPanoProject = {
   scenes: LoadedProjectScene[];
   hotspotSizing?: HotspotSizing;
   popups?: ProjectPopupDefinition[];
+  floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
 };
 export type LazyPanoProjectSceneIndex = {
   id: string;
   title?: string;
+  floorId?: string;
+  zone?: string;
+};
+export type ProjectSceneQuery = {
+  /** Matches scene id or title, case-insensitive. */
+  text?: string;
+  floorId?: string;
+  zone?: string;
+  /** Maximum returned rows. Defaults to 50. Zero or negative yields an empty list. */
+  limit?: number;
 };
 export type LoadLazySceneOptions = {
   signal?: AbortSignal;
@@ -99,14 +129,25 @@ export type LazyPanoProject = {
   sceneIndex: readonly LazyPanoProjectSceneIndex[];
   hotspotSizing?: HotspotSizing;
   popups?: ProjectPopupDefinition[];
+  floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
   /** Load one scene description. Concurrent callers for the same id share one request. */
   loadScene(id: string, options?: LoadLazySceneOptions): Promise<LoadedProjectScene>;
   /** Return a cached scene without starting a new request. */
   getLoadedScene(id: string): LoadedProjectScene | undefined;
-  /** Prefer hotspot jump targets, otherwise list neighbors. At most two ids. */
-  neighborSceneIds(sceneId: string): string[];
+  /** Descriptions currently retained by the loader LRU. */
+  cachedSceneCount(): number;
+  /**
+   * Interactive click targets, including portals. Bad or non-interactive edges are omitted.
+   * This reads the project manifest and does not fetch `viewer.json`.
+   */
+  sceneLinks(sceneId: string): readonly string[];
+  /**
+   * Prefetch candidates, at most two.
+   * `preferredIds` (the route's next step) come first, then click targets, otherwise list neighbors.
+   */
+  neighborSceneIds(sceneId: string, preferredIds?: readonly string[]): string[];
 };
 export type LoadPanoProjectOptions = JsonRequestOptions & {
   /** Directory used for project-relative references. Required for object input. */
@@ -120,9 +161,84 @@ export type LoadPanoProjectOptions = JsonRequestOptions & {
   mode?: "eager" | "lazy";
 };
 
-const LAZY_CACHE_LIMIT = 16;
-const LAZY_MAX_TOTAL = 4;
-const LAZY_MAX_BACKGROUND = 2;
+function catalogEntry(
+  id: string,
+  title?: string,
+  floorId?: string,
+  zone?: string,
+): LazyPanoProjectSceneIndex {
+  return {
+    id,
+    ...(title === undefined ? {} : { title }),
+    ...(floorId === undefined ? {} : { floorId }),
+    ...(zone === undefined ? {} : { zone }),
+  };
+}
+
+function assertFloorSpots(
+  floorId: string,
+  map: PanoMapDefinition,
+  sceneFloors: ReadonlyMap<string, string | undefined>,
+  field: string,
+): void {
+  for (const [index, spot] of map.spots.entries()) {
+    const owner = sceneFloors.get(spot.sceneId);
+    if (owner !== undefined && owner !== floorId) {
+      throw new PanoDataError(
+        "INVALID_REFERENCE",
+        "Floor spot scene belongs to another floor",
+        { sceneId: spot.sceneId, field: `${field}.spots[${index}].sceneId` },
+      );
+    }
+  }
+}
+
+function parseFloors(
+  value: unknown,
+  sceneIds: Set<string>,
+  sceneFloors: ReadonlyMap<string, string | undefined>,
+  options: { draft?: boolean } = {},
+): PanoFloorDefinition[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    if (options.draft && Array.isArray(value)) return undefined;
+    throw new Error("floors: expected a nonempty array");
+  }
+  const ids = new Set<string>();
+  const floors: PanoFloorDefinition[] = [];
+  for (const [index, entry] of value.entries()) {
+    const field = `floors[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${field}: expected an object`);
+    const id = requiredString(entry.id, `${field}.id`);
+    if (ids.has(id)) throw new Error(`${field}.id: duplicate floor ID`);
+    ids.add(id);
+    const title = entry.title === undefined ? undefined : requiredString(entry.title, `${field}.title`);
+    const map = parsePanoMap(entry.map, sceneIds, options);
+    if (map) assertFloorSpots(id, map, sceneFloors, `${field}.map`);
+    floors.push({
+      id,
+      ...(title === undefined ? {} : { title }),
+      ...(map === undefined ? {} : { map }),
+    });
+  }
+  return floors;
+}
+
+function assertSceneFloors(
+  scenes: readonly { id: string; floorId?: string }[],
+  floors: readonly PanoFloorDefinition[] | undefined,
+): void {
+  const ids = new Set(floors?.map((floor) => floor.id) ?? []);
+  for (const [index, scene] of scenes.entries()) {
+    if (scene.floorId === undefined) continue;
+    if (!ids.has(scene.floorId)) {
+      throw new PanoDataError("INVALID_REFERENCE", "floorId: floor does not exist", {
+        sceneId: scene.id,
+        field: `scenes[${index}].floorId`,
+      });
+    }
+  }
+}
 
 function optionalString(
   record: Record<string, unknown>,
@@ -228,6 +344,8 @@ function parseSceneDefinition(
         );
       initialView = { ...position, fov };
     }
+    const floorId = optionalString(entry, "floorId");
+    const zone = optionalString(entry, "zone");
     if (entry.hotspots !== undefined && !Array.isArray(entry.hotspots))
       throw new Error("hotspots: expected an array");
     const hotspotIds = new Set<string>();
@@ -254,6 +372,8 @@ function parseSceneDefinition(
       ...(levelCorrection === undefined ? {} : { levelCorrection }),
       hotspots,
       ...(blurRegions === undefined ? {} : { blurRegions }),
+      ...(floorId === undefined ? {} : { floorId }),
+      ...(zone === undefined ? {} : { zone }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError && cause.sceneId) throw cause;
@@ -302,6 +422,9 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
         { field: "initialSceneId" }
       );
     validateSceneReferences(scenes, popups, options);
+    const sceneFloors = new Map(scenes.map((scene) => [scene.id, scene.floorId]));
+    const floors = parseFloors(value.floors, ids, sceneFloors, options);
+    assertSceneFloors(scenes, floors);
     const map = parsePanoMap(value.map, ids, options);
     const geoMap = parsePanoGeoMap(value.geoMap, ids);
     const hotspotSizing =
@@ -315,6 +438,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       scenes,
       ...(hotspotSizing === undefined ? {} : { hotspotSizing }),
       ...(popups === undefined ? {} : { popups }),
+      ...(floors === undefined ? {} : { floors }),
       ...(map === undefined ? {} : { map }),
       ...(geoMap === undefined ? {} : { geoMap }),
     };
@@ -331,6 +455,8 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
 type DeferredSceneEntry = {
   id: string;
   title?: string;
+  floorId?: string;
+  zone?: string;
   index: number;
   raw: Record<string, unknown>;
 };
@@ -343,6 +469,7 @@ type ProjectIndex = {
   sceneIds: Set<string>;
   hotspotSizing?: HotspotSizing;
   popups?: ProjectPopupDefinition[];
+  floors?: PanoFloorDefinition[];
   map?: PanoMapDefinition;
   geoMap?: PanoGeoMapDefinition;
 };
@@ -383,8 +510,10 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
           : typeof entry.title === "string"
             ? entry.title
             : undefined;
-      sceneIndex.push(title === undefined ? { id } : { id, title });
-      deferred.set(id, { id, title, index, raw: entry });
+      const floorId = optionalString(entry, "floorId");
+      const zone = optionalString(entry, "zone");
+      sceneIndex.push(catalogEntry(id, title, floorId, zone));
+      deferred.set(id, { id, title, floorId, zone, index, raw: entry });
     }
     const initialSceneId =
       optionalString(value, "initialSceneId") ?? sceneIndex[0]?.id;
@@ -394,6 +523,9 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
         "initialSceneId: scene does not exist",
         { field: "initialSceneId" }
       );
+    const sceneFloors = new Map(sceneIndex.map((scene) => [scene.id, scene.floorId]));
+    const floors = parseFloors(value.floors, ids, sceneFloors);
+    assertSceneFloors(sceneIndex, floors);
     const map = parsePanoMap(value.map, ids);
     const geoMap = parsePanoGeoMap(value.geoMap, ids);
     const hotspotSizing =
@@ -406,6 +538,7 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       sceneIndex,
       deferred,
       sceneIds: ids,
+      ...(floors === undefined ? {} : { floors }),
       ...(hotspotSizing === undefined ? {} : { hotspotSizing }),
       ...(popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
@@ -515,6 +648,8 @@ async function materializeProjectScene(
     return {
       scene,
       title: item.title,
+      ...(item.floorId === undefined ? {} : { floorId: item.floorId }),
+      ...(item.zone === undefined ? {} : { zone: item.zone }),
       initialView: item.initialView
         ? { yaw: 0, pitch: 0, fov: 75, ...item.initialView }
         : undefined,
@@ -547,8 +682,21 @@ async function materializeProjectScene(
   }
 }
 
+function resolveFloorAssets(
+  floors: readonly PanoFloorDefinition[],
+  root: string,
+  resolveAssetUrl: LoadPanoProjectOptions["resolveAssetUrl"],
+): PanoFloorDefinition[] {
+  return floors.map((floor) => ({
+    ...floor,
+    ...(floor.map === undefined
+      ? {}
+      : { map: resolvePanoMapAssets(floor.map, root, resolveAssetUrl) }),
+  }));
+}
+
 function resolveSharedProjectAssets(
-  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "map" | "geoMap">,
+  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap">,
   root: string,
   options: LoadPanoProjectOptions,
 ): Omit<LoadedPanoProject, "scenes"> {
@@ -559,6 +707,9 @@ function resolveSharedProjectAssets(
       ? {}
       : { hotspotSizing: definition.hotspotSizing }),
     ...(definition.popups === undefined ? {} : { popups: definition.popups.map((popup) => resolveProjectPopupAssets(popup, root, options.resolvePopupAssetUrl)) }),
+    ...(definition.floors === undefined
+      ? {}
+      : { floors: resolveFloorAssets(definition.floors, root, options.resolveAssetUrl) }),
     ...(definition.geoMap === undefined ? {} : {
       geoMap: resolvePanoGeoMapAssets(definition.geoMap, root, options.resolveAssetUrl),
     }),
@@ -594,23 +745,12 @@ async function readProjectSource(
   return { value: source, baseUrl: options.baseUrl };
 }
 
-function neighborSceneIdsFromHotspots(
+function loadedClickTargets(
   hotspots: readonly ProjectHotspotDefinition[],
   sceneId: string,
+  sceneIds: ReadonlySet<string>,
 ): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const hotspot of hotspots) {
-    for (const trigger of projectHotspotTriggers) {
-      const action = hotspotAction(hotspot, trigger);
-      if (action?.type !== "scene" || action.sceneId === sceneId || seen.has(action.sceneId))
-        continue;
-      seen.add(action.sceneId);
-      result.push(action.sceneId);
-      if (result.length >= 2) return result;
-    }
-  }
-  return result;
+  return clickSceneTargets({ hotspots }, sceneId, sceneIds);
 }
 
 function sequentialNeighborIds(
@@ -631,189 +771,17 @@ function createLazyProject(
   options: LoadPanoProjectOptions,
 ): LazyPanoProject {
   const shared = resolveSharedProjectAssets(index, root, options);
-  type CacheEntry = { scene: LoadedProjectScene; used: number };
-  type InflightEntry = {
-    promise: Promise<LoadedProjectScene>;
-    priority: "foreground" | "background";
-    controller: AbortController;
-  };
-  const cache = new Map<string, CacheEntry>();
-  const inflight = new Map<string, InflightEntry>();
-  const queue: Array<{
-    id: string;
-    priority: "foreground" | "background";
-    start: () => void;
-  }> = [];
-  let activeForeground = 0;
-  let activeBackground = 0;
-  let clock = 0;
-
-  const touch = (id: string, scene: LoadedProjectScene) => {
-    cache.delete(id);
-    cache.set(id, { scene, used: ++clock });
-    while (cache.size > LAZY_CACHE_LIMIT) {
-      const oldest = cache.keys().next().value;
-      if (oldest === undefined) break;
-      cache.delete(oldest);
-    }
-  };
-
-  const pump = () => {
-    while (queue.length) {
-      const total = activeForeground + activeBackground;
-      const next = queue.find((item, offset) => {
-        if (item.priority === "foreground") {
-          if (total >= LAZY_MAX_TOTAL) return false;
-          queue.splice(offset, 1);
-          return true;
-        }
-        if (activeBackground >= LAZY_MAX_BACKGROUND || total >= LAZY_MAX_TOTAL)
-          return false;
-        queue.splice(offset, 1);
-        return true;
-      });
-      if (!next) break;
-      next.start();
-    }
-  };
-
-  const follow = (
-    promise: Promise<LoadedProjectScene>,
-    signal?: AbortSignal,
-  ): Promise<LoadedProjectScene> => {
-    if (!signal) return promise;
-    aborted(signal);
-    return new Promise<LoadedProjectScene>((resolve, reject) => {
-      const onAbort = () => {
-        signal.removeEventListener("abort", onAbort);
-        reject(new PanoDataError("ABORTED", "Loading was cancelled"));
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      promise.then(
-        (scene) => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(scene);
-        },
-        (error) => {
-          signal.removeEventListener("abort", onAbort);
-          reject(error);
-        },
-      );
-    });
-  };
-
-  const loadScene = (
-    id: string,
-    loadOptions: LoadLazySceneOptions = {},
-  ): Promise<LoadedProjectScene> => {
-    const priority = loadOptions.priority ?? "foreground";
-    const signal = loadOptions.signal;
-    aborted(signal);
-    aborted(options.requestInit?.signal);
-    const cached = cache.get(id);
-    if (cached) {
-      touch(id, cached.scene);
-      return Promise.resolve(cached.scene);
-    }
-    const existing = inflight.get(id);
-    if (existing) {
-      if (priority === "foreground" && existing.priority === "background") {
-        existing.priority = "foreground";
-        const queued = queue.find((item) => item.id === id);
-        if (queued) {
-          queued.priority = "foreground";
-          queue.sort((a, b) => Number(b.priority === "foreground") - Number(a.priority === "foreground"));
-          pump();
-        }
-      }
-      return follow(existing.promise, signal);
-    }
-
-    const deferred = index.deferred.get(id);
+  return mountLazyProject(shared, index, options, (entry, signal) => {
+    const deferred = index.deferred.get(entry.id);
     if (!deferred) {
-      return Promise.reject(
-        new PanoDataError("INVALID_REFERENCE", `Scene does not exist: ${id}`, {
-          sceneId: id,
-          field: "sceneId",
-        }),
-      );
+      return Promise.reject(new PanoDataError("INVALID_REFERENCE", `Scene does not exist: ${entry.id}`, {
+        sceneId: entry.id,
+        field: "sceneId",
+      }));
     }
-
-    let start!: () => void;
-    const entry: InflightEntry = {
-      priority,
-      controller: new AbortController(),
-      promise: new Promise<LoadedProjectScene>((resolve, reject) => {
-        start = () => {
-          const runningPriority = entry.priority;
-          if (runningPriority === "foreground") activeForeground += 1;
-          else activeBackground += 1;
-          const external = options.requestInit?.signal;
-          const cancel = () => entry.controller.abort();
-          external?.addEventListener("abort", cancel, { once: true });
-          void (async () => {
-            try {
-              aborted(entry.controller.signal);
-              aborted(external);
-              const definition = parseDeferredScene(
-                deferred,
-                index.sceneIds,
-                index.popups,
-              );
-              const loaded = await materializeProjectScene(
-                definition,
-                deferred.index,
-                root,
-                options,
-                entry.controller.signal,
-              );
-              aborted(entry.controller.signal);
-              touch(id, loaded);
-              resolve(loaded);
-            } catch (cause) {
-              if (entry.controller.signal.aborted || external?.aborted) {
-                reject(new PanoDataError("ABORTED", "Loading was cancelled", { cause }));
-              } else {
-                reject(cause);
-              }
-            } finally {
-              external?.removeEventListener("abort", cancel);
-              if (runningPriority === "foreground") activeForeground -= 1;
-              else activeBackground -= 1;
-              inflight.delete(id);
-              pump();
-            }
-          })();
-        };
-      }),
-    };
-    inflight.set(id, entry);
-    queue.push({ id, priority, start });
-    // Foreground work is ordered ahead of background when both are waiting.
-    queue.sort((a, b) => Number(b.priority === "foreground") - Number(a.priority === "foreground"));
-    pump();
-    return follow(entry.promise, signal);
-  };
-
-  return {
-    ...shared,
-    sceneIndex: index.sceneIndex,
-    loadScene,
-    getLoadedScene(id) {
-      const cached = cache.get(id);
-      if (!cached) return undefined;
-      touch(id, cached.scene);
-      return cached.scene;
-    },
-    neighborSceneIds(sceneId) {
-      const cached = cache.get(sceneId)?.scene;
-      if (cached) {
-        const linked = neighborSceneIdsFromHotspots(cached.hotspots, sceneId);
-        if (linked.length) return linked;
-      }
-      return sequentialNeighborIds(index.sceneIndex, sceneId);
-    },
-  };
+    const definition = parseDeferredScene(deferred, index.sceneIds, index.popups);
+    return materializeProjectScene(definition, deferred.index, root, options, signal);
+  });
 }
 
 export async function loadPanoProject(
@@ -899,20 +867,22 @@ export function isLazyPanoProject(
   return "sceneIndex" in project && typeof (project as LazyPanoProject).loadScene === "function";
 }
 
-/** Prefer hotspot jump targets from a loaded scene; otherwise use list neighbors. */
+/** Route step first, then click targets, otherwise list neighbors. At most two ids. */
 export function projectNeighborSceneIds(
   project: LoadedPanoProject | LazyPanoProject,
   sceneId: string,
+  preferredIds: readonly string[] = [],
 ): string[] {
-  if (isLazyPanoProject(project)) return project.neighborSceneIds(sceneId);
+  if (isLazyPanoProject(project)) return project.neighborSceneIds(sceneId, preferredIds);
+  const ids = new Set(project.scenes.map((entry) => entry.scene.id));
+  const index = project.scenes.map((entry) => catalogEntry(
+    entry.scene.id,
+    entry.title,
+    entry.floorId,
+    entry.zone,
+  ));
   const entry = project.scenes.find((scene) => scene.scene.id === sceneId);
-  if (entry) {
-    const linked = neighborSceneIdsFromHotspots(entry.hotspots, sceneId);
-    if (linked.length) return linked;
-  }
-  const index = project.scenes.map((scene) => ({
-    id: scene.scene.id,
-    title: scene.title,
-  }));
-  return sequentialNeighborIds(index, sceneId);
+  const linked = entry ? loadedClickTargets(entry.hotspots, sceneId, ids) : [];
+  const preferred = preferredIds.filter((id) => ids.has(id));
+  return selectPrefetchSceneIds(sceneId, preferred, linked, sequentialNeighborIds(index, sceneId));
 }

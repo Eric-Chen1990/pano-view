@@ -64,7 +64,14 @@ const definitions = {
     levelCorrection: object({ pitch: range(-90, 90), roll: range(-180, 180) }),
     hotspots: array(ref("Hotspot")),
     blurRegions: array(ref("BlurRegion")),
+    floorId: { ...nonblank, description: "ID of a floor declared in floors. Omit to leave the scene off a specific floor." },
+    zone: { ...nonblank, description: "Search label. A zone does not create its own map." },
   }, ["id", "source"]),
+  Floor: object({
+    id: { ...nonblank, description: "Unique floor ID within the project." },
+    title: nonblank,
+    map: ref("Map"),
+  }, ["id"]),
   Popup: object({ id: nonblank, title: nonblank, blocks: array(ref("PopupBlock")) }, ["id", "title", "blocks"]),
   PopupBlock: {
     oneOf: [
@@ -150,7 +157,8 @@ export const projectSchema = {
     },
     scenes: array(ref("Scene"), { minItems: 1 }),
     popups: array(ref("Popup")),
-    map: ref("Map"),
+    floors: array(ref("Floor"), { minItems: 1 }),
+    map: { ...ref("Map"), description: "Legacy single floor plan. Used when the active floor has no map of its own." },
     geoMap: ref("GeoMap"),
   }, ["schemaVersion", "scenes"]),
   $defs: definitions,

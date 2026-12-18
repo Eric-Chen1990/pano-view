@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ProjectHotspotSource,
+  acceptLazySceneLoad,
   handleProjectHotspotClick,
+  lazyScenePresentation,
+  retainLoadedProjectScenes,
 } from "../src/project-scenes";
 import {
   loadPanoProject,
@@ -211,4 +214,49 @@ test("project neighbor selection prefers hotspot targets then list order", async
   );
   assert.deepEqual(projectNeighborSceneIds(project, "a"), ["c"]);
   assert.deepEqual(projectNeighborSceneIds(project, "b"), ["a", "c"]);
+  assert.deepEqual(projectNeighborSceneIds(project, "b", ["c"]), ["c", "a"]);
+});
+
+test("lazy presentation distinguishes waiting, the last view, and an unknown id", () => {
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "hall",
+    displayId: null,
+    catalogHasDesired: true,
+  }), { sceneId: null, unknown: false });
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "missing",
+    displayId: "hall",
+    catalogHasDesired: false,
+  }), { sceneId: "hall", unknown: true });
+  assert.deepEqual(lazyScenePresentation({
+    desiredId: "",
+    displayId: null,
+    catalogHasDesired: false,
+  }), { sceneId: null, unknown: true });
+});
+
+test("a finished description is ignored after a newer selection or cancellation", () => {
+  assert.equal(acceptLazySceneLoad("hall", "hall", false), true);
+  assert.equal(acceptLazySceneLoad("hall", "stair", false), false);
+  assert.equal(acceptLazySceneLoad("hall", "hall", true), false);
+});
+
+test("visited scene descriptions stay bounded for both controlled and uncontrolled selection", () => {
+  let entries = new Map<string, { id: string }>();
+  let previous: string | null = null;
+  let display: string | null = null;
+  for (let index = 0; index < 500; index += 1) {
+    const desired = String(index);
+    entries.set(desired, { id: desired });
+    const neighbors = [String(index + 1), String(Math.max(0, index - 1))];
+    for (const neighbor of neighbors) entries.set(neighbor, { id: neighbor });
+    entries = retainLoadedProjectScenes(entries, [previous, display, desired], neighbors);
+    previous = display;
+    display = desired;
+    assert.ok(entries.has(desired));
+    if (previous) assert.ok(entries.has(previous));
+  }
+  assert.ok(entries.size <= 5);
+  assert.equal(entries.has("0"), false);
+  assert.equal(entries.has("499"), true);
 });

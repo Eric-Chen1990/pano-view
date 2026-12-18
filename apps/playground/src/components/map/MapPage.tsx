@@ -1,24 +1,27 @@
 import { message, type LocalizedMessage } from "../../i18n/locale";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import {
+  findProjectScenePath,
   isOverlayCorner,
+  loadPanoProject,
+  PanoDataError,
   PanoMapOverlay,
   PANO_OVERLAY_ALIGNS,
   PanoOverlay,
   PanoViewer,
+  projectFloorMap,
   ProjectScenes,
-  loadPanoProject,
-  type LoadedPanoProject,
-  type PanoMapDefinition,
+  queryProjectScenes,
+  type LazyPanoProject,
   type PanoOverlayAlign,
   type PanoOverlayAxis,
-  PanoDataError,
 } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
 import "@ericchen1990/pano-view/ui/styles.css";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "../../cn";
 import {
+  controlInputClassName,
   controlLabelClassName,
   pageControlsClassName,
   pageSectionClassName,
@@ -31,34 +34,10 @@ import { ExampleCode } from "../ExampleCode";
 import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
+import { FLOOR_TOUR_PROJECT } from "./floor-tour";
 
 type PresentationMode = "panel" | "dialog";
-
-const DEMO_MAP: PanoMapDefinition = {
-  image: "/fixtures/maps/floor.svg",
-  interaction: "zoom",
-  controls: { collapse: true, zoom: true },
-  iconSize: 28,
-  maxScale: 4,
-  sector: {
-    angle: 70,
-    radius: 56,
-    followFov: false,
-    color: "#ffffff",
-    opacity: 0.75,
-    gradient: {
-      type: "radial",
-      stops: [
-        { offset: 0, color: "#ffffff", opacity: 1 },
-        { offset: 1, color: "#ffffff", opacity: 0 },
-      ],
-    },
-  },
-  spots: [
-    { id: "entrance-spot", sceneId: "entrance", x: 0.31, y: 0.5, heading: 20 },
-    { id: "hall-spot", sceneId: "hall", x: 0.75, y: 0.5, heading: -40 },
-  ],
-};
+type RouteState = { path: readonly string[]; step: number };
 
 function buildMapSnippet(
   presentation: PresentationMode,
@@ -68,42 +47,58 @@ function buildMapSnippet(
 ): string {
   const width = presentation === "dialog" ? 52 : 260;
   const height = presentation === "dialog" ? 52 : 180;
-  return `import { useEffect, useState } from "react";
+  return `import { useEffect, useMemo, useState } from "react";
 import {
+  findProjectScenePath,
+  loadPanoProject,
   PanoMapOverlay,
   PanoOverlay,
   PanoViewer,
+  projectFloorMap,
   ProjectScenes,
-  loadPanoProject,
-  type LoadedPanoProject,
-  type PanoMapDefinition,
+  queryProjectScenes,
+  type LazyPanoProject,
 } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
 import "@ericchen1990/pano-view/ui/styles.css";
 
-const map: PanoMapDefinition = ${JSON.stringify(DEMO_MAP, null, 2)};
+const projectDocument = ${JSON.stringify(FLOOR_TOUR_PROJECT, null, 2)};
 
 export function FloorPlanTour() {
-  const [project, setProject] = useState<LoadedPanoProject>();
+  const [project, setProject] = useState<LazyPanoProject>();
   const [activeSceneId, setActiveSceneId] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [previewFloorId, setPreviewFloorId] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [route, setRoute] = useState<readonly string[] | null>(null);
+  const [step, setStep] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadPanoProject("/fixtures/projects/tour/project.json", { requestInit: { signal: controller.signal } })
-      .then((loaded) => {
-        if (controller.signal.aborted) return;
-        setProject(loaded);
-        setActiveSceneId(loaded.initialSceneId);
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) setError(error.message);
-      });
+    loadPanoProject(projectDocument, {
+      baseUrl: window.location.href,
+      mode: "lazy",
+      requestInit: { signal: controller.signal },
+    }).then((loaded) => {
+      if (controller.signal.aborted) return;
+      setProject(loaded);
+      setActiveSceneId(loaded.initialSceneId);
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) console.error(error);
+    });
     return () => controller.abort();
   }, []);
 
-  if (error) return <p role="alert">{error}</p>;
-  if (!project) return <p role="status">Loading tour…</p>;
+  const scene = project?.sceneIndex.find((entry) => entry.id === activeSceneId);
+  const floorId = previewFloorId ?? scene?.floorId;
+  const map = project ? projectFloorMap(project, floorId) : undefined;
+  const matches = useMemo(
+    () => project ? queryProjectScenes(project, { text: query, limit: 8 }) : [],
+    [project, query],
+  );
+  const nextId = route?.[step + 1];
+
+  if (!project || !activeSceneId || !map) return <p role="status">Loading tour…</p>;
 
   return (
     <PanoViewer style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
@@ -111,7 +106,14 @@ export function FloorPlanTour() {
         project={project}
         activeSceneId={activeSceneId}
         onActiveSceneIdChange={setActiveSceneId}
+        prefetchSceneIds={nextId ? [nextId] : undefined}
+        reloadKey={reloadKey}
         transition="dissolve"
+        onSceneReady={(id) => {
+          setPreviewFloorId(undefined);
+          if (!route || route[step + 1] !== id) return;
+          setStep((current) => current + 1);
+        }}
       />
       <PanoOverlay>
         <PanoMapOverlay
@@ -125,15 +127,22 @@ export function FloorPlanTour() {
           dialogHeight={480}
           onSelectScene={setActiveSceneId}
 ${customToggle ? `          toggle={{
-            style: {
-              background: "#0c4a6e",
-              color: "#7dd3fc",
-              border: "1px solid #7dd3fc",
-            },
+            style: { background: "#0c4a6e", color: "#7dd3fc", border: "1px solid #7dd3fc" },
             icon: ({ collapsed }) => (collapsed ? "+" : "–"),
           }}
 ` : ""}        />
       </PanoOverlay>
+      <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {matches.map((entry) => (
+        <button key={entry.id} type="button" onClick={() => {
+          const path = findProjectScenePath(project, activeSceneId, entry.id);
+          if (!path || path.length < 2) return;
+          setRoute(path);
+          setStep(0);
+        }}>{entry.title ?? entry.id}</button>
+      ))}
+      <button type="button" disabled={!nextId} onClick={() => nextId && setActiveSceneId(nextId)}>Next step</button>
+      <button type="button" onClick={() => setReloadKey((value) => value + 1)}>Retry step</button>
     </PanoViewer>
   );
 }`;
@@ -141,9 +150,17 @@ ${customToggle ? `          toggle={{
 
 export function MapPage() {
   const { t } = usePlaygroundLanguage();
-  const [project, setProject] = useState<LoadedPanoProject>();
+  const [project, setProject] = useState<LazyPanoProject>();
   const [error, setError] = useState<string>();
   const [activeSceneId, setActiveSceneId] = useState<string>();
+  const [readySceneId, setReadySceneId] = useState<string>();
+  const [previewFloorId, setPreviewFloorId] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [zone, setZone] = useState("");
+  const [route, setRoute] = useState<RouteState | null>(null);
+  const [routeNote, setRouteNote] = useState<LocalizedMessage | "">("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [failedSceneId, setFailedSceneId] = useState<string>();
   const [status, setStatus] = useState<LocalizedMessage>("Loading map demo…");
   const [presentation, setPresentation] = useState<PresentationMode>("panel");
   const [align, setAlign] = useState<PanoOverlayAlign>("bottom-left");
@@ -156,27 +173,67 @@ export function MapPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadPanoProject("/fixtures/projects/tour/project.json", {
+    loadPanoProject(FLOOR_TOUR_PROJECT, {
+      baseUrl: window.location.href,
+      mode: "lazy",
       requestInit: { signal: controller.signal },
     })
       .then((loaded) => {
         if (controller.signal.aborted) return;
-        setProject({ ...loaded, map: DEMO_MAP });
+        setProject(loaded);
         setActiveSceneId(loaded.initialSceneId);
         setStatus("Ready");
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
-        setError(
-          cause instanceof PanoDataError
-            ? `${cause.code}: ${cause.message}`
-            : String(cause),
-        );
+        setError(cause instanceof PanoDataError ? `${cause.code}: ${cause.message}` : String(cause));
       });
     return () => controller.abort();
   }, []);
 
-  const map = project?.map;
+  const active = project?.sceneIndex.find((scene) => scene.id === activeSceneId);
+  const shownFloorId = previewFloorId ?? active?.floorId;
+  const map = project ? projectFloorMap(project, shownFloorId) : undefined;
+  const zones = useMemo(() => {
+    const values = new Set<string>();
+    for (const scene of project?.sceneIndex ?? []) {
+      if (scene.zone) values.add(scene.zone);
+    }
+    return [...values];
+  }, [project]);
+  const searchable = project ? queryProjectScenes(project, { text: query, zone: zone || undefined, limit: 8 }) : [];
+  const nextId = route?.path[route.step + 1];
+  const destination = route?.path[route.path.length - 1];
+
+  function guideTo(targetId: string) {
+    if (!project || !activeSceneId) return;
+    const path = findProjectScenePath(project, activeSceneId, targetId);
+    if (!path) {
+      setRoute(null);
+      setRouteNote("Unreachable");
+      return;
+    }
+    if (path.length < 2) {
+      setRoute(null);
+      setRouteNote("Already there");
+      return;
+    }
+    setFailedSceneId(undefined);
+    setRoute({ path, step: 0 });
+    setRouteNote("Route ready");
+  }
+
+  function skipFailedStep() {
+    if (!project || !readySceneId || !destination || !failedSceneId) return;
+    const path = findProjectScenePath(project, readySceneId, destination, { avoid: [failedSceneId] });
+    if (!path || path.length < 2) {
+      setRoute(null);
+      setRouteNote("Unreachable");
+      return;
+    }
+    setRoute({ path, step: 0 });
+    setRouteNote("Route updated");
+  }
 
   return (
     <main className={shellClassName}>
@@ -185,102 +242,77 @@ export function MapPage() {
         <ExamplePageHeading
           id="map-title"
           title={t("Floor plan map")}
-          description={t("Icons switch scenes. The active sector rotates with panorama yaw. Zoom scales only the floor image; icons and the radar keep their screen size.")}
+          description={t("Icons switch scenes. Preview another floor without leaving the panorama, search by name or zone, and follow the shortest hotspot route one step at a time.")}
         />
         <p role={error ? "alert" : "status"} className="m-0 border-b border-[#244047] px-6 py-3 text-sm text-[#9ab1b7]">
-          {t(error ?? status)}
+          {t(error || routeNote || status)}
         </p>
-        {project && map ? (
+        {project && map && activeSceneId ? (
           <>
             <div className={pageControlsClassName}>
+              <div className={controlLabelClassName}>{t("Floor")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Floor")}>
+                {project.floors?.map((floor) => (
+                  <button
+                    key={floor.id}
+                    type="button"
+                    className={cn(segmentedButtonClassName, shownFloorId === floor.id && segmentedButtonActiveClassName)}
+                    aria-pressed={shownFloorId === floor.id}
+                    onClick={() => setPreviewFloorId(floor.id === active?.floorId ? undefined : floor.id)}
+                  >{floor.title ?? floor.id}</button>
+                ))}
+              </div></div>
+              <label className={controlLabelClassName}>{t("Search scenes")}
+                <input className={controlInputClassName} value={query} onChange={(event) => setQuery(event.target.value)} />
+              </label>
+              <label className={controlLabelClassName}>{t("Zone")}
+                <select className={controlInputClassName} value={zone} onChange={(event) => setZone(event.target.value)}>
+                  <option value="">{t("All zones")}</option>
+                  {zones.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <div className={controlLabelClassName}>{t("Results")}<div className="flex flex-wrap gap-1.5" role="list">
+                {searchable.map((scene) => (
+                  <button key={scene.id} type="button" className={segmentedButtonClassName} onClick={() => guideTo(scene.id)}>
+                    {scene.title ?? scene.id}
+                  </button>
+                ))}
+              </div></div>
+              <div className={controlLabelClassName}>{t("Route")}<div className="flex flex-wrap gap-1.5">
+                <button type="button" className={segmentedButtonClassName} disabled={!nextId} onClick={() => nextId && setActiveSceneId(nextId)}>{t("Next step")}</button>
+                <button type="button" className={segmentedButtonClassName} onClick={() => setReloadKey((value) => value + 1)}>{t("Retry step")}</button>
+                <button type="button" className={segmentedButtonClassName} disabled={!failedSceneId} onClick={skipFailedStep}>{t("Skip step")}</button>
+                <button type="button" className={segmentedButtonClassName} disabled={!route} onClick={() => { setRoute(null); setRouteNote(""); }}>{t("Cancel route")}</button>
+              </div>
+              {route ? <p className="m-0 normal-case tracking-normal">{t("Step {current} of {total}", { current: route.step + 1, total: route.path.length })}</p> : null}
+              </div>
               <div className={controlLabelClassName}>{t("Presentation")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map presentation")}>
-                  {(["panel", "dialog"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={cn(
-                        segmentedButtonClassName,
-                        presentation === mode && segmentedButtonActiveClassName,
-                      )}
-                      aria-pressed={presentation === mode}
-                      onClick={() => setPresentation(mode)}
-                    >
-                      {mode === "panel" ? t("Panel") : t("Dialog button")}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className={controlLabelClassName}>{t("Scene")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Scenes")}>
-                  {project.scenes.map((entry) => (
-                    <button
-                      key={entry.scene.id}
-                      type="button"
-                      className={cn(
-                        segmentedButtonClassName,
-                        activeSceneId === entry.scene.id && segmentedButtonActiveClassName,
-                      )}
-                      aria-pressed={activeSceneId === entry.scene.id}
-                      onClick={() => setActiveSceneId(entry.scene.id)}
-                    >
-                      {entry.title ?? entry.scene.id}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                {(["panel", "dialog"] as const).map((mode) => (
+                  <button key={mode} type="button" className={cn(segmentedButtonClassName, presentation === mode && segmentedButtonActiveClassName)} aria-pressed={presentation === mode} onClick={() => setPresentation(mode)}>
+                    {mode === "panel" ? t("Panel") : t("Dialog button")}
+                  </button>
+                ))}
+              </div></div>
             </div>
             <details className="border-b border-line">
               <summary className="px-6 py-4">{t("Placement and appearance")}</summary>
               <div className={pageControlsClassName}>
-              {presentation === "panel" ? (
-                <div className={controlLabelClassName}>{t("Align")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map align")}>
+                {presentation === "panel" ? (
+                  <div className={controlLabelClassName}>{t("Align")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map align")}>
                     {PANO_OVERLAY_ALIGNS.map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={cn(
-                          segmentedButtonClassName,
-                          align === value && segmentedButtonActiveClassName,
-                        )}
-                        aria-pressed={align === value}
-                        onClick={() => setAlign(value)}
-                      >
-                        {t(value)}
-                      </button>
+                      <button key={value} type="button" className={cn(segmentedButtonClassName, align === value && segmentedButtonActiveClassName)} aria-pressed={align === value} onClick={() => setAlign(value)}>{t(value)}</button>
                     ))}
-                  </div>
-                </div>
-              ) : null}
-              {presentation === "panel" && isOverlayCorner(align) ? (
-                <div className={controlLabelClassName}>{t("Axis")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map axis")}>
+                  </div></div>
+                ) : null}
+                {presentation === "panel" && isOverlayCorner(align) ? (
+                  <div className={controlLabelClassName}>{t("Axis")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map axis")}>
                     {(["horizontal", "vertical"] as const).map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={cn(
-                          segmentedButtonClassName,
-                          axis === value && segmentedButtonActiveClassName,
-                        )}
-                        aria-pressed={axis === value}
-                        onClick={() => setAxis(value)}
-                      >
-                        {t(value)}
-                      </button>
+                      <button key={value} type="button" className={cn(segmentedButtonClassName, axis === value && segmentedButtonActiveClassName)} aria-pressed={axis === value} onClick={() => setAxis(value)}>{t(value)}</button>
                     ))}
-                  </div>
-                </div>
-              ) : null}
-              <div className={controlLabelClassName}>{t("Edge tab")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map edge tab")}>
-                  <button
-                    type="button"
-                    className={cn(
-                      segmentedButtonClassName,
-                      customToggle && segmentedButtonActiveClassName,
-                    )}
-                    aria-pressed={customToggle}
-                    onClick={() => setCustomToggle((value) => !value)}
-                  >{t("Custom toggle")}</button>
-                </div>
-              </div>
+                  </div></div>
+                ) : null}
+                <div className={controlLabelClassName}>{t("Edge tab")}<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Map edge tab")}>
+                  <button type="button" className={cn(segmentedButtonClassName, customToggle && segmentedButtonActiveClassName)} aria-pressed={customToggle} onClick={() => setCustomToggle((value) => !value)}>{t("Custom toggle")}</button>
+                </div></div>
               </div>
             </details>
             <PanoViewer style={{ height: playgroundViewerHeight }}>
@@ -288,51 +320,76 @@ export function MapPage() {
                 project={project}
                 activeSceneId={activeSceneId}
                 onActiveSceneIdChange={setActiveSceneId}
+                prefetchSceneIds={nextId ? [nextId] : undefined}
+                reloadKey={reloadKey}
                 transition="dissolve"
-                onSceneReady={(id) => setStatus(message("Ready: {scene}", { scene: id }))}
+                onSceneReady={(id) => {
+                  setReadySceneId(id);
+                  setPreviewFloorId(undefined);
+                  setFailedSceneId(undefined);
+                  setStatus(message("Ready: {scene}", { scene: id }));
+                  if (!route || !project) return;
+                  if (id === route.path[route.step]) return;
+                  if (id === route.path[route.step + 1]) {
+                    setRoute({ ...route, step: route.step + 1 });
+                    setRouteNote("");
+                    return;
+                  }
+                  const goal = route.path[route.path.length - 1];
+                  const next = goal ? findProjectScenePath(project, id, goal) : null;
+                  if (!next) {
+                    setRoute(null);
+                    setRouteNote("Unreachable");
+                    return;
+                  }
+                  setRoute({ path: next, step: Math.max(0, next.indexOf(id)) });
+                  setRouteNote("Route updated");
+                }}
+                onTransitionError={(event) => {
+                  setFailedSceneId(event.sceneId);
+                  setRouteNote("Route failed");
+                  setStatus(message("Could not open {scene}", { scene: event.sceneId }));
+                }}
               />
               <PanoOverlay>
                 <PanoMapOverlay
-                  key={presentation}
+                  key={`${presentation}:${shownFloorId ?? ""}`}
                   map={map}
                   activeSceneId={activeSceneId}
                   presentation={presentation}
-                  anchor={{
-                    align,
-                    ...(isOverlayCorner(align) ? { axis } : {}),
-                    inset: 16,
-                  }}
+                  anchor={{ align, ...(isOverlayCorner(align) ? { axis } : {}), inset: 16 }}
                   width={presentation === "dialog" ? 52 : 260}
                   height={presentation === "dialog" ? 52 : 180}
                   dialogWidth={640}
                   dialogHeight={480}
+                  title={project.floors?.find((floor) => floor.id === shownFloorId)?.title}
                   onSelectScene={(sceneId) => {
+                    setPreviewFloorId(undefined);
                     setActiveSceneId(sceneId);
                     setStatus(message("Map selected: {scene}", { scene: sceneId }));
                   }}
-                  toggle={
-                    customToggle
-                      ? {
-                          style: {
-                            background: "#0c4a6e",
-                            color: "#7dd3fc",
-                            border: "1px solid #7dd3fc",
-                          },
-                          icon: ({ collapsed }) => (collapsed ? "+" : "–"),
-                        }
-                      : undefined
-                  }
+                  toggle={customToggle ? {
+                    style: { background: "#0c4a6e", color: "#7dd3fc", border: "1px solid #7dd3fc" },
+                    icon: ({ collapsed }) => (collapsed ? "+" : "–"),
+                  } : undefined}
                 />
               </PanoOverlay>
             </PanoViewer>
           </>
         ) : null}
         <ExampleCode
-          json={{ format: "project", files: [{ label: t("Floor plan map"), blurb: t("Set the top-level map field of project.json to this object. Its spot scene IDs must exist in the project."), value: DEMO_MAP }] }}
+          json={{
+            format: "project",
+            files: [{
+              label: t("Two-floor project"),
+              blurb: t("Add optional floors, and floorId plus zone on each scene. A floor map takes priority; the old project map is the fallback. The editor does not yet round-trip these fields."),
+              value: FLOOR_TOUR_PROJECT,
+            }],
+          }}
           react={{
-            blurb: t("Mount PanoMapOverlay inside PanoOverlay and share activeSceneId with ProjectScenes. presentation switches between a panel and a dialog launcher. anchor.align uses the same eight positions as the scene menu."),
+            blurb: t("Load the same document lazily. Previewing a floor only swaps the map. Search reads the catalog, and the route advances after the destination scene is ready."),
             code: snippet,
-            label: "PanoMapOverlay",
+            label: "ProjectScenes",
           }}
         />
       </section>

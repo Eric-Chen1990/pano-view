@@ -19,6 +19,7 @@ import {
 } from "../../ui";
 import { ExampleCode } from "../ExampleCode";
 import { ExamplePage } from "../ExamplePage";
+import { LargeTourBenchmark } from "./LargeTourBenchmark";
 import { QualityBenchmark } from "./QualityBenchmark";
 
 const tile = cubeTileProps(1);
@@ -106,6 +107,7 @@ export function PerformancePage() {
   const [littlePlanet, setLittlePlanet] = useState(false);
   const [compare, setCompare] = useState(false);
   const [benchmarkActive, setBenchmarkActive] = useState(false);
+  const [routeActive, setRouteActive] = useState(false);
 
   const code = useMemo(
     () =>
@@ -200,7 +202,7 @@ export function PerformancePage() {
         </label>
       </div>
 
-      {benchmarkActive ? null : <PanoViewer
+      {benchmarkActive || routeActive ? null : <PanoViewer
         key={`${renderer}-${compare}-${littlePlanet}`}
         renderer={renderer}
         frameloop={frameloop}
@@ -227,6 +229,7 @@ export function PerformancePage() {
       </PanoViewer>}
 
       <QualityBenchmark renderer={renderer} onActiveChange={setBenchmarkActive} />
+      <LargeTourBenchmark renderer={renderer} onActiveChange={setRouteActive} />
 
       <ExampleCode
         react={{

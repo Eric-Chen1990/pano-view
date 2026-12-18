@@ -172,7 +172,15 @@ export function DatabaseTour({ project }: { project: LoadedPanoProject }) {
 
 `loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`。
 
-场景数达到数百或上千时，可传 `{ mode: "lazy" }`。该模式仍会读取完整 `project.json` 并严格校验共享字段（schema、场景 ID、入口、地图、弹窗），但把各场景正文、热点引用和 `viewer.json` 请求推迟到真正需要时。返回 `LazyPanoProject`，提供 `sceneIndex`、`loadScene(id)` 与 `neighborSceneIds(id)`。`ProjectScenes` 同时接受两种项目类型：按需加载当前场景，目标描述失败时保留当前画面，再次请求同一 ID 可重试；在 `onSceneReady` 后最多预取两个相邻场景描述（优先热点跳转目标，否则取列表前后项）。预取不会下载全景纹理。内嵌 `viewerConfig` 仍随 `project.json` 下发，因此超大内嵌配置即使在 lazy 模式下也会让清单保持庞大。
+场景数达到数百或上千时，可传 `{ mode: "lazy" }`。该模式仍会读取完整 `project.json` 并严格校验共享字段（schema、场景 ID、入口、地图、弹窗），但把各场景正文、热点引用和 `viewer.json` 请求推迟到真正需要时。返回 `LazyPanoProject`，提供 `sceneIndex`、`loadScene(id)` 与 `neighborSceneIds(id)`。`ProjectScenes` 同时接受两种项目类型：按需加载当前场景。首个场景失败时可重试或改选其他场景；已有画面时，目标描述失败会保留当前画面。同一 ID 再次请求，或改变 `reloadKey`，都会重试。过期请求不能覆盖更新的选择。场景就绪后最多预取两个相邻描述：`prefetchSceneIds`（通常是路线的下一步）优先，其次是可交互的点击跳转目标，没有目标时才用列表前后项。组件只保留当前、上一个、转场目标和少量相邻描述，其余复用加载器最多 16 条的缓存。取消某个等待者不会中止仍被其他等待者使用的下载。预取不会下载全景纹理。内嵌 `viewerConfig` 仍随 `project.json` 下发，因此超大内嵌配置即使在 lazy 模式下也会让清单保持庞大。
+
+目录可以按标题、ID、楼层和分区查询。`queryProjectScenes` 默认最多返回 50 条，并且不请求 `viewer.json`。可选 `floors` 的每一层使用与原来相同的平面图对象；场景用 `floorId` 和 `zone` 归类。某一层有自己的 `map` 时优先使用它，否则回退到项目顶层的 `map`。`projectFloorMap` 实现这个选择。旧项目不写这些字段时行为不变。
+
+`sceneLinks` 从清单读取可交互的点击跳转，包括传送门，并忽略无效目标；它不合成反向边，也不把场景列表当成路线。`findProjectScenePath` 用广度优先搜索最少跳转次数，返回包含起点和终点的场景 ID，不可达时返回 `null`。`avoid` 可在失败后绕开一个场景。这不是步行距离。宿主应逐步切换，并等 `onSceneReady` 后再前进一步。
+
+这些字段属于 schemaVersion 1，需要比 6.4.0 更新的查看器。更早的版本会因未知字段拒绝文档。当前编辑器只打包顶层 `map` 和 `geoMap`，打开或重新保存带 `floors` 的项目可能丢掉楼层归属，也不会打包各层平面图资源。在编辑器支持该格式前，不要用它往返保存这类项目。
+
+Playground 性能页可对 100、1,000、3,000 场景比较外链与内嵌配置的清单大小和索引时间，并测量两个真实场景在大目录中的首个可见帧与切场时间。索引不产生场景描述请求；可见路线的时间是渲染提交时间，随设备和网络变化。
 
 ```tsx
 import { useEffect, useState } from "react";

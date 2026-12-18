@@ -34,8 +34,16 @@
         "$ref": "#/$defs/Popup"
       }
     },
+    "floors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Floor"
+      },
+      "minItems": 1
+    },
     "map": {
-      "$ref": "#/$defs/Map"
+      "$ref": "#/$defs/Map",
+      "description": "Legacy single floor plan. Used when the active floor has no map of its own."
     },
     "geoMap": {
       "$ref": "#/$defs/GeoMap"
@@ -2030,11 +2038,42 @@
           "items": {
             "$ref": "#/$defs/BlurRegion"
           }
+        },
+        "floorId": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "ID of a floor declared in floors. Omit to leave the scene off a specific floor."
+        },
+        "zone": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Search label. A zone does not create its own map."
         }
       },
       "required": [
         "id",
         "source"
+      ],
+      "additionalProperties": false
+    },
+    "Floor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Unique floor ID within the project."
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "map": {
+          "$ref": "#/$defs/Map"
+        }
+      },
+      "required": [
+        "id"
       ],
       "additionalProperties": false
     },

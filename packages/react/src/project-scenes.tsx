@@ -82,7 +82,51 @@ export type ProjectScenesProps = Omit<
     hotspot: ProjectHotspotDefinition,
     context: ProjectHotspotRenderContext
   ) => ReactNode;
+  /**
+   * Description ids to prefetch ahead of ordinary neighbors.
+   * The route's next step belongs here. At most two descriptions are prefetched.
+   */
+  prefetchSceneIds?: readonly string[];
+  /** Change this value to retry a failed description load of the current scene. */
+  reloadKey?: string | number;
 };
+
+/** Current, previous, pending, and a few neighbor descriptions. The loader LRU holds the rest. */
+export const PROJECT_SCENE_RESIDENT_LIMIT = 5;
+
+export function retainLoadedProjectScenes<T>(
+  entries: ReadonlyMap<string, T>,
+  pinned: readonly (string | null | undefined)[],
+  neighbors: readonly string[],
+): Map<string, T> {
+  const next = new Map<string, T>();
+  for (const id of pinned) {
+    if (!id) continue;
+    const entry = entries.get(id);
+    if (entry !== undefined && !next.has(id)) next.set(id, entry);
+  }
+  for (const id of neighbors) {
+    if (next.size >= PROJECT_SCENE_RESIDENT_LIMIT) break;
+    const entry = entries.get(id);
+    if (entry !== undefined && !next.has(id)) next.set(id, entry);
+  }
+  return next;
+}
+
+/** Waiting for a known scene keeps the last view. An id outside the catalog is unknown. */
+export function lazyScenePresentation(input: {
+  desiredId: string;
+  displayId: string | null;
+  catalogHasDesired: boolean;
+}): { sceneId: string | null; unknown: boolean } {
+  if (!input.catalogHasDesired) return { sceneId: input.displayId, unknown: true };
+  return { sceneId: input.displayId, unknown: false };
+}
+
+/** Ignore a description that finished after its caller switched away or cancelled. */
+export function acceptLazySceneLoad(requestId: string, activeId: string, aborted: boolean): boolean {
+  return !aborted && requestId === activeId;
+}
 
 function projectHasScene(
   project: LoadedPanoProject | LazyPanoProject,
@@ -339,6 +383,8 @@ export function ProjectScenes({
   onPopupRequest,
   onCustomAction,
   renderHotspot,
+  prefetchSceneIds,
+  reloadKey,
   ...options
 }: ProjectScenesProps) {
   const controls = useContext(PanoramaViewContext);
@@ -368,8 +414,39 @@ export function ProjectScenes({
   const loadedRef = useRef(loadedEntries);
   const displayIdRef = useRef(displayId);
   const prefetchControllers = useRef(new Map<string, AbortController>());
+  const previousRef = useRef<string | null>(null);
+  const neighborRef = useRef<readonly string[]>([]);
+  const prefetchIdsRef = useRef<readonly string[]>([]);
+  const desiredId =
+    activeSceneId ??
+    (selection.project === project ? selection.id : project.initialSceneId);
+  const desiredRef = useRef(desiredId);
+  const requestToken = useRef(0);
+  const readySceneRef = useRef<string | null>(null);
+  const seenReload = useRef(reloadKey);
   loadedRef.current = loadedEntries;
   displayIdRef.current = displayId;
+  desiredRef.current = desiredId;
+  prefetchIdsRef.current = prefetchSceneIds ?? [];
+  if (seenReload.current !== reloadKey) {
+    seenReload.current = reloadKey;
+    if (failedRef.current?.id === desiredId) failedRef.current = null;
+  }
+
+  const pinnedIds = () => [previousRef.current, displayIdRef.current, desiredRef.current];
+  const rememberDisplay = (id: string) => {
+    setDisplayId((current) => {
+      if (current && current !== id) previousRef.current = current;
+      return id;
+    });
+  };
+  const storeEntry = (id: string, entry: LoadedProjectScene) => {
+    setLoadedEntries((current) => retainLoadedProjectScenes(
+      new Map(current).set(id, entry),
+      pinnedIds(),
+      neighborRef.current,
+    ));
+  };
 
   useLayoutEffect(() => {
     if (!host) return;
@@ -386,11 +463,9 @@ export function ProjectScenes({
     setDisplayId(null);
     setLoadGeneration((value) => value + 1);
     failedRef.current = null;
+    previousRef.current = null;
+    neighborRef.current = [];
   }
-
-  const desiredId =
-    activeSceneId ??
-    (selection.project === project ? selection.id : project.initialSceneId);
 
   const eagerEntries = useMemo(() => {
     if (lazy) return null;
@@ -424,22 +499,27 @@ export function ProjectScenes({
   };
 
   useEffect(() => {
+    if (!lazy || catalogIds.includes(desiredId)) return;
+    onTransitionError?.({
+      sceneId: desiredId,
+      error: new Error(`Unknown panorama scene: ${desiredId}`),
+    });
+  }, [catalogIds, desiredId, lazy, onTransitionError]);
+
+  useEffect(() => {
     if (!lazy) return;
     const lazyProject = project as LazyPanoProject;
     if (!catalogIds.includes(desiredId)) return;
     if (failedRef.current?.id === desiredId && failedRef.current.generation === loadGeneration)
       return;
 
+    const token = ++requestToken.current;
+    const requestId = desiredId;
     const cached =
-      lazyProject.getLoadedScene(desiredId) ?? loadedRef.current.get(desiredId);
+      lazyProject.getLoadedScene(requestId) ?? loadedRef.current.get(requestId);
     if (cached) {
-      setLoadedEntries((current) => {
-        if (current.get(desiredId) === cached) return current;
-        const next = new Map(current);
-        next.set(desiredId, cached);
-        return next;
-      });
-      setDisplayId(desiredId);
+      storeEntry(requestId, cached);
+      rememberDisplay(requestId);
       return;
     }
 
@@ -447,29 +527,31 @@ export function ProjectScenes({
     // Own progress only before the first paintable scene exists; afterward Scenes keeps the live view.
     const trackProgress = displayIdRef.current === null;
     const attempt = trackProgress
-      ? loadStore?.begin(loadOwner, desiredId, "loading")
+      ? loadStore?.begin(loadOwner, requestId, "loading")
       : null;
+    const currentRequest = () => acceptLazySceneLoad(
+      requestId,
+      desiredRef.current,
+      controller.signal.aborted || requestToken.current !== token,
+    );
     void lazyProject
-      .loadScene(desiredId, { signal: controller.signal, priority: "foreground" })
+      .loadScene(requestId, { signal: controller.signal, priority: "foreground" })
       .then((entry) => {
-        if (controller.signal.aborted) return;
+        if (!currentRequest()) return;
         failedRef.current = null;
-        setLoadedEntries((current) => {
-          const next = new Map(current);
-          next.set(desiredId, entry);
-          return next;
-        });
-        setDisplayId(desiredId);
+        storeEntry(requestId, entry);
+        rememberDisplay(requestId);
         if (trackProgress) loadStore?.release(loadOwner);
       })
       .catch((error) => {
-        if (controller.signal.aborted) return;
-        failedRef.current = { id: desiredId, generation: loadGeneration };
+        if (!currentRequest()) return;
+        failedRef.current = { id: requestId, generation: loadGeneration };
         attempt?.fail(error);
-        onTransitionError?.({ sceneId: desiredId, error });
+        onTransitionError?.({ sceneId: requestId, error });
       });
 
     return () => {
+      if (requestToken.current === token) requestToken.current += 1;
       controller.abort();
       if (trackProgress) loadStore?.release(loadOwner);
     };
@@ -482,6 +564,7 @@ export function ProjectScenes({
     loadStore,
     onTransitionError,
     project,
+    reloadKey,
   ]);
 
   useEffect(() => () => {
@@ -492,21 +575,27 @@ export function ProjectScenes({
   const prefetchNeighbors = (sceneId: string) => {
     if (!lazy) return;
     const lazyProject = project as LazyPanoProject;
-    for (const id of lazyProject.neighborSceneIds(sceneId)) {
-      if (lazyProject.getLoadedScene(id) || loadedRef.current.has(id)) continue;
-      if (prefetchControllers.current.has(id)) continue;
+    const ids = lazyProject.neighborSceneIds(sceneId, prefetchIdsRef.current);
+    neighborRef.current = ids;
+    for (const [id, controller] of prefetchControllers.current) {
+      if (ids.includes(id)) continue;
+      controller.abort();
+      prefetchControllers.current.delete(id);
+    }
+    for (const id of ids) {
+      const cached = lazyProject.getLoadedScene(id);
+      if (cached) {
+        storeEntry(id, cached);
+        continue;
+      }
+      if (loadedRef.current.has(id) || prefetchControllers.current.has(id)) continue;
       const controller = new AbortController();
       prefetchControllers.current.set(id, controller);
       void lazyProject
         .loadScene(id, { signal: controller.signal, priority: "background" })
         .then((entry) => {
           if (controller.signal.aborted) return;
-          setLoadedEntries((current) => {
-            if (current.has(id)) return current;
-            const next = new Map(current);
-            next.set(id, entry);
-            return next;
-          });
+          storeEntry(id, entry);
         })
         .catch(() => {
           // Background prefetch failures stay silent; a later visit retries.
@@ -519,17 +608,30 @@ export function ProjectScenes({
     }
   };
 
-  const renderedId = lazy ? displayId : desiredId;
+  // Re-prefetch when the route's next step changes after the current scene is ready.
+  useEffect(() => {
+    if (!lazy || !displayId || readySceneRef.current !== displayId) return;
+    prefetchNeighbors(displayId);
+  }, [displayId, lazy, prefetchSceneIds, project]);
+
+  const presentation = lazy
+    ? lazyScenePresentation({
+      desiredId,
+      displayId,
+      catalogHasDesired: catalogIds.includes(desiredId),
+    })
+    : { sceneId: desiredId, unknown: false };
 
   return (
     <HotspotSizingProvider project={project.hotspotSizing}>
-      <Scenes
+      {presentation.sceneId ? <Scenes
         {...options}
         scenes={scenes}
         navigationSceneIds={catalogIds}
-        activeSceneId={renderedId ?? ""}
+        activeSceneId={presentation.sceneId}
         onActiveSceneIdChange={navigate}
         onSceneReady={(sceneId) => {
+          readySceneRef.current = sceneId;
           prefetchNeighbors(sceneId);
           onSceneReady?.(sceneId);
         }}
@@ -564,7 +666,7 @@ export function ProjectScenes({
               />
             ))
         }
-      />
+      /> : null}
     </HotspotSizingProvider>
   );
 }
