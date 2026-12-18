@@ -15,6 +15,8 @@ import {
 } from "three";
 import { createUnlockingHowl, getAudioPanningModel, sourceList } from "../audio/howl";
 import { usePanoMediaActivationIntent } from "../media-activation";
+import { applyHowlRecovery } from "../media-recovery";
+import { MediaRecoveryContext } from "../media-recovery-context";
 import { WebVRRuntimeContext } from "../webvr/host";
 import {
   audioSpatialFromView,
@@ -257,7 +259,9 @@ function useAudioHowl({
   | "src"
   | "format"
 >) {
+  const mediaRecovery = useContext(MediaRecoveryContext);
   const [howl, setHowl] = useState<Howl | null>(null);
+  const howlRef = useRef<Howl | null>(null);
   const playingRef = useRef(playing);
   const pauseWhenHiddenRef = useRef(pauseWhenHidden);
   const loopRef = useRef(loop ?? false);
@@ -288,7 +292,15 @@ function useAudioHowl({
       loop: loopRef.current,
       crossOrigin,
       spatialAudio,
-      onLoad: setHowl,
+      onLoad: (loaded) => {
+        const recovery = mediaRecovery?.peek(`audio-hotspot:${id}`);
+        if (recovery) applyHowlRecovery(loaded, recovery);
+        window.setTimeout(() => mediaRecovery?.clear(`audio-hotspot:${id}`), 0);
+        if (active) {
+          howlRef.current = loaded;
+          setHowl(loaded);
+        }
+      },
       isActive: () => active,
       shouldRetryPlay: () =>
         playingRef.current && !(pauseWhenHiddenRef.current && document.hidden),
@@ -310,11 +322,33 @@ function useAudioHowl({
         onPlaybackErrorRef.current?.(error);
       },
     });
+    const unregister = mediaRecovery?.register({
+      capture: () => {
+        const current = howlRef.current;
+        if (!current) return null;
+        const time = current.seek();
+        const rate = current.rate();
+        const level = current.volume();
+        return {
+          key: `audio-hotspot:${id}`,
+          time: typeof time === "number" ? time : 0,
+          playing: current.playing(),
+          muted: false,
+          volume: typeof level === "number" ? level : 1,
+          rate: typeof rate === "number" ? rate : 1,
+        };
+      },
+    });
     return () => {
+      unregister?.();
       active = false;
       handle.dispose();
+      howlRef.current = null;
     };
-  }, [crossOrigin, id, sourcesKey, formatsKey, spatialAudio]);
+  }, [crossOrigin, id, mediaRecovery, sourcesKey, formatsKey, spatialAudio]);
+  useEffect(() => {
+    howlRef.current = howl;
+  }, [howl]);
 
   useEffect(() => {
     howl?.loop(loop ?? false);

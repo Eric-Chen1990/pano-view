@@ -949,7 +949,7 @@ import "@ericchen1990/pano-view/styles.css";
 沉浸式 VR 在浏览器提供 `XRGPUBinding` 且能启动带 `webgpu` 特性的会话时使用
 WebGPU，否则使用 WebGL。如果浏览器拒绝 `webgpu` 特性或原生绑定失败，
 Viewer 会切换到 WebGL，并通过 `onDenied` 提示可以再次点击进入 VR。本次 Viewer 挂载期间会继续使用 WebGL。
-切换后端会重建画布，场景和媒体可能重新加载。
+切换后端会重建画布。重建前会保留当前场景、视角，以及全景视频、背景音和音视频热点的播放进度；若浏览器阻止自动继续，现有播放按钮会留在画面上。WebGL 上下文丢失后在原画布恢复，不把当前场景重置回初始视角。WebGPU 设备丢失只回退到 WebGL，本次挂载不会再回到 WebGPU。
 
 原生 WebGPU XR 会话内，`Scenes` 在目标场景可绘制时直接切换，并报告
 `preset: "none"`。Three.js r185 在原生 WebGPU XR 中关闭 MSAA 和 multiview，
@@ -1061,7 +1061,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `navigation` — 命令式 `lookTo` / `moveTo` / `zoomTo` / `lookToHotspot` 在省略 `duration` 时的默认值：`speed`（峰值视口高度/秒，默认 `0.8`）、`acceleration` / `deceleration`（视口高度/秒²，默认 `1.2` / `0.8`）、`minDuration` / `maxDuration`（默认 `300` / `5000` 毫秒）、`easing`、`flyOut`（默认 `false`）。单次调用的同名选项会覆盖这些默认值。
 - `minFov` / `maxFov` — 默认 `30` / `100`。未单独配置 `viewLimits.fov` 时作为 FOV 上下限。
 - `viewLimits` — 相机中心的 yaw / pitch / fov 范围；场景级限制会覆盖对应轴。详见[相机中心范围](#相机中心范围)。
-- `dpr` — 画布像素比，默认 `[1, 2]`（按设备像素比夹在 1–2）。也可传单个数字。
+- `dpr` — 画布像素比。省略时默认 `[1, 2]`，并在持续掉帧时按 0.25 降低，停手且帧时间恢复后逐步回到上限，冷却约 3 秒。传入数字或区间时保持该值，不自动调整。VR 期间使用配置值。LOD 跟随实际像素比。
 - `frameloop` — 支持 `"always"`（默认）和 `"demand"`。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮每次请求的 FOV 变化限制在 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。
 - `cursors` — `true` / 省略使用 grab / grabbing / pointer / move；`false` 不改画布光标；对象可覆盖四个状态。
@@ -1854,6 +1854,10 @@ import "@ericchen1990/pano-view/styles.css";
 - 在 `frameloop="demand"` 下，每次采样的 FPS 统计前一秒实际渲染的帧数。画布空闲时，监视器可能保留最后一次读数。拖动全景可恢复绘制并采集新数据。超过 1 秒的间隔不计入平均或最大帧时间。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - 监视器在 WebGL 激活时会临时将 `renderer.info.autoReset` 设为 `false`，并在每个 Fiber 帧开始时重置一次，使小行星、传送门、对比等多通道绘制累加为整帧总量。WebGPU 本身已按动画帧重置。最后一个监视器卸载后会恢复原来的 `autoReset`。
 - 可用 `viewer.getRendererBackend()` 核对实际后端；面板标签与该值一致。
+
+需要比较首帧与清晰帧时，创建 `createPanoQualityTrace()` 并传给 `PanoViewer` 的 `qualityTrace`。调用 `begin` 后，当前可见的 `Sphere`、`Tile` 或 `SphereTile` 会在即将绘制的 Fiber 帧里记录首次可见提交，以及当前视口目标层级完整提交。时间从 `begin` 或 `request` 起算，是渲染提交时间，不是屏幕呈现时间。预取、隐藏场景和转场快照不计入。单张全景的清晰帧指原图，瓦片的清晰帧指期望层级的可见瓦片；内存预算停留在更低层级时记为未达标，而不是更快的清晰帧。`finish` 给出交互期间的 FPS、帧时间 P95 和超过 50 ms 的帧占比，并排除后台与超过 1 秒的空闲间隔。纹理值是 RGBA8 mip 链估算；`performance.memory` 不可用时进程内存为 `unmeasurable`。`clearPanoTextureCache()` 只清除 Three.js 图像缓存。Playground 性能页可对启动、拖动缩放、停手回清和切场各重复运行，并导出中位数与范围。
+
+低端设备（内存不超过 4GB，或逻辑核心不超过 4）在自动内存预算下缩小瓦片预取，并限制同时解码的像素与每帧新提交的纹理字节。显式内存、并发和 `dpr` 配置保持不变。
 
 [打开 Playground 性能监视器示例](https://pano-view-playground.vercel.app/performance)。
 

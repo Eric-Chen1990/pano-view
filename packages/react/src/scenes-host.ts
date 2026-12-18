@@ -14,6 +14,8 @@ export type ScenesHost = {
   project: object | null;
   sceneNorthYaws?: ReadonlyMap<string, number>;
   recovery: { id: string; project: object | null } | null;
+  /** Saves the displayed scene and camera before an in-place WebGL restore. */
+  prepareRecovery: (() => void) | null;
   visitedSceneIds: ReadonlySet<string>;
   revision: number;
   listeners: Set<() => void>;
@@ -26,6 +28,7 @@ export function createScenesHost(): ScenesHost {
     controller: null,
     project: null,
     recovery: null,
+    prepareRecovery: null,
     visitedSceneIds: new Set(),
     revision: 0,
     listeners: new Set(),

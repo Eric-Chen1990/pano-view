@@ -31,6 +31,9 @@ import {
   SceneDetailContext,
   type SceneDetailReporter,
 } from "./scene-detail";
+import { PanoQualitySceneContext } from "./performance/quality-context";
+import { shouldPreserveRecoveredView } from "./media-recovery";
+import { MediaRecoveryContext } from "./media-recovery-context";
 import { fitSnapshotSizes, type Snapshot } from "./scene-transitions/overlay-utils";
 import { resolveTransition } from "./scene-transitions/presets";
 import type { SceneTransition, SceneTransitionPreset } from "./scene-transitions/presets";
@@ -211,9 +214,10 @@ export function SceneSource({
     return null;
   }
 
+  let content: ReactNode = null;
   switch (scene.type) {
     case "sphere": {
-      return (
+      content = (
         <SphereSource
           src={scene.src}
           previewUrl={scene.previewUrl}
@@ -227,10 +231,11 @@ export function SceneSource({
           onPreviewError={onPreviewError ?? (previewOnly ? onError : undefined)}
         />
       );
+      break;
     }
     case "tile": {
       const { id: _id, type: _type, viewLimits: _limits, initialView: _view, northYaw: _northYaw, ...tileProps } = scene;
-      return (
+      content = (
         <Tile
           {...tileProps}
           visible={visible}
@@ -239,10 +244,11 @@ export function SceneSource({
           onPreviewError={onError}
         />
       );
+      break;
     }
     case "sphereTile": {
       const { id: _id, type: _type, viewLimits: _limits, initialView: _view, northYaw: _northYaw, ...tileProps } = scene;
-      return (
+      content = (
         <SphereTile
           {...tileProps}
           visible={visible}
@@ -251,13 +257,19 @@ export function SceneSource({
           onPreviewError={onError}
         />
       );
+      break;
     }
     default: {
       const exhaustive: never = scene;
       void exhaustive;
-      return null;
+      content = null;
     }
   }
+  return (
+    <PanoQualitySceneContext.Provider value={scene.id}>
+      {content}
+    </PanoQualitySceneContext.Provider>
+  );
 }
 
 function createWebGLSnapshotTarget(width: number, height: number) {
@@ -478,6 +490,7 @@ function ScenesController({
 }: ScenesControllerProps) {
   const controlsRef = useContext(PanoramaViewContext);
   const scenesHost = useContext(ScenesHostContext);
+  const mediaRecovery = useContext(MediaRecoveryContext);
   const loadStore = useContext(SceneLoadProgressContext);
   const gpu = useContext(WebGPURuntimeContext);
   const vr = useContext(WebVRRuntimeContext);
@@ -794,7 +807,9 @@ function ScenesController({
     const controls = controlsRef?.current;
     controls?.setSceneViewLimits(metadata.viewLimits);
     controls?.setSceneInitialView(metadata.initialView);
-    const view = landing ?? (scenesHost?.recovery?.id !== scene.id ? metadata.initialView : undefined);
+    const view = landing ?? (
+      shouldPreserveRecoveredView(scenesHost?.recovery?.id, scene.id) ? undefined : metadata.initialView
+    );
     if (view) controls?.setView(view, { immediate: true });
     if (scenesHost) {
       scenesHost.recovery = null;
@@ -1075,6 +1090,7 @@ function ScenesController({
     const canvas = gl.domElement;
     const onContextLost = (event: Event) => {
       event.preventDefault();
+      scenesHost?.prepareRecovery?.();
       cancelPortal();
       setPortalRequest(null);
       releaseInteraction();
@@ -1090,6 +1106,7 @@ function ScenesController({
     const onContextRestored = () => {
       readySceneRef.current = null;
       manager?.resume();
+      mediaRecovery?.refreshGpuResources();
       setRecoveryKey((current) => current + 1);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
@@ -1098,7 +1115,7 @@ function ScenesController({
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
     };
-  }, [cancelPortal, clearDetailWait, gl, loadOwner, loadStore, manager, releaseInteraction, snapshot]);
+  }, [cancelPortal, clearDetailWait, gl, loadOwner, loadStore, manager, mediaRecovery, releaseInteraction, scenesHost, snapshot]);
 
   const currentSource = (source: Scene | null): Scene | null => {
     if (!source) return null;

@@ -512,6 +512,12 @@ export function PanoVideo({
     return texture;
   }, [gl, ready, video, textureRevision]);
   useEffect(() => () => videoTexture?.dispose(), [videoTexture]);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const refresh = () => setTextureRevision((current) => current + 1);
+    canvas.addEventListener("webglcontextrestored", refresh);
+    return () => canvas.removeEventListener("webglcontextrestored", refresh);
+  }, [gl]);
 
   useVideoFrameRender(video, videoTexture, visible);
   const vrFrames = useRef({ total: 0, slow: 0 });

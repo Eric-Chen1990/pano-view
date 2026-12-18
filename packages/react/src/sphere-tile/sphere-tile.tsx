@@ -10,6 +10,7 @@ import { resolveAssetUrl } from "../asset-url";
 import { CompareIntroDetailContext, useLittlePlanetSource } from "../little-planet/host";
 import { PanoBasicMaterial } from "../pano-filter/pano-basic-material";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
+import { PanoQualityContext, PanoQualitySceneContext } from "../performance/quality-context";
 import { useSceneDetailReporter } from "../scene-detail";
 import {
   mipmappedTextureBytes,
@@ -237,6 +238,8 @@ function SphereTileSource({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const qualityTrace = useContext(PanoQualityContext);
+  const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const anisotropy = getTextureAnisotropy(gl);
@@ -615,9 +618,30 @@ function SphereTileSource({
       }
     }
     const reporter = detailReporterRef.current;
-    if (showDetail && loadMode === "full" && reporter?.isWaiting() &&
-        manager.areTexturesLoaded(targetKeysRef.current)) {
-      reporter.reportReady();
+    const targetKeys = targetKeysRef.current;
+    const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
+      manager.areTexturesLoaded(targetKeys);
+    if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (qualityTrace?.recording && !portalViewport && !compareSide && loadMode !== "preview") {
+      const expectedLevel = preferredLevelRef.current ?? null;
+      const level = scratch.level >= 0 ? scratch.level : null;
+      let failed = false;
+      if (!targetLoaded && targetKeys.length > 0 && previewUnavailable) {
+        failed = targetKeys.every((key) => manager.getSnapshot(key).status === "error");
+      }
+      qualityTrace.stage({
+        source: "sphereTile",
+        sceneId: qualitySceneId,
+        visible,
+        drawable: visible && (preview !== null || readyRef.current || targetLoaded),
+        targetReady: visible && targetLoaded && expectedLevel !== null && level !== null && level >= expectedLevel,
+        settledReady: visible && targetLoaded,
+        failed: visible && failed,
+        dpr: gl.getPixelRatio(),
+        level,
+        expectedLevel,
+        residentBytes: manager.residentBytes,
+      });
     }
   });
   return (

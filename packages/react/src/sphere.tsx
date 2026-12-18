@@ -3,7 +3,7 @@ import type { PanoBlurRegion } from "./blur/regions";
 import type { PanoLevelCorrection } from "./level-correction";
 import { useLevelRotation } from "./level-rotation";
 import { getTextureAnisotropy, fitImageTexture } from "./renderer-capabilities";
-import { useThree, type RootState } from "@react-three/fiber";
+import { useFrame, useThree, type RootState } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   BackSide,
@@ -21,6 +21,8 @@ import { resolveUrlAgainstFile } from "./asset-url";
 import { PanoBasicMaterial } from "./pano-filter/pano-basic-material";
 import { DEFAULT_PANORAMA_RADIUS } from "./panorama-radius";
 import { devicePerformance } from "./performance/device";
+import { PanoQualityContext, PanoQualitySceneContext } from "./performance/quality-context";
+import { mipmappedTextureBytes } from "./tile/texture-manager";
 import { useSceneDetailReporter } from "./scene-detail";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "./scene-load-progress";
 import { usePreviewTexture } from "./preview-texture";
@@ -173,6 +175,8 @@ export function SphereSource({
   previewOnly = false,
 }: SphereProps & { previewOnly?: boolean }) {
   const gl = useThree((state) => state.gl);
+  const qualityTrace = useContext(PanoQualityContext);
+  const qualitySceneId = useContext(PanoQualitySceneContext);
   const compareSide = useContext(CompareSourceSideContext);
   const introDetail = useContext(CompareIntroDetailContext);
   const resolvedPreviewUrl = useMemo(
@@ -223,6 +227,29 @@ export function SphereSource({
       (sceneLoad ?? load.current)?.fail(error);
     }
   }, [displayTexture, failure, load, previewFailure, resolvedPreviewUrl, sceneLoad, src]);
+
+  useFrame(() => {
+    if (!qualityTrace?.recording) return;
+    const image = displayTexture?.image as { width?: number; height?: number } | undefined;
+    const residentBytes = image?.width && image.height
+      ? mipmappedTextureBytes(image.width, image.height)
+      : 0;
+    const failed = !displayTexture && (!src || failure !== undefined) &&
+      (!resolvedPreviewUrl || previewFailure !== undefined);
+    qualityTrace.stage({
+      source: "sphere",
+      sceneId: qualitySceneId,
+      visible,
+      drawable: visible && displayTexture !== null,
+      targetReady: visible && showFullTexture,
+      settledReady: visible && showFullTexture,
+      failed: visible && failed,
+      dpr: gl.getPixelRatio(),
+      level: null,
+      expectedLevel: null,
+      residentBytes,
+    });
+  });
 
   if (!displayTexture) {
     return null;

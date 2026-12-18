@@ -49,6 +49,11 @@ export function getFaceTransform(
   }
 }
 
+/** One texel of overlap, as a mesh scale. It does not change culling bounds. */
+export function tileEdgeBleed(faceSize: number): number {
+  return 1 + 1 / Math.max(1, faceSize);
+}
+
 export function getTileLocalLayout(address: TileAddress, radius = CUBE_RADIUS) {
   const left = (address.col - 1) * address.tileSize;
   const top = (address.row - 1) * address.tileSize;

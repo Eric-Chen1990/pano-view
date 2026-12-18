@@ -21,6 +21,28 @@ export type {
 } from "./pano-performance-monitor";
 export type { PanoPerformanceFrameloop } from "./performance/host";
 export {
+  buildQualityReport,
+  classifyQualityDevice,
+  clearPanoTextureCache,
+  createPanoQualityTrace,
+  QUALITY_REPORT_NOTE,
+  qualityCoverage,
+  readProcessMemoryBytes,
+  summarizeQualityRuns,
+} from "./performance/quality-trace";
+export type {
+  PanoQualityCache,
+  PanoQualityCoverage,
+  PanoQualityDevice,
+  PanoQualityDeviceGroup,
+  PanoQualityReport,
+  PanoQualityRun,
+  PanoQualityScenario,
+  PanoQualitySummary,
+  PanoQualityTrace,
+  PanoQualityWait,
+} from "./performance/quality-trace";
+export {
   PanoOverlay,
   PanoDialogSurfaceContext,
   usePanoOverlay,

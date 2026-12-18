@@ -121,6 +121,11 @@ import {
   createPanoPerformanceHost,
   PanoPerformanceHostContext,
 } from "./performance/host";
+import { PanoQualityContext, PanoQualityTraceBridge } from "./performance/quality-context";
+import { AdaptiveDpr } from "./performance/adaptive-dpr";
+import type { PanoQualityTrace } from "./performance/quality-trace";
+import { createMediaRecoveryRegistry } from "./media-recovery";
+import { MediaRecoveryContext } from "./media-recovery-context";
 import { PanoEvents } from "./pano-events";
 import { createPanoModalHost } from "./overlay/modal-host";
 import { partitionPanoOverlay } from "./overlay/partition";
@@ -251,6 +256,11 @@ export type PanoViewerProps = Omit<
   /** Canvas pixel ratio. Defaults to a capped range of 1–2. */
   dpr?: number | [number, number];
   /**
+   * Optional recorder for first-visible and sharp frame commits.
+   * Sampling stays off unless a run has been started on the trace.
+   */
+  qualityTrace?: PanoQualityTrace | null;
+  /**
    * Render-loop policy. `"always"` (default) renders every display frame.
    * `"demand"` renders only after input, animations, media, or other wakes —
    * better for battery when the view is idle. Forced back to `"always"` while
@@ -370,7 +380,8 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       onPanoramaDoubleClick,
       onPanoramaPointerMove,
       onPanoramaDrop,
-      dpr = [1, 2],
+      dpr,
+      qualityTrace = null,
       frameloop = "always",
       style,
       "aria-label": providedAriaLabel,
@@ -414,6 +425,10 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       () => null,
     );
     const vrActive = vrMode !== null;
+    const automaticDpr = dpr === undefined;
+    const dprRange = useMemo(() => dpr ?? ([1, 2] as [number, number]), [dpr]);
+    const [adaptiveRatio, setAdaptiveRatio] = useState<number | null>(null);
+    const canvasDpr = automaticDpr && !vrActive && adaptiveRatio !== null ? adaptiveRatio : dprRange;
     const waitingForVRLandscape = useSyncExternalStore(
       (listener) => subscribeWebVRHost(webVRHost, listener),
       () => isMobileVRWaitingForLandscape(webVRHost.snapshot),
@@ -444,23 +459,34 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       return sceneLoadProgress.subscribe(consumeIfReady);
     }, [compareActive, introEnabled, introHost, sceneLoadProgress]);
     const resumeView = useRef<PanoViewerState | null>(null);
+    const mediaRecovery = useMemo(() => createMediaRecoveryRegistry(), []);
     const screenshot = useMemo(() => createScreenshotHost(rootRef), []);
-    const rendererRuntime = usePanoRenderer(renderer, () => {
-      if (webVRHost.snapshot.entering || webVRHost.pendingXR) {
-        capturePanoVideoXRRecovery(videoHost);
-      }
-      screenshot.cancel("The viewer changed rendering backends.");
-      if (introHost.isPlaying()) introHost.finish();
-      sceneLoadProgress.reset();
+    const preserveDisplayedScene = useCallback(() => {
       const runtime = controlsRef.current;
       if (runtime) resumeView.current = runtime.getView();
       const sceneId = scenesHost.controller?.getActiveSceneId();
       if (sceneId) scenesHost.recovery = { id: sceneId, project: scenesHost.project };
+    }, [scenesHost]);
+    useEffect(() => {
+      scenesHost.prepareRecovery = preserveDisplayedScene;
+      return () => {
+        if (scenesHost.prepareRecovery === preserveDisplayedScene) scenesHost.prepareRecovery = null;
+      };
+    }, [preserveDisplayedScene, scenesHost]);
+    const rendererRuntime = usePanoRenderer(renderer, () => {
+      capturePanoVideoXRRecovery(videoHost);
+      mediaRecovery.captureForReplacement();
+      preserveDisplayedScene();
+    }, () => {
+      screenshot.cancel("The viewer changed rendering backends.");
+      if (introHost.isPlaying()) introHost.finish();
+      sceneLoadProgress.reset();
     });
     const getRendererBackend = rendererRuntime.getBackend;
     useEffect(() => {
       performanceHost.setBackend(rendererRuntime.backend);
-    }, [performanceHost, rendererRuntime.backend]);
+      qualityTrace?.setBackend(rendererRuntime.backend);
+    }, [performanceHost, qualityTrace, rendererRuntime.backend]);
     const isComparing = useCallback(() => compareHost.config !== null, [compareHost]);
     // VR / Spatial / Compare keep continuous frames; demand mode is opt-in elsewhere.
     const canvasFrameloop =
@@ -1089,7 +1115,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
             near: DEFAULT_PANORAMA_CAMERA_NEAR,
             position: [0, 0, 0.01],
           }}
-          dpr={dpr}
+          dpr={canvasDpr}
           gl={rendererRuntime.gl}
           style={DEFAULT_CANVAS_STYLE}
         >
@@ -1112,6 +1138,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                 >
                   <PanoChromeOverlayContext.Provider value={chromeOverlayApi}>
                   <PanoVideoHostContext.Provider value={videoHost}>
+                  <MediaRecoveryContext.Provider value={mediaRecovery}>
                   <PanoFilterHostContext.Provider value={filterHost}>
                   <PanoContextMenuActionsContext.Provider
                     value={contextMenuActions}
@@ -1157,6 +1184,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   {contextMenuChannel.mount ? (
                     <PanoContextMenu {...contextMenuChannel.props} />
                   ) : null}
+                  <PanoQualityContext.Provider value={qualityTrace}>
                   <ControlClaimsContext.Provider value={controlClaims}>
                     <SpatialPanels />
                     {vrActive && <PanoVideoVR />}
@@ -1174,6 +1202,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </ControlClaimsContext.Provider>
                   <ScreenshotFrame host={screenshot} gpuDraw={rendererRuntime.runtime?.passes.render} isComparing={isComparing} />
                   <PanoPerformanceCollector host={performanceHost} />
+                  {automaticDpr ? (
+                    <AdaptiveDpr dpr={dprRange} enabled={!vrActive} onChange={setAdaptiveRatio} />
+                  ) : null}
+                  {qualityTrace ? <PanoQualityTraceBridge dpr={canvasDpr} trace={qualityTrace} /> : null}
+                  </PanoQualityContext.Provider>
                   </ScreenshotContext.Provider>
                   </CompareHostContext.Provider>
                   </PanoMediaActivationHostContext.Provider>
@@ -1183,6 +1216,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </ScenesHostContext.Provider>
                   </PanoContextMenuActionsContext.Provider>
                   </PanoFilterHostContext.Provider>
+                  </MediaRecoveryContext.Provider>
                   </PanoVideoHostContext.Provider>
                   </PanoChromeOverlayContext.Provider>
                 </PanoContextMenuOverlayContext.Provider>

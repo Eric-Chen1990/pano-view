@@ -41,14 +41,20 @@ function releaseRenderer(renderer: WebGPURenderer) {
   else renderer.dispose();
 }
 
-export function usePanoRenderer(preference: "auto" | "webgl", beforeReplace: () => void) {
+export function usePanoRenderer(
+  preference: "auto" | "webgl",
+  capture: () => void,
+  reset: () => void,
+) {
   const [forcedWebGL, setForcedWebGL] = useState(false);
   const [prepared, setPrepared] = useState<PreparedRenderer | null>(null);
   const [backend, setBackend] = useState<PanoRendererBackend | null>(null);
   const actual = useRef<PanoRendererBackend | null>(null);
   const recovered = useRef(false);
-  const beforeReplaceRef = useRef(beforeReplace);
-  beforeReplaceRef.current = beforeReplace;
+  const captureRef = useRef(capture);
+  const resetRef = useRef(reset);
+  captureRef.current = capture;
+  resetRef.current = reset;
   const attemptWebGPU = preference === "auto" && !forcedWebGL;
 
   const publish = useCallback((value: PanoRendererBackend | null) => {
@@ -58,7 +64,10 @@ export function usePanoRenderer(preference: "auto" | "webgl", beforeReplace: () 
   const fallback = useCallback(() => {
     if (recovered.current) return;
     recovered.current = true;
-    if (actual.current === "webgpu") beforeReplaceRef.current();
+    if (actual.current === "webgpu") {
+      captureRef.current();
+      resetRef.current();
+    }
     publish(null);
     setForcedWebGL(true);
   }, [publish]);
@@ -199,14 +208,20 @@ export function usePanoRenderer(preference: "auto" | "webgl", beforeReplace: () 
 
   const key = attemptWebGPU ? "webgpu" : "webgl";
   const previousKey = useRef(key);
-  useLayoutEffect(() => {
-    if (previousKey.current === key) return;
+  // Capture while the previous canvas children are still mounted. A layout
+  // effect runs after those children unmount and can no longer read playback.
+  const replacingRenderer = previousKey.current !== key;
+  if (replacingRenderer) {
+    if (actual.current === "webgpu" || actual.current === "webgl") captureRef.current();
     previousKey.current = key;
+  }
+  useLayoutEffect(() => {
+    if (!replacingRenderer) return;
     if (actual.current === "webgpu" || actual.current === "webgl") {
-      beforeReplaceRef.current();
+      resetRef.current();
       publish(null);
     }
-  }, [key, publish]);
+  }, [key, publish, replacingRenderer]);
 
   return {
     backend,

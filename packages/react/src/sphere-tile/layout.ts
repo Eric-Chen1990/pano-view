@@ -146,14 +146,23 @@ export function sphereTileBounds(
   );
 }
 
+const POLAR_DENSITY_LIMIT = 8 / 180;
+
+/** Extra rows and columns near a pole, based only on this tile's own latitude. */
+export function sphereTileSegments(span: number, degrees: number, top: number, bottom: number): number {
+  const base = Math.max(2, Math.ceil((span * degrees) / 3));
+  const polar = top < POLAR_DENSITY_LIMIT || 1 - bottom < POLAR_DENSITY_LIMIT;
+  return polar ? base * 3 : base;
+}
+
 export function sphereTileGeometry(
   address: SphereTileAddress,
   yawOffset: number,
   radius = DEFAULT_PANORAMA_RADIUS,
 ): BufferGeometry {
   const { left, right, top, bottom } = sphereTileRange(address);
-  const columns = Math.max(2, Math.ceil(((right - left) * 360) / 3));
-  const rows = Math.max(2, Math.ceil(((bottom - top) * 180) / 3));
+  const columns = sphereTileSegments(right - left, 360, top, bottom);
+  const rows = sphereTileSegments(bottom - top, 180, top, bottom);
   const positions: number[] = [],
     uvs: number[] = [],
     indices: number[] = [];
