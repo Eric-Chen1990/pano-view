@@ -1,5 +1,18 @@
 # @ericchen1990/pano-view
 
+## 6.5.0
+
+### Minor Changes
+
+- 16dd485: Add multi-floor maps, catalog search, and fewest-hop scene routes, and keep large lazy tours bounded when scene loads fail, cancel, or return.
+- ac537b1: Add optional `loadPanoProject({ mode: "lazy" })` for on-demand scene descriptions, neighbor prefetch, and isolated scene error recovery in `ProjectScenes`.
+- d1b9aba: Place cropped equirectangular images from GPano or explicit coverage, and add architectural, fisheye, and packed-stereo viewing without changing full-sphere projects.
+- Add `createPanoQualityTrace()` for first-visible and sharp-frame timing. When `dpr` is omitted, slow frames lower the pixel ratio and constrained devices use a narrower automatic tile memory budget.
+
+### Patch Changes
+
+- Keep a cancelled lazy scene load from applying a stale result, and keep partial, fisheye, and packed-stereo views aligned when the camera or eye changes.
+
 ## 6.4.0
 
 ### Minor Changes

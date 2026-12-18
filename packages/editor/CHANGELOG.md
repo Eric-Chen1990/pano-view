@@ -1,5 +1,12 @@
 # @ericchen1990/pano-editor
 
+## 4.3.0
+
+### Minor Changes
+
+- c59f1aa: Add **Export static site** so editors can download a self-contained HTTP(S) site ZIP with a built-in panorama player.
+- d1b9aba: Place cropped equirectangular images from GPano or explicit coverage, and add architectural, fisheye, and packed-stereo viewing without changing full-sphere projects.
+
 ## 4.2.0
 
 ### Minor Changes
