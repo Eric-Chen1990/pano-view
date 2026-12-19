@@ -10,11 +10,15 @@ import {
 import { ConceptHelp } from "./field-help";
 import type { Translate } from "./i18n";
 import {
+  duplicateTourStep,
   isVideoScene,
-  removeSceneKeyframe,
+  removeTourKeyframe,
   removeTourStep,
-  setHotspotTimeRange,
-  setSceneKeyframe,
+  resetTourStep,
+  resolvedStepCamera,
+  resolvedStepHotspotRange,
+  setTourHotspotTimeRange,
+  setTourKeyframe,
   setTourStepDuration,
 } from "./tour-document";
 import type { TimelineSelection } from "./tour-timeline";
@@ -49,10 +53,13 @@ export function TimelineInspector({
   const stepScene = project.scenes.find((scene) => scene.id === (step?.sceneId ?? (selection.kind === "step" ? undefined : selection.sceneId)));
   const shared = step ? (project.tour?.steps.filter((item) => item.sceneId === step.sceneId).length ?? 0) > 1 : false;
   const keyframe = selection.kind === "keyframe"
-    ? stepScene?.timeline?.keyframes.find((frame) => frame.time === selection.time)
+    ? resolvedStepCamera(project, selection.stepIndex, selection.sceneId).find((frame) => frame.time === selection.time)
     : undefined;
   const hotspot = selection.kind === "hotspot"
     ? stepScene?.hotspots?.find((item) => item.id === selection.hotspotId)
+    : undefined;
+  const hotspotRange = selection.kind === "hotspot" && stepScene
+    ? resolvedStepHotspotRange(project, selection.stepIndex, stepScene.id, selection.hotspotId)
     : undefined;
   if (selection.kind === "step" && step && stepScene) {
     const video = isVideoScene(stepScene);
@@ -83,13 +90,15 @@ export function TimelineInspector({
             if (!project.tour) return;
             onChange({ ...project, tour: { ...project.tour, steps: project.tour.steps.map((item, index) => index === selection.index ? next : item) } });
           }} />
+        <button type="button" onClick={() => onChange(duplicateTourStep(project, selection.index))}>{t("Duplicate step")}</button>
+        <button type="button" onClick={() => onChange(resetTourStep(project, selection.index))}>{t("Reset step")}</button>
         <button type="button" onClick={() => onChange(removeTourStep(project, selection.index))}>{t("Remove from tour")}</button>
         <p className="pne-hint">{t("Remove from tour keeps the scene.")}</p>
       </section>
     );
   }
   if (selection.kind === "keyframe" && keyframe && stepScene) {
-    const frames = stepScene.timeline?.keyframes ?? [];
+    const frames = resolvedStepCamera(project, selection.stepIndex, stepScene.id);
     return (
       <section className="pne-timeline-fields" aria-label={t("Camera keyframes")}>
         <h3>{t("Camera keyframes")} <ConceptHelp label={t("Camera keyframes")} help={t("Camera keyframes move the view while this scene plays.")} action={t("Field help")} /></h3>
@@ -110,7 +119,7 @@ export function TimelineInspector({
                 if (key === "time" && (value! < 0 || frames.some((frame) => frame.time === value && frame.time !== keyframe.time))) return;
                 const next: PanoSceneKeyframe = { ...keyframe, ...(key === "fov" && value === undefined ? {} : { [key]: value }) };
                 if (key === "fov" && value === undefined) delete next.fov;
-                onChange(setSceneKeyframe(project, stepScene.id, next, key === "time" ? keyframe.time : undefined));
+                onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, next, key === "time" ? keyframe.time : undefined));
                 if (key === "time" && value !== undefined) onSelect?.({ kind: "keyframe", sceneId: stepScene.id, time: value });
               }}
             />
@@ -119,14 +128,14 @@ export function TimelineInspector({
         <button type="button" onClick={() => {
           const view = getView();
           if (!view) return;
-          onChange(setSceneKeyframe(project, stepScene.id, {
+          onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, {
             time: keyframe.time,
             yaw: view.yaw,
             pitch: view.pitch,
             ...(view.fov === undefined ? {} : { fov: view.fov }),
           }, keyframe.time));
         }}>{t("Use current view")}</button>
-        <button type="button" onClick={() => onChange(removeSceneKeyframe(project, stepScene.id, keyframe.time))}>{t("Remove keyframe")}</button>
+        <button type="button" onClick={() => onChange(removeTourKeyframe(project, selection.stepIndex, stepScene.id, keyframe.time))}>{t("Remove keyframe")}</button>
       </section>
     );
   }
@@ -135,7 +144,7 @@ export function TimelineInspector({
       <section className="pne-timeline-fields" aria-label={t("Hotspot timing")}>
         <h3>{hotspot.label || hotspot.id}</h3>
         <p className="pne-hint">{t("A hotspot without times stays available. The end time is not included.")} <ConceptHelp label={t("Hotspot timing")} help={t("A hotspot range includes the start and excludes the end.")} action={t("Field help")} /></p>
-        {!hotspot.timeRange ? (
+        {hotspot.locked ? <p className="pne-hint">{t("Unlock this hotspot to edit it.")}</p> : !hotspotRange ? (
           <button type="button" onClick={() => onAddTiming?.(stepScene.id, hotspot.id)}>{t("Add timing")}</button>
         ) : <>
         <label>
@@ -144,15 +153,15 @@ export function TimelineInspector({
             type="number"
             min={0}
             step={0.1}
-            value={hotspot.timeRange?.start ?? ""}
+            value={hotspotRange.start}
             onFocus={onBegin}
             onBlur={onEnd}
             onChange={(event) => {
               const start = event.currentTarget.valueAsNumber;
               if (!Number.isFinite(start) || start < 0) return;
-              const end = hotspot.timeRange?.end ?? start + 1;
+              const end = hotspotRange.end;
               if (end <= start) return;
-              onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, { start: roundTime(start), end: roundTime(end) }));
+              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { start: roundTime(start), end: roundTime(end) }));
             }}
           />
         </label>
@@ -162,18 +171,18 @@ export function TimelineInspector({
             type="number"
             min={0}
             step={0.1}
-            value={hotspot.timeRange?.end ?? ""}
+            value={hotspotRange.end}
             onFocus={onBegin}
             onBlur={onEnd}
             onChange={(event) => {
               const end = event.currentTarget.valueAsNumber;
-              const start = hotspot.timeRange?.start ?? 0;
+              const start = hotspotRange.start;
               if (!Number.isFinite(end) || end <= start || start < 0) return;
-              onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, { start, end: roundTime(end) }));
+              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { start, end: roundTime(end) }));
             }}
           />
         </label>
-        <button type="button" onClick={() => onChange(setHotspotTimeRange(project, stepScene.id, hotspot.id, undefined))}>{t("Clear timing")}</button>
+        <button type="button" onClick={() => onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, undefined))}>{t("Clear timing")}</button>
         <p className="pne-hint">{t("Clear timing keeps the hotspot available for the whole scene.")}</p>
         </>}
       </section>

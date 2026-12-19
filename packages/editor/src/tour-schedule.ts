@@ -46,6 +46,7 @@ export type RehearsalFrame = {
   /** Bumped for a one-shot camera application after scrubbing stops. */
   generation: number;
   video: boolean;
+  transition?: string;
 };
 
 export function emptyRehearsal(): RehearsalFrame {

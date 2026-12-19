@@ -25,18 +25,26 @@ export function AppearanceSample({
   const appearance = chrome.menuAppearance;
   const radius = appearance?.borderRadius ?? 8;
   const vertical = edge === "left" || edge === "right";
+  const itemStyle = {
+    width: appearance?.itemWidth ?? 128,
+    height: appearance?.itemHeight ?? 80,
+    textAlign: appearance?.labelAlign ?? "start",
+  } as const;
   const menu = chrome.menuExpanded ? (
     <div
       className="pne-skin-sample-menu"
       data-vertical={vertical ? "true" : "false"}
+      data-arrows={chrome.menuShowArrows ? "true" : "false"}
       style={{
         background: appearance?.background ?? "rgba(16, 16, 16, 0.72)",
         color: appearance?.labelColor ?? "#ffffff",
         borderRadius: radius,
       }}
     >
-      <span style={{ boxShadow: `inset 0 0 0 2px ${appearance?.selectionColor ?? "#ffffff"}` }}>1</span>
-      <span>2</span>
+      {chrome.menuShowArrows ? <span aria-hidden="true">‹</span> : null}
+      <span style={{ ...itemStyle, boxShadow: `inset 0 0 0 2px ${appearance?.selectionColor ?? "#ffffff"}` }}>1</span>
+      <span style={itemStyle} data-visited={chrome.menuShowVisited ? "true" : undefined}>2</span>
+      {chrome.menuShowArrows ? <span aria-hidden="true">›</span> : null}
     </div>
   ) : (
     <div

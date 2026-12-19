@@ -4,6 +4,7 @@ import {
   type GyroHandle, type PanoPlayerDevice, type PanoPlayerSettings, type PlayerAppearance,
   type PlayerButton, type UsePanoViewerResult,
 } from "../index";
+import { sceneNavigationDisabled } from "./player-session";
 
 export function usePlayerAppearance(settings: PanoPlayerSettings | undefined, device?: PanoPlayerDevice): PlayerAppearance {
   const { size } = usePanoOverlay();
@@ -100,9 +101,9 @@ export function PlayerToolbar({ appearance, settings, viewer, gyro, gyroAvailabl
   };
   const buttons = (appearance.buttons ?? DEFAULT_BUTTONS).filter(supported);
   if (!buttons.length) return null;
-  const index = sceneIds.indexOf(sceneId);
+  const sceneIndex = sceneIds.indexOf(sceneId);
   const nextScene = (delta: number) => {
-    const next = index + delta;
+    const next = sceneIndex + delta;
     const id = sceneIds[settings?.loopNavigation ? (next + sceneIds.length) % sceneIds.length : next];
     if (id) onScene(id);
   };
@@ -156,9 +157,9 @@ export function PlayerToolbar({ appearance, settings, viewer, gyro, gyroAvailabl
     <div className="pano-player-toolbar-wrap" data-edge={appearance.toolbarEdge ?? "right"}
       data-inactive={autoHide > 0 && inactive && !notice ? "" : undefined} style={style}>
       <div className="pano-player-toolbar" role="group" aria-label={t("Toolbar")}>
-        {buttons.map((button, index) => <button type="button" key={button} aria-pressed={pressed(button)}
-          data-group-start={appearance.groupToolbar && index > 0 && BUTTON_GROUP[buttons[index - 1]!] !== BUTTON_GROUP[button] ? "" : undefined}
-          disabled={!settings?.loopNavigation && (button === "previous" && index <= 0 || button === "next" && index === sceneIds.length - 1)}
+        {buttons.map((button, buttonIndex) => <button type="button" key={button} aria-pressed={pressed(button)}
+          data-group-start={appearance.groupToolbar && buttonIndex > 0 && BUTTON_GROUP[buttons[buttonIndex - 1]!] !== BUTTON_GROUP[button] ? "" : undefined}
+          disabled={(button === "previous" || button === "next") && sceneNavigationDisabled(button, sceneIndex, sceneIds.length, settings?.loopNavigation)}
           onClick={() => void execute(button)}>{t(BUTTON_LABELS[button])}</button>)}
       </div>
       {notice ? <p role="status" className="pano-player-control-notice">{notice}</p> : null}

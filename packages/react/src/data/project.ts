@@ -324,6 +324,29 @@ function validateSharedStyleReferences(project: Pick<PanoProjectDefinition, "pop
   }
 }
 
+function validateTourHotspotTimes(
+  tour: PanoTourDefinition | undefined,
+  scenes: readonly { id: string; hotspots?: readonly { id: string }[] }[],
+  options: { draft?: boolean; sceneId?: string } = {},
+) {
+  if (!tour || options.draft) return;
+  const known = new Map(scenes.map((scene) => [scene.id, new Set((scene.hotspots ?? []).map((hotspot) => hotspot.id))]));
+  for (const [index, step] of tour.steps.entries()) {
+    if (options.sceneId && step.sceneId !== options.sceneId) continue;
+    const ids = known.get(step.sceneId);
+    if (!ids) continue;
+    for (const [hotspotIndex, item] of (step.hotspotTimes ?? []).entries()) {
+      if (!ids.has(item.hotspotId)) {
+        throw new PanoDataError(
+          "INVALID_REFERENCE",
+          `tour.steps[${index}].hotspotTimes[${hotspotIndex}].hotspotId: hotspot does not exist`,
+          { field: `tour.steps[${index}].hotspotTimes[${hotspotIndex}].hotspotId`, sceneId: step.sceneId },
+        );
+      }
+    }
+  }
+}
+
 function validateSceneReferences(
   scenes: PanoProjectSceneDefinition[],
   popups: ProjectPopupDefinition[] | undefined,
@@ -511,6 +534,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean; all
       id: scene.id,
       video: isDirectSceneSource(scene.source) && scene.source.type === "video",
     })));
+    validateTourHotspotTimes(tour, scenes, options);
     const skin = parsePlayerSkin(value.skin);
     const contentStyles = parseContentStyles(value.contentStyles);
     validateSharedStyleReferences({ popups, map, geoMap, floors, contentStyles });
@@ -675,6 +699,7 @@ function parseDeferredScene(
   sceneIds: ReadonlySet<string>,
   popups: ProjectPopupDefinition[] | undefined,
   styles: ProjectContentStyle[] | undefined,
+  tour: PanoTourDefinition | undefined,
 ): PanoProjectSceneDefinition {
   // parseSceneDefinition tracks duplicates within one call; empty set is fine for a single scene.
   const scene = parseSceneDefinition(entry.raw, entry.index, new Set(), { legacy: entry.legacy });
@@ -708,6 +733,7 @@ function parseDeferredScene(
       assertActionReferences(action, sceneIds, popups, scene.id, field);
     }
   }
+  validateTourHotspotTimes(tour, [scene], { sceneId: scene.id });
   return scene;
 }
 
@@ -938,7 +964,7 @@ function createLazyProject(
         field: "sceneId",
       }));
     }
-    const definition = parseDeferredScene(deferred, index.sceneIds, index.popups, index.contentStyles);
+    const definition = parseDeferredScene(deferred, index.sceneIds, index.popups, index.contentStyles, index.tour);
     return materializeProjectScene(definition, deferred.index, root, options, index.player?.defaultFov, signal);
   });
 }

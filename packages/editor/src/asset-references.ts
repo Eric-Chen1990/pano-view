@@ -99,3 +99,11 @@ export function replaceAssetReferences(project: PanoProjectDefinition, from: str
   for (const reference of references) reference.write(to);
   return next;
 }
+
+export function replaceAssetReferenceAt(project: PanoProjectDefinition, from: string, to: string, index: number): PanoProjectDefinition {
+  if (from === to) return project;
+  const next = structuredClone(project);
+  const reference = assetReferences(next).filter(({ path }) => path === from)[index];
+  reference?.write(to);
+  return next;
+}

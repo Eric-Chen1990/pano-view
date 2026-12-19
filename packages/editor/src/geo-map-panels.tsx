@@ -483,6 +483,16 @@ export function GeoMapInspector({
                 />
               </label>
               <label>
+                {t("Default basemap")}
+                <select value={map.initialSourceId ?? ""} onChange={(event) => {
+                  const initialSourceId = event.currentTarget.value || undefined;
+                  onChange(initialSourceId ? { ...map, initialSourceId } : (({ initialSourceId: _removed, ...rest }) => rest)(map));
+                }}>
+                  <option value="">{t("First available basemap")}</option>
+                  {(sources ?? []).map((source) => <option key={source.id} value={source.id}>{source.id}</option>)}
+                </select>
+              </label>
+              <label>
                 {t("Initial zoom")}
                 <input
                   type="number"

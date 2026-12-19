@@ -60,7 +60,7 @@ export function AssetLibraryList({ assets, selectedId, onSelect, onImport, onAdd
   );
 }
 
-export function AssetInspector({ asset, url, references, replacements, onChange, onPlace, onRemove, onReplace, onLocate, onBegin, onEnd, t }: {
+export function AssetInspector({ asset, url, references, replacements, onChange, onPlace, onRemove, onReplace, onReplaceOne, onReconnect, onPickHost, onLocate, onBegin, onEnd, t }: {
   asset: ProjectAsset;
   url?: string;
   references: readonly { label: string; sceneId?: string; hotspotId?: string }[];
@@ -69,6 +69,9 @@ export function AssetInspector({ asset, url, references, replacements, onChange,
   onPlace?: () => void;
   onRemove: () => void;
   onReplace: (id: string) => void;
+  onReplaceOne: (id: string, index: number) => void;
+  onReconnect: (path: string) => void;
+  onPickHost?: () => void;
   onLocate: (sceneId: string, hotspotId?: string) => void;
   onBegin: () => void;
   onEnd: () => void;
@@ -84,8 +87,16 @@ export function AssetInspector({ asset, url, references, replacements, onChange,
         onChange={(folder) => onChange({ folder: typeof folder === "string" && folder.trim() ? folder : undefined })} />
       <p className="pne-hint">{references.length ? `${t("References")}: ${references.length}` : t("Unused asset")}</p>
       {references.length ? <ul className="pne-row-list">{references.map((ref, index) => (
-        <li key={index}>{ref.sceneId ? <button type="button" onClick={() => onLocate(ref.sceneId!, ref.hotspotId)}>{ref.label}</button> : t(ref.label)}</li>
+        <li key={index}>
+          {ref.sceneId ? <button type="button" onClick={() => onLocate(ref.sceneId!, ref.hotspotId)}>{ref.label}</button> : <button type="button" onClick={() => onLocate("", undefined)}>{t(ref.label)}</button>}
+          {replacement ? <button type="button" onClick={() => onReplaceOne(replacement, index)}>{t("Replace this reference")}</button> : null}
+        </li>
       ))}</ul> : null}
+      {!url || failed ? <label>{t("Reconnect asset path")}<input defaultValue={asset.path} onBlur={(event) => {
+        const path = event.currentTarget.value.trim();
+        if (path && path !== asset.path) onReconnect(path);
+      }} /></label> : null}
+      {onPickHost ? <button type="button" onClick={onPickHost}>{t("Choose a host asset")}</button> : null}
       {!url || failed ? <p role="status">{t("Could not load asset preview")}</p>
         : asset.kind === "image" ? <img className="pne-asset-preview" src={url} alt={asset.name} onError={() => setFailed(true)} />
         : asset.kind === "video" ? <video className="pne-asset-preview" src={url} controls playsInline preload="metadata" onError={() => setFailed(true)} />

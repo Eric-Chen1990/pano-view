@@ -829,6 +829,25 @@ test("lazy mode merges in-flight requests and bounds background concurrency", as
   assert.ok(peak <= 3);
 });
 
+test("tour hotspot times must belong to the visited scene", async () => {
+  const project = {
+    schemaVersion: 2 as const,
+    scenes: [{
+      id: "lobby",
+      source: { viewerConfig: cube },
+      hotspots: [{ id: "door", type: "text" as const, text: "Door", position }],
+    }],
+    tour: { steps: [{ sceneId: "lobby", duration: 5, hotspotTimes: [{ hotspotId: "missing", range: { start: 0, end: 1 } }] }] },
+  };
+  assert.throws(() => parsePanoProject(project), (error: unknown) =>
+    error instanceof PanoDataError && error.code === "INVALID_REFERENCE" && error.sceneId === "lobby");
+  assert.equal(parsePanoProject(project, { draft: true }).tour?.steps[0]?.hotspotTimes?.[0]?.hotspotId, "missing");
+  const lazy = await loadPanoProject(project, { baseUrl: "https://cdn.test/", mode: "lazy" }) as LazyPanoProject;
+  assert.equal(lazy.sceneIndex.length, 1);
+  await assert.rejects(lazy.loadScene("lobby"), (error: unknown) =>
+    error instanceof PanoDataError && error.code === "INVALID_REFERENCE" && error.sceneId === "lobby");
+});
+
 test("lazy index keeps shared validation strict while deferring scene bodies", async () => {
   const invalidEntry = {
     schemaVersion: 1 as const,

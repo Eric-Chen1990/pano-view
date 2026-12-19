@@ -4,7 +4,7 @@ import {
   type PanoProjectDefinition, type ProjectPopupBlock, type ProjectPopupDefinition, type PopupAppearance,
 } from "@ericchen1990/pano-view/data";
 import { ContentStylePicker } from "./content-style-panel";
-import { applyStyleToPopup } from "./content-style-document";
+import { applyStyleToPopup, detachPopupKeepingAppearance } from "./content-style-document";
 import { Field } from "./fields";
 import { newId, popupReferences } from "./document";
 import type { Translate } from "./i18n";
@@ -52,8 +52,10 @@ export function PopupLibrary({ project, selectedId, onSelect, onEdit, onAdd, onD
   </div>;
 }
 
-export function PopupInspector({ popup, project, onChange, onBegin, onEnd, onPick, onReference, onPreview, t }: {
+export function PopupInspector({ popup, project, device: lockedDevice, onDevice, onChange, onBegin, onEnd, onPick, onReference, onPreview, t }: {
   popup: ProjectPopupDefinition; project: PanoProjectDefinition;
+  device?: "desktop" | "tablet" | "phone";
+  onDevice?: (device: "desktop" | "tablet" | "phone") => void;
   onChange: (popup: ProjectPopupDefinition) => void;
   onBegin: () => void; onEnd: () => void;
   onPick: (blockId: string, field: "src" | "poster") => void;
@@ -63,7 +65,8 @@ export function PopupInspector({ popup, project, onChange, onBegin, onEnd, onPic
 }) {
   const refs = popupReferences(project, popup.id);
   const dragIndex = useRef<number | undefined>(undefined);
-  const [device, setDevice] = useState<"general" | "tablet" | "phone">("general");
+  const [localDevice, setDevice] = useState<"general" | "tablet" | "phone">("general");
+  const device = lockedDevice === "tablet" || lockedDevice === "phone" ? lockedDevice : lockedDevice === "desktop" ? "general" : localDevice;
   const selectedAppearance = device === "general" ? popup.appearance : popup.devices?.[device];
   const changeAppearance = (patch: Partial<PopupAppearance>) => {
     const own = { ...selectedAppearance, ...patch };
@@ -98,7 +101,7 @@ export function PopupInspector({ popup, project, onChange, onBegin, onEnd, onPic
     </div>
     <ContentStylePicker styles={project.contentStyles} target="popup" styleId={popup.styleId} local={popup.appearance ?? {}}
       onApply={(style, keep) => { onEnd(); onChange(applyStyleToPopup(popup, style, keep)); }}
-      onClear={() => { onEnd(); onChange({ ...popup, styleId: undefined }); }} t={t} />
+      onClear={() => { onEnd(); onChange(detachPopupKeepingAppearance(popup, project.contentStyles)); }} t={t} />
     <fieldset className="pne-popup-block">
       <legend>{t("Popup layout")}</legend>
       <div className="pne-fields">
@@ -106,7 +109,10 @@ export function PopupInspector({ popup, project, onChange, onBegin, onEnd, onPic
           <select value={device} onChange={(event) => {
             onEnd();
             const mode = event.currentTarget.value;
-            if (mode === "general" || mode === "tablet" || mode === "phone") setDevice(mode);
+            if (mode === "general" || mode === "tablet" || mode === "phone") {
+              setDevice(mode);
+              onDevice?.(mode === "general" ? "desktop" : mode);
+            }
           }}>
             <option value="general">{t("General layout")}</option>
             <option value="tablet">{t("Tablet")}</option>
@@ -225,9 +231,10 @@ export function PopupInspector({ popup, project, onChange, onBegin, onEnd, onPic
           {block.images.map((image, imageIndex) => (
             <fieldset key={imageIndex}>
               <legend>{t("image")} {imageIndex + 1}</legend>
-              <Field spec={{ name: "src", label: "Resource path" }} value={image.src}
+              <Field spec={{ name: "src", label: "Resource path", asset: true }} value={image.src}
                 onChange={(value) => update(block.id, "images", block.images.map((item, i) => i === imageIndex
-                  ? { ...item, src: String(value ?? "") } : item))} onBegin={onBegin} onEnd={onEnd} t={t} />
+                  ? { ...item, src: String(value ?? "") } : item))} onBegin={onBegin} onEnd={onEnd}
+                onPick={() => onPick(block.id, "src")} t={t} />
               <Field spec={{ name: "alt", label: "Image description" }} value={image.alt}
                 onChange={(value) => update(block.id, "images", block.images.map((item, i) => i === imageIndex
                   ? { ...item, alt: String(value ?? "") } : item))} onBegin={onBegin} onEnd={onEnd} t={t} />

@@ -10,6 +10,7 @@ import {
   type PlayerAppearance, type PanoViewerHandle,
 } from "../index";
 import { PlayerBrand, PlayerIntro, PlayerToolbar, playerThemeStyle, usePlayerAppearance } from "./player-controls";
+import { shouldAutoStartTour, visitorOpeningRequired } from "./player-session";
 import { ProjectPopupDialog } from "./project-popup-dialog";
 
 type PlayerProject = LoadedPanoProject | LazyPanoProject;
@@ -60,7 +61,8 @@ export function PanoPlayer({
 }: PanoPlayerProps) {
   const [selection, setSelection] = useState<{ project: PlayerProject; sceneId: string }>();
   const [popup, setPopup] = useState<{ project: PlayerProject; sceneId: string; value: ProjectPopupDefinition }>();
-  const [startedProject, setStartedProject] = useState<PlayerProject>();
+  const [started, setStarted] = useState(() => !visitorOpeningRequired(skipOpening, project.player?.startScreen));
+  const [session, setSession] = useState(0);
   const [ready, setReady] = useState<{ project: PlayerProject; id: string }>();
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [gyroAvailable, setGyroAvailable] = useState(false);
@@ -82,10 +84,19 @@ export function PanoPlayer({
   const isLazy = isLazyPanoProject(project);
   const entry = isLazy ? project.getLoadedScene(sceneId) : project.scenes.find((item) => item.scene.id === sceneId);
   const playback: PanoPlaybackSettings = { ...settings, ...entry?.playback };
-  const started = skipOpening || !settings?.startScreen || startedProject === project;
+  const opening = visitorOpeningRequired(skipOpening, settings?.startScreen);
+  const sessionStarted = started || !opening;
   const sceneReady = ready?.project === project && ready.id === sceneId;
+  useEffect(() => {
+    setStarted(!visitorOpeningRequired(skipOpening, settings?.startScreen));
+    setSession((value) => value + 1);
+  }, [skipOpening, settings?.startScreen]);
   const rotating = rotate?.sceneId === sceneId ? rotate.enabled : playback.autoRotate ?? false;
   const currentPopup = popup?.project === project && popup.sceneId === sceneId ? popup.value : null;
+  const vr = useSyncExternalStore(viewer.subscribeVR, viewer.isVREnabled, () => false);
+  useEffect(() => {
+    if (vr) setGyroEnabled(false);
+  }, [vr]);
 
   return (
     <PanoViewer ref={viewer.ref} className={className} style={{
@@ -95,28 +106,32 @@ export function PanoPlayer({
       controls={playback.dragSpeed === undefined ? undefined : { rotateSpeed: playback.dragSpeed * 0.35 }}
       aria-label={project.title ?? "Panorama tour"}>
       <PanoVisitSession enabled />
-      {started || !settings?.introAnimation ? <ProjectScenes project={project} device={device} activeSceneId={sceneId} onActiveSceneIdChange={navigate}
+      {sessionStarted || !settings?.introAnimation ? <ProjectScenes project={project} device={device} activeSceneId={sceneId} onActiveSceneIdChange={navigate}
         onSceneReady={onSceneReady} useProjectPlayback transition="dissolve" onCustomAction={onCustomAction}
         onTransitionError={onTransitionError}
-        onPopupRequest={({ popup: value, sceneId }) => { if (started) setPopup({ project, sceneId, value }); }} /> : null}
-      <PlayerMotion playback={playback} viewer={viewer} enabled={started && rotating && !gyroEnabled && !currentPopup && sceneReady} />
-      {started && playback.audio ? <PlayerAudio viewer={viewer} playback={playback} src={playback.audio}
+        onPopupRequest={({ popup: value, sceneId }) => { if (sessionStarted) setPopup({ project, sceneId, value }); }} /> : null}
+      <PlayerMotion playback={playback} viewer={viewer} enabled={sessionStarted && rotating && !gyroEnabled && !currentPopup && sceneReady} />
+      {sessionStarted && playback.audio ? <PlayerAudio viewer={viewer} playback={playback} src={playback.audio}
         autoplay={settings?.audioAutoplay} /> : null}
-      {settings?.gyro ? <Gyro ref={gyro} enabled={started && gyroEnabled} /> : null}
+      {settings?.gyro ? <Gyro ref={gyro} enabled={sessionStarted && gyroEnabled && !vr} /> : null}
       {settings?.vr ? <WebVR fakeSupport={false} /> : null}
       <PanoEvents onResize={({ width, height }) => {
         if (!device && width > 0 && height > 0) setViewportDevice(playerDeviceForSize(width, height));
       }} onGyroAvailable={() => setGyroAvailable(true)} onGyroUnavailable={() => { setGyroAvailable(false); setGyroEnabled(false); }}
         onGyroDisable={() => setGyroEnabled(false)} />
       <PanoOverlay>
-        <PlayerInterface project={project} sceneId={sceneId} device={device} geoMapSources={geoMapSources}
-          navigate={navigate} started={started} onStart={() => {
+        <PlayerInterface key={session} project={project} sceneId={sceneId} device={device} geoMapSources={geoMapSources}
+          navigate={navigate} started={sessionStarted} onStart={() => {
             void viewer.activateMedia().catch(() => {});
-            setStartedProject(project);
+            setStarted(true);
           }}
-          autoStartTour={settings?.startTour === true && startedProject === project && !skipOpening}
+          autoStartTour={shouldAutoStartTour({ startTour: settings?.startTour, skipOpening, started: sessionStarted })}
           popup={currentPopup} onClosePopup={() => setPopup(undefined)}
-          viewer={viewer} gyro={gyro} gyroAvailable={gyroAvailable} gyroEnabled={gyroEnabled} onGyro={setGyroEnabled}
+          viewer={viewer} gyro={gyro} gyroAvailable={gyroAvailable} gyroEnabled={gyroEnabled}
+          onGyro={(enabled) => {
+            if (enabled && vr) void viewer.toggleVR();
+            setGyroEnabled(enabled);
+          }}
           rotating={rotating} onRotate={() => setRotate({ sceneId, enabled: !rotating })} audio={playback.audio} />
       </PanoOverlay>
     </PanoViewer>
@@ -170,13 +185,13 @@ function PlayerInterface({ project, geoMapSources, device, sceneId, navigate, st
   const t = usePanoUiTranslation();
   const tour = useGuidedTourController();
   const canStartTour = useSyncExternalStore(tour.subscribe, () => tour.getSnapshot().canStart, () => false);
-  const autoStarted = useRef<PlayerProject | undefined>(undefined);
+  const autoStarted = useRef(false);
   useEffect(() => {
-    if (!autoStartTour || !canStartTour || autoStarted.current === project) return;
-    autoStarted.current = project;
+    if (!autoStartTour || !canStartTour || autoStarted.current) return;
+    autoStarted.current = true;
     void tour.start();
-  }, [autoStartTour, canStartTour, project, tour]);
-  const [dismissedHint, setDismissedHint] = useState<PlayerProject>();
+  }, [autoStartTour, canStartTour, tour]);
+  const [hintDismissed, setHintDismissed] = useState(false);
   const entries = isLazyPanoProject(project) ? project.sceneIndex : project.scenes.map(({ scene, title, floorId }) => ({ id: scene.id, title, floorId }));
   const floorId = entries.find(({ id }) => id === sceneId)?.floorId;
   const map = projectFloorMap(project, floorId);
@@ -200,9 +215,9 @@ function PlayerInterface({ project, geoMapSources, device, sceneId, navigate, st
       <PlayerToolbar appearance={appearance} settings={settings} viewer={viewer} gyro={gyro}
         gyroAvailable={gyroAvailable} gyroEnabled={gyroEnabled} onGyro={onGyro} rotating={rotating} onRotate={onRotate}
         audio={audio} sceneId={sceneId} sceneIds={entries.map(({ id }) => id)} onScene={select} />
-      {settings.hint && appearance.hintsVisible !== false && dismissedHint !== project ? <aside className="pano-player-hint" data-position={appearance.hintPosition}>
+      {settings.hint && appearance.hintsVisible !== false && !hintDismissed ? <aside className="pano-player-hint" data-position={appearance.hintPosition}>
         <p>{settings.hint}</p>
-        <button type="button" onClick={() => setDismissedHint(project)}>{t("Dismiss")}</button>
+        <button type="button" onClick={() => setHintDismissed(true)}>{t("Dismiss")}</button>
       </aside> : null}
     </> : null}
     <PanoPlayerChrome project={project} activeSceneId={sceneId} onSelectScene={select} device={device}

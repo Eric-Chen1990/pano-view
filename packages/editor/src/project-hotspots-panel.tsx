@@ -7,7 +7,7 @@ type HotspotPatch = Pick<ProjectHotspotDefinition, "visible" | "interactive">;
 export function ProjectHotspotsPanel({ project, onLocate, onPatch, onApplyStyle, t }: {
   project: PanoProjectDefinition;
   onLocate: (sceneId: string, hotspotId: string) => void;
-  onApplyStyle: (targets: ReadonlyMap<string, readonly string[]>, preset: ProjectContentStyle) => void;
+  onApplyStyle: (targets: ReadonlyMap<string, readonly string[]>, preset: ProjectContentStyle, keep: readonly string[]) => void;
   onPatch: (targets: ReadonlyMap<string, readonly string[]>, patch: Partial<HotspotPatch>) => void;
   t: Translate;
 }) {
@@ -15,6 +15,8 @@ export function ProjectHotspotsPanel({ project, onLocate, onPatch, onApplyStyle,
   const [type, setType] = useState("");
   const [styleFilter, setStyleFilter] = useState("");
   const [styleToApply, setStyleToApply] = useState("");
+  const [keep, setKeep] = useState<string[]>([]);
+  const [confirmStyle, setConfirmStyle] = useState(false);
   const [zone, setZone] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const all = project.scenes.flatMap((scene) => (scene.hotspots ?? []).map((hotspot) => ({
@@ -81,10 +83,23 @@ export function ProjectHotspotsPanel({ project, onLocate, onPatch, onApplyStyle,
               .map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
           </select>
         </label>
-        {preset ? <button type="button" disabled={!compatible.length}
-          onClick={() => onApplyStyle(selectionTargets(compatible), preset)}>
-          {t("Apply style")} · {compatible.length} / {visibleSelected.length}
-        </button> : null}
+        {preset ? <>
+          <p className="pne-hint">{t("Apply style")} · {compatible.length} / {visibleSelected.length}</p>
+          {visibleSelected.filter(({ hotspot }) => hotspot.locked || hotspot.type !== preset.target).map(({ key, scene, hotspot }) => (
+            <p key={key} className="pne-hint">{scene.title || scene.id} / {hotspot.label || hotspot.id}: {t(hotspot.locked ? "Locked" : "Incompatible type")}</p>
+          ))}
+          {confirmStyle ? <>
+            {(["color", "fontSize", "opacity"] as const).map((field) => (
+              <label key={field} className="pne-check"><input type="checkbox" checked={keep.includes(field)}
+                onChange={(event) => setKeep((fields) => event.currentTarget.checked ? [...fields, field] : fields.filter((item) => item !== field))} />
+                {t("Keep local property")} · {field}</label>
+            ))}
+            <button type="button" disabled={!compatible.length} onClick={() => {
+              onApplyStyle(selectionTargets(compatible), preset, keep);
+              setConfirmStyle(false); setKeep([]);
+            }}>{t("Apply style")}</button>
+          </> : <button type="button" disabled={!compatible.length} onClick={() => setConfirmStyle(true)}>{t("Review style changes")}</button>}
+        </> : null}
       </> : null}
       <ul className="pne-row-list">
         {rows.map(({ key, scene, hotspot }) => {

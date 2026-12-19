@@ -5,6 +5,8 @@ import {
   loadPanoProject,
   parsePanoProject,
   resolveContentHotspot,
+  resolveContentMarker,
+  resolveContentPopup,
   setHotspotAction,
   type PanoProjectDefinition,
   type ProjectContentStyle,
@@ -447,6 +449,16 @@ test("removing a scene clears online marks and undo preserves all coordinate sys
   assert.deepEqual(history.current.geoMap?.spots, []);
   assert.deepEqual(readDocument(JSON.parse(exportDocument(history.undo()))).geoMap, project.geoMap);
 });
+test("opening a v1 project and saving only the title writes v2 without rewriting viewer.json", () => {
+  const opened = readDocument({ schemaVersion: 1, title: "Hall", scenes: [{ id: "a", source: { viewerConfig: config } }] });
+  assert.equal(opened.schemaVersion, 2);
+  const saved = JSON.parse(exportDocument({ ...opened, title: "Lobby" })) as PanoProjectDefinition;
+  assert.equal(saved.schemaVersion, 2);
+  assert.equal(saved.title, "Lobby");
+  assert.equal(saved.scenes[0]?.source && "viewerConfig" in saved.scenes[0].source, true);
+  assert.equal(JSON.parse(exportDocument(readDocument(saved))).schemaVersion, 2);
+});
+
 test("applying and detaching a style preserves chosen local fields and each device's appearance", () => {
   const base: ProjectContentStyle = { id: "default", name: "Default", default: true, target: "text", values: { color: "#334455", opacity: 1 } };
   const named: ProjectContentStyle = {
@@ -477,4 +489,59 @@ test("applying and detaching a style preserves chosen local fields and each devi
     assert.equal(resolved.type === "text" && resolved.opacity, original.type === "text" && original.opacity);
   }
   assert.equal(applyStyleToHotspot({ ...hotspot, locked: true }, named, []).styleId, undefined);
+});
+
+test("removing a default style keeps named bindings live and only freezes values that style contributed", () => {
+  const base: ProjectContentStyle = {
+    id: "base", name: "Base", default: true, target: "text", values: { fontSize: 24 },
+    devices: { phone: { fontSize: 18 } },
+  };
+  const named: ProjectContentStyle = { id: "special", name: "Special", target: "text", values: { color: "#ff0000" } };
+  const hotspot: ProjectHotspotDefinition = {
+    id: "label", type: "text", position: { yaw: 15, pitch: 0 }, text: "Exhibit", styleId: named.id,
+  };
+  const document: PanoProjectDefinition = {
+    schemaVersion: 2,
+    scenes: [{ id: "room", source: { viewerConfig: config }, hotspots: [hotspot] }],
+    contentStyles: [base, named],
+    popups: [{ id: "card", title: "Card", styleId: "popup-named", blocks: [{ id: "copy", type: "text", text: "Hi" }] }],
+    map: { image: "map.webp", spots: [{ id: "pin", sceneId: "room", x: 0.2, y: 0.3, heading: 0, styleId: "pin-named" }] },
+  };
+  document.contentStyles = [
+    ...document.contentStyles!,
+    { id: "popup-base", name: "Popup base", default: true, target: "popup", values: { width: 480 } },
+    { id: "popup-named", name: "Popup named", target: "popup", values: { background: "#112233" } },
+    { id: "pin-base", name: "Pin base", default: true, target: "mapMarker", values: { iconSize: 24 } },
+    { id: "pin-named", name: "Pin named", target: "mapMarker", values: { color: "#abcdef" } },
+  ];
+  const history = new DocumentHistory(document);
+  const detached = removeContentStyle(document, base);
+  history.commit(detached);
+  const next = detached.scenes[0]!.hotspots![0]!;
+  assert.equal(next.styleId, named.id);
+  assert.equal(next.type === "text" && next.color, undefined);
+  assert.equal(next.type === "text" && next.fontSize, 24);
+  assert.equal(next.styleDevices?.phone?.fontSize, 18);
+  const recolored = [{ ...named, values: { color: "#0000ff" } }];
+  for (const device of ["desktop", "tablet", "phone"] as const) {
+    const before = resolveContentHotspot(hotspot, document.contentStyles, device);
+    const after = resolveContentHotspot(next, detached.contentStyles, device);
+    assert.equal(after.type === "text" && after.color, before.type === "text" && before.color);
+    assert.equal(after.type === "text" && after.fontSize, before.type === "text" && before.fontSize);
+    const live = resolveContentHotspot(next, recolored, device);
+    assert.equal(live.type === "text" && live.color, "#0000ff");
+  }
+  const popupDetached = removeContentStyle(document, document.contentStyles!.find((style) => style.id === "popup-base")!);
+  const popup = popupDetached.popups![0]!;
+  assert.equal(popup.styleId, "popup-named");
+  assert.equal(popup.appearance?.background, undefined);
+  assert.equal(popup.appearance?.width, 480);
+  assert.equal(resolveContentPopup(popup, [{ id: "popup-named", name: "Popup named", target: "popup", values: { background: "#000000" } }], "desktop").background, "#000000");
+  const pinDetached = removeContentStyle(document, document.contentStyles!.find((style) => style.id === "pin-base")!);
+  const pin = pinDetached.map!.spots[0]!;
+  assert.equal(pin.styleId, "pin-named");
+  assert.equal(pin.color, undefined);
+  assert.equal(pin.iconSize, 24);
+  assert.equal(resolveContentMarker(pin, [{ id: "pin-named", name: "Pin named", target: "mapMarker", values: { color: "#ffffff" } }], "desktop").color, "#ffffff");
+  assert.deepEqual(history.undo(), document);
 });

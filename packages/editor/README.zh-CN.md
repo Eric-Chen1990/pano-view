@@ -198,7 +198,7 @@ ZIP 导出对场景文件、预览图、瓦片、热点资源、光标／提示�
 {"events":{"click":{"type":"scene","sceneId":"hall"},"pointerenter":{"type":"custom","actionId":"product.preview","params":{"visible":true}},"pointerleave":{"type":"custom","actionId":"product.preview","params":{"visible":false}}}}
 ```
 
-旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器，项目 schemaVersion 仍为 1。没有点击动作的媒体继续切换播放，悬停没有默认动作。
+旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器。编辑器保存 `schemaVersion: 2`，并继续打开 v1 项目。没有点击动作的媒体继续切换播放，悬停没有默认动作。
 
 事件也可以是一层条件：`{ type: "branch", when, then, else? }`。`when` 为 `{ type: "sceneVisited", sceneId }` 或 `{ type: "tourPlaying" }`。`then` 必填，`else` 可以省略。两侧都不能再嵌套条件，传送门点击仍必须直接指向场景。宿主回调先执行；回调允许之后，播放器读取当前的访问记录和导览状态，只执行被选中的动作。条件未命中且没有 `else` 时不执行任何动作，也不会切换媒体播放。删除条件中的场景或必填动作会清除该事件。只删除可选动作时，去掉这一侧并保留条件，不会把另一侧变成无条件动作。`ProjectHotspotAction` 新增了 `branch`，对动作类型做穷举判断时需要处理它。打开项目不会补写作者没有设置的分支。独立站仍然不执行宿主自定义动作，包括写在分支两侧的自定义动作。
 

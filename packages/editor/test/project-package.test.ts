@@ -606,6 +606,57 @@ test("shared and unused popup media are packaged once and reopen with the origin
   reopened.dispose();
 });
 
+test("site export keeps visitor dependencies and drops spare library files and unfinished unused popups", async (t) => {
+  t.mock.method(globalThis, "fetch", () => { throw new Error("Original source unavailable"); });
+  const local = new LocalFiles([
+    file("a/viewer.json", JSON.stringify(sphere), "application/json"), file("a/preview.png", "preview"),
+    file("a/tiles/1/001_01.png", "left"), file("a/tiles/1/002_01.png", "right"),
+    file("media/used.png", "used"), file("media/spare.mp4", "spare-video", "video/mp4"),
+    file("media/unused.mp3", "unused-audio", "audio/mpeg"),
+  ]);
+  const project: PanoProjectDefinition = {
+    schemaVersion: 2,
+    scenes: [{ id: "a", source: { viewerUrl: "a/viewer.json" }, hotspots: [
+      { id: "open", type: "text", position: { yaw: 0, pitch: 0 }, text: "Open", locked: true,
+        events: { pointerenter: { type: "branch", when: { type: "tourPlaying" },
+          then: { type: "popup", popupId: "used" }, else: { type: "scene", sceneId: "a" } } } },
+    ] }],
+    popups: [
+      { id: "used", title: "Used", blocks: [{ id: "image", type: "image", src: "media/used.png" }] },
+      { id: "unused", title: "Unused audio", blocks: [{ id: "audio", type: "audio", src: "media/unused.mp3" }] },
+    ],
+    assetLibrary: [
+      { id: "spare", name: "Spare reel", path: "media/spare.mp4", kind: "video", folder: "Backups" },
+    ],
+  };
+  const backup = unzipSync(new Uint8Array(await (await buildProjectPackage(project, { local, signal: signal() })).arrayBuffer()));
+  const site = unzipSync(new Uint8Array(await (await buildProjectPackage(project, { local, signal: signal(), includePlayer: true })).arrayBuffer()));
+  const backupProject = parsePanoProject(JSON.parse(strFromU8(backup["project.json"]!)), { allowEmptyScenes: true });
+  const siteProject = parsePanoProject(JSON.parse(strFromU8(site["project.json"]!)));
+  assert.equal(backupProject.assetLibrary?.[0]?.name, "Spare reel");
+  assert.equal(backupProject.popups?.length, 2);
+  assert.equal(backupProject.scenes[0]?.hotspots?.[0]?.locked, true);
+  assert.equal(siteProject.assetLibrary, undefined);
+  assert.deepEqual(siteProject.popups?.map((popup) => popup.id), ["used"]);
+  assert.equal(siteProject.scenes[0]?.hotspots?.[0]?.locked, undefined);
+  const backupText = strFromU8(backup["project.json"]!);
+  const siteText = strFromU8(site["project.json"]!);
+  assert.match(backupText, /Spare reel|media\/spare\.mp4|Backups/);
+  assert.doesNotMatch(siteText, /Spare reel|media\/spare\.mp4|Backups|Unused audio|media\/unused\.mp3/);
+  const draftSite = unzipSync(new Uint8Array(await (await buildProjectPackage({
+    ...project,
+    popups: [...project.popups!, { id: "spare", title: "Spare draft", blocks: [{ id: "image", type: "image", src: "" }] }],
+  }, { local, signal: signal(), includePlayer: true })).arrayBuffer()));
+  assert.deepEqual(parsePanoProject(JSON.parse(strFromU8(draftSite["project.json"]!))).popups?.map((popup) => popup.id), ["used"]);
+  assert.equal(Object.values(site).some((bytes) => strFromU8(bytes) === "spare-video" || strFromU8(bytes) === "unused-audio"), false);
+  assert.equal(Object.values(site).some((bytes) => strFromU8(bytes) === "used"), true);
+  await assert.rejects(buildProjectPackage({
+    ...project,
+    popups: [{ id: "used", title: "Used", blocks: [{ id: "image", type: "image", src: "media/missing.png" }] }],
+  }, { local, signal: signal(), includePlayer: true }), /Could not read resource/);
+  local.dispose();
+});
+
 test("site export impacts list online maps and custom actions without blocking project data", () => {
   const project: PanoProjectDefinition = {
     schemaVersion: 1,

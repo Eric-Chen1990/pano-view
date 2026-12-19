@@ -109,7 +109,7 @@ export function ContentStylePicker({ styles, target, styleId, local, onApply, on
         ))}
         <button type="button" onClick={() => { onApply(style, keep); setCandidate(""); setKeep([]); }}>{t("Apply style")}</button>
       </> : null}
-      {styleId ? <button type="button" onClick={onClear}>{t("Follow project default")}</button> : null}
+      {styleId ? <button type="button" onClick={onClear}>{t("Detach and keep appearance")}</button> : null}
     </div>
   </fieldset>;
 }
@@ -193,23 +193,27 @@ export function StyleLibraryInspector({ style, styles, references, onChange, onC
   </div>;
 }
 
-export function ObjectDeviceStyles({ target, devices, inherited, onChange, onBegin, onEnd, t }: {
+export function ObjectDeviceStyles({ target, devices, inherited, device, onDevice, onChange, onBegin, onEnd, t }: {
   target: ContentStyleTarget;
   devices?: Partial<Record<"tablet" | "phone", ContentStyleValues>>;
   inherited: (device: "tablet" | "phone") => ContentStyleValues;
+  device?: "tablet" | "phone";
+  onDevice?: (device: "tablet" | "phone") => void;
   onChange: (device: "tablet" | "phone", value: ContentStyleValues) => void;
   onBegin: () => void;
   onEnd: () => void;
   t: Translate;
 }) {
-  const [device, setDevice] = useState<"tablet" | "phone">("phone");
+  const [localDevice, setLocalDevice] = useState<"tablet" | "phone">("phone");
+  const current = device ?? localDevice;
   return <details className="pne-content-style">
     <summary>{t("Local device styles")}</summary>
     <div className="pne-segmented" role="group" aria-label={t("Player layout size")}>
-      {(["tablet", "phone"] as const).map((mode) => <button key={mode} type="button" aria-pressed={mode === device}
-        onClick={() => { onEnd(); setDevice(mode); }}>{t(mode === "tablet" ? "Tablet" : "Phone")}</button>)}
+      {(["tablet", "phone"] as const).map((mode) => <button key={mode} type="button" aria-pressed={mode === current}
+        onClick={() => { onEnd(); setLocalDevice(mode); onDevice?.(mode); }}>{t(mode === "tablet" ? "Tablet" : "Phone")}</button>)}
     </div>
-    <StyleValuesEditor target={target} values={devices?.[device] ?? {}} inherited={inherited(device)}
-      onBegin={onBegin} onEnd={onEnd} onChange={(values) => onChange(device, values)} t={t} />
+    <p className="pne-field-help">{t("Inherited from General")}</p>
+    <StyleValuesEditor target={target} values={devices?.[current] ?? {}} inherited={inherited(current)}
+      onBegin={onBegin} onEnd={onEnd} onChange={(values) => onChange(current, values)} t={t} />
   </details>;
 }

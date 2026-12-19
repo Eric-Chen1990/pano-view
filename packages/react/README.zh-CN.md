@@ -3601,7 +3601,7 @@ viewLimits: {
 {"events":{"click":{"type":"scene","sceneId":"hall"},"pointerenter":{"type":"custom","actionId":"product.preview","params":{"visible":true}},"pointerleave":{"type":"custom","actionId":"product.preview","params":{"visible":false}}}}
 ```
 
-旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器，项目 schemaVersion 仍为 1。没有点击动作的媒体继续切换播放，悬停没有默认动作。
+旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器。编辑器保存 `schemaVersion: 2`，查看器仍可打开 v1 项目。没有点击动作的媒体继续切换播放，悬停没有默认动作。
 
 事件也可以是一层条件 `{ type: "branch", when, then, else? }`。`when` 为 `{ type: "sceneVisited", sceneId }` 或 `{ type: "tourPlaying" }`。`then` 必填，`else` 可省略，两侧都不能再嵌套条件。传送门点击仍然必须直接指向场景。宿主回调先执行；回调允许后，播放器读取实时访问记录，并只在导览状态为 `playing` 时认为导览正在播放，然后只执行选中的动作。未命中且没有 `else` 时不执行任何动作，也不切换媒体播放。`ProjectHotspotAction` 包含新的 `branch` 变体，对动作类型做穷举判断时必须处理它。只有作者设置了分支，项目里才会出现该字段。
 

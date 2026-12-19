@@ -93,18 +93,26 @@ async function checkDocument(blob: Blob, path: string): Promise<void> {
     );
 }
 
+/** Keep visitor-reachable content so unfinished spare popups cannot block a site export. */
+function visitorExportInput(input: PanoProjectDefinition): PanoProjectDefinition {
+  const next = structuredClone(input);
+  delete next.assetLibrary;
+  for (const scene of next.scenes) for (const hotspot of scene.hotspots ?? []) delete hotspot.locked;
+  if (next.popups) {
+    next.popups = next.popups.filter((popup) => popupReferences(next, popup.id).length > 0);
+    if (!next.popups.length) delete next.popups;
+  }
+  return next;
+}
+
 /** Build a complete snapshot; callers only download after every resource has succeeded. */
 export async function buildProjectPackage(
   input: PanoProjectDefinition,
   options: PackageOptions,
 ): Promise<Blob> {
   const exportOptions = { allowEmptyScenes: !options.includePlayer };
-  const project = parsePanoProject(input, exportOptions);
-  if (options.includePlayer) {
-    delete project.assetLibrary;
-    for (const { hotspots } of project.scenes) for (const hotspot of hotspots ?? []) delete hotspot.locked;
-    if (project.popups) project.popups = project.popups.filter((popup) => popupReferences(project, popup.id).length > 0);
-  }
+  const source = options.includePlayer ? visitorExportInput(input) : input;
+  const project = parsePanoProject(source, exportOptions);
   const controller = new AbortController();
   const signal = AbortSignal.any([
     options.signal,

@@ -275,6 +275,7 @@ export function EditorViewer({
       guide.style.top = `${50 * (1 + Math.tan(pitch) / Math.tan(halfFov))}%`;
     }
   }
+  const [previewFloorId, setPreviewFloorId] = useState<string>();
   const tested = useRef<number | undefined>(undefined);
   const portalAimStarted = useRef<number | undefined>(undefined);
   const [aimedPortal, setAimedPortal] = useState<number>();
@@ -435,6 +436,7 @@ export function EditorViewer({
           levelCorrection: definition.levelCorrection,
           blurRegions: definition.blurRegions,
           ...(definition.timeline === undefined ? {} : { timeline: definition.timeline }),
+          ...(definition.containCoverage === undefined ? {} : { containCoverage: definition.containCoverage }),
         },
         title: definition.title,
         floorId: definition.floorId,
@@ -521,9 +523,10 @@ export function EditorViewer({
     };
     return { loaded, issues };
   }, [project, sources, local, directories, media, options.baseUrl, options.resolveAssetUrl, options.resolvePopupAssetUrl]);
+  const sceneFloorId = project.scenes.find((scene) => scene.id === activeId)?.floorId;
   const displayedMap = mapEditing && !preview
     ? mapEditFloorId ? runtime.loaded.floors?.find((floor) => floor.id === mapEditFloorId)?.map : runtime.loaded.map
-    : runtime.loaded.floors?.find((floor) => floor.id === project.scenes.find((scene) => scene.id === activeId)?.floorId)?.map ?? runtime.loaded.map;
+    : runtime.loaded.floors?.find((floor) => floor.id === (preview && previewHotspotTest ? previewFloorId ?? sceneFloorId : sceneFloorId))?.map ?? runtime.loaded.map;
   const playerAppearance = appearancePreview ? resolvePlayerAppearance(project.player, appearanceDevice ?? "desktop") : undefined;
   const mapAppearance = appearancePanel === "mapControls" ? playerAppearance : undefined;
   const visitorProject = useMemo(() => {
@@ -677,6 +680,8 @@ export function EditorViewer({
             } : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
+            containCoverage={runtime.loaded.scenes.find((entry) => entry.scene.id === activeId)?.scene.containCoverage}
+            viewLimits={runtime.loaded.scenes.find((entry) => entry.scene.id === activeId)?.scene.viewLimits}
             controls={
               placing || Boolean(draftKind)
                 ? false
@@ -716,6 +721,7 @@ export function EditorViewer({
             {preview ? (
               <ProjectScenes
                 project={runtime.loaded}
+                device={appearanceDevice}
                 activeSceneId={viewerSceneId}
                 onActiveSceneIdChange={onActive}
                 transition="none"
@@ -764,7 +770,7 @@ export function EditorViewer({
                 scenes={scenes}
                 activeSceneId={viewerSceneId}
                 onActiveSceneIdChange={onActive}
-                transition="none"
+                transition={(rehearsalRef?.current?.enabled ? rehearsalRef.current.transition ?? "none" : "none") as "none" | "crossfade" | "dissolve" | "blackout" | "zoom"}
                 onSceneReady={ready}
                 onTransitionError={({ error }) => onError(String(error))}
                 renderHotspots={(scene) => active?.scene.id === scene.id && canEditScene ? (
@@ -862,7 +868,7 @@ export function EditorViewer({
                   const view = viewerRef.current?.getView();
                   if (view) projectHorizon(view);
                 }} /> : null}
-              <ProjectPopupDialog onSelectScene={onActive} contentStyles={project.contentStyles} pauseTourDefault={project.player?.pauseTourWithPopup ?? true}
+              <ProjectPopupDialog device={appearanceDevice} onSelectScene={onActive} contentStyles={project.contentStyles} pauseTourDefault={project.player?.pauseTourWithPopup ?? true}
                 popup={runtime.loaded.popups?.find((popup) => popup.id === (preview
                   ? popupSelection.sceneId === activeId ? popupSelection.id : undefined
                   : authoringPopupId)) ?? null}
@@ -891,9 +897,20 @@ export function EditorViewer({
                   editorSurface={!preview && !appearancePreview}
                   presentation={mapAppearance?.mapPresentation} width={mapAppearance?.mapWidth} height={mapAppearance?.mapHeight}
                   anchor={mapAppearance?.mapAnchor ? { align: mapAppearance.mapAnchor }
-                    : !geoEditing && displayedMap && !runtime.loaded.geoMap.presentation?.anchor ? { align: "top-right" } : undefined}
+                    : !geoEditing && displayedMap && !runtime.loaded.geoMap.presentation?.anchor ? { align: "top-right" } : displayedMap ? { align: "top-right" } : undefined}
                   translate={t}
                 />
+              ) : null}
+              {preview && previewHotspotTest && (runtime.loaded.floors?.some((floor) => floor.map) || runtime.loaded.map) ? (
+                <label className="pne-preview-floors">
+                  {t("Floor plan")}
+                  <select value={previewFloorId ?? sceneFloorId ?? ""} onChange={(event) => setPreviewFloorId(event.currentTarget.value || undefined)}>
+                    {runtime.loaded.map ? <option value="">{t("Overview")}</option> : null}
+                    {(runtime.loaded.floors ?? []).filter((floor) => floor.map).map((floor) => (
+                      <option key={floor.id} value={floor.id}>{floor.title || floor.id}</option>
+                    ))}
+                  </select>
+                </label>
               ) : null}
               {displayedMap && !geoEditing && mapAppearance?.mapVisible !== false ? (
                 <PanoMapOverlay

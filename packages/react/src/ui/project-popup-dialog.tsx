@@ -79,6 +79,18 @@ function PopupMedia({ block, label, onError }: {
 }
 
 
+function PopupImage({ src, alt, lead, onError }: { src: string; alt: string; lead: boolean; onError: () => void }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="pano-popup-image" onClick={() => setOpen(true)}>
+      <img data-popup-lead={lead ? "" : undefined} src={src} alt={alt} onError={onError} />
+    </button>
+    {open ? <button type="button" className="pano-popup-image-zoom" onClick={() => setOpen(false)}>
+      <img src={src} alt={alt} />
+    </button> : null}
+  </>;
+}
+
 function RichText({ text }: { text: string }) {
   const inline = (line: string) => line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g).map((part, index) => {
     const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
@@ -187,8 +199,8 @@ export function ProjectPopupDialog({
         if (block.type === "heading") return <h3 key={block.id}>{block.text}</h3>;
         if (block.type === "richText") return <div key={block.id}><RichText text={block.text} /></div>;
         if (block.type === "separator") return <hr key={block.id} />;
-        if (block.type === "image") return <img key={block.id} data-popup-lead={index === 0 ? "" : undefined}
-          src={block.src} alt={block.alt ?? ""} onError={() => onMediaError?.(block)} />;
+        if (block.type === "image") return <PopupImage key={block.id} lead={index === 0} src={block.src} alt={block.alt ?? ""}
+          onError={() => onMediaError?.(block)} />;
         if (block.type === "gallery") return <div data-popup-lead={index === 0 ? "" : undefined} key={block.id}>
           <Gallery images={block.images} thumbnails={block.thumbnails} intervalMs={block.intervalMs}
             onError={() => onMediaError?.(block)} />

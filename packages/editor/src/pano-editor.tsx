@@ -14,14 +14,14 @@ import { PlayerSkinPanel, SceneMenuSettings } from "./skin-panel";
 import { PLAYER_PANELS, PlayerSettingsPanel, ScenePlaybackFields, type PlayerPanel } from "./player-settings-panel";
 import { AssetInspector, AssetLibraryList } from "./asset-library-panel";
 import { ContentStylePicker, ObjectDeviceStyles, StyleLibraryInspector, StyleLibraryList } from "./content-style-panel";
-import { applyStyleToMarker, applyStyleToHotspot, removeContentStyle, styleReferences } from "./content-style-document";
+import { applyStyleToMarker, applyStyleToHotspot, detachHotspotKeepingAppearance, detachMarkerKeepingAppearance, detachPopupKeepingAppearance, removeContentStyle, styleReferences } from "./content-style-document";
 import type { ProjectContentStyle } from "@ericchen1990/pano-view/data";
 import { ProjectHotspotsPanel } from "./project-hotspots-panel";
-import { assetReferences, replaceAssetReferences } from "./asset-references";
+import { assetReferences, replaceAssetReferenceAt, replaceAssetReferences } from "./asset-references";
 import type { ProjectAsset, ProjectAssetKind } from "@ericchen1990/pano-view/data";
 import { TimelineInspector } from "./tour-panel";
 import { TourTimeline, type TimelineHandle, type TimelineSelection } from "./tour-timeline";
-import { setHotspotTimeRange } from "./tour-document";
+import { removeHotspotTourTimes, setHotspotTimeRange } from "./tour-document";
 import { emptyRehearsal, type RehearsalFrame } from "./tour-schedule";
 import {
   EditorDialog,
@@ -295,6 +295,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const timelineRef = useRef<TimelineHandle>(null);
   const timelineScene = useRef<string | undefined>(undefined);
   const previewFocus = useRef<HTMLElement | null>(null);
+  const appearanceOrigin = useRef<{ sceneId: string; hotspotId?: string; view: PanoViewerState } | undefined>(undefined);
   const exportRef = useRef<HTMLDivElement>(null);
   const [compactSheet, setCompactSheet] = useState<"library" | "inspector">();
   const compactLayout = () =>
@@ -324,6 +325,24 @@ export function PanoEditor(props: PanoEditorProps) {
     !preview &&
     sidebarMode === "appearance" &&
     (!compact || focusLayout || compactSheet !== undefined);
+  useEffect(() => {
+    if (sidebarMode === "appearance") {
+      if (!appearanceOrigin.current && active) {
+        appearanceOrigin.current = {
+          sceneId: active.id,
+          hotspotId: selectedId,
+          view: viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 },
+        };
+      }
+      return;
+    }
+    const origin = appearanceOrigin.current;
+    appearanceOrigin.current = undefined;
+    if (!origin || preview) return;
+    restoreView.current = { sceneId: origin.sceneId, view: origin.view };
+    setActiveId(origin.sceneId);
+    setSelectedId(origin.hotspotId);
+  }, [sidebarMode]);
   const focusInspectorField = () => {
     if (compactLayout()) return;
     requestAnimationFrame(() => {
@@ -512,26 +531,30 @@ export function PanoEditor(props: PanoEditorProps) {
   function setPopupResource(popupId: string, blockId: string, field: "src" | "poster", url: string) {
     const popup = history.current.popups?.find((item) => item.id === popupId);
     if (!popup) return;
-    updatePopup({ ...popup, blocks: popup.blocks.map((block) => block.id === blockId && isPopupMediaBlock(block) && (field !== "poster" || block.type === "video") ? { ...block, [field]: url } : block) });
+    updatePopup({ ...popup, blocks: popup.blocks.map((block) => {
+      if (block.id !== blockId) return block;
+      if (block.type === "gallery" && field === "src") return { ...block, images: block.images.map((image, index) => index === 0 && !image.src ? { ...image, src: url } : image).concat(block.images.some((image) => !image.src) ? [] : [{ src: url }]) };
+      return isPopupMediaBlock(block) && (field !== "poster" || block.type === "video") ? { ...block, [field]: url } : block;
+    }) });
   }
   async function pickPopupAsset(popupId: string, blockId: string, field: "src" | "poster") {
     end();
     const block = history.current.popups?.find((popup) => popup.id === popupId)?.blocks.find((item) => item.id === blockId);
-    if (!block || !isPopupMediaBlock(block)) return;
+    if (!block || (!isPopupMediaBlock(block) && block.type !== "gallery")) return;
     const token = ++pickerOperation.current;
     const documentToken = generation.current;
     if (!localSession && props.onPickPopupAsset) {
       try {
-        const url = await props.onPickPopupAsset({ popupId, blockId, field, kind: field === "poster" ? "image" : block.type,
-          currentUrl: field === "poster" && block.type === "video" ? block.poster : block.src });
+        const url = await props.onPickPopupAsset({ popupId, blockId, field, kind: field === "poster" || block.type === "gallery" ? "image" : block.type,
+          currentUrl: field === "poster" && block.type === "video" ? block.poster : block.type === "gallery" ? block.images[0]?.src : block.src });
         if (url && alive.current && token === pickerOperation.current && documentToken === generation.current)
           setPopupResource(popupId, blockId, field, url);
       } catch (cause) { report(cause); }
     } else {
-      const { title, mediaKind } = popupAssetPicker(field, block.type);
+      const { title, mediaKind } = popupAssetPicker(field, block.type === "gallery" ? "image" : block.type);
       setDialog({
         kind: "asset", title, popupId, blockId, field,
-        selected: field === "poster" && block.type === "video" ? block.poster ?? "" : block.src,
+        selected: field === "poster" && block.type === "video" ? block.poster ?? "" : block.type === "gallery" ? block.images[0]?.src ?? "" : block.src,
         mediaKind: localMediaEnabled ? mediaKind : undefined,
       });
     }
@@ -991,10 +1014,14 @@ export function PanoEditor(props: PanoEditorProps) {
           if (active?.id === dialog.id)
             navigate(next.initialSceneId ?? next.scenes[0]?.id ?? "");
         } else if (dialog.target === "hotspot") {
-          updateScene(dialog.sceneId, (scene) => ({
-            ...scene,
-            hotspots: scene.hotspots?.filter((hotspot) => hotspot.id !== dialog.id),
-          }));
+          const current = history.current;
+          publish(removeHotspotTourTimes({
+            ...current,
+            scenes: current.scenes.map((scene) => scene.id === dialog.sceneId ? {
+              ...scene,
+              hotspots: scene.hotspots?.filter((hotspot) => hotspot.id !== dialog.id),
+            } : scene),
+          }, dialog.sceneId, dialog.id));
           if (active?.id === dialog.sceneId && selectedId === dialog.id) {
             setSelectedId(undefined);
             setTimelineSelection(undefined);
@@ -2455,12 +2482,12 @@ export function PanoEditor(props: PanoEditorProps) {
                   navigate(sceneId);
                   editHotspot(hotspotId);
                 }}
-                onApplyStyle={(targets, preset) => {
+                onApplyStyle={(targets, preset, keep) => {
                   end();
                   publish({ ...history.current, scenes: history.current.scenes.map((scene) => {
                     const ids = targets.get(scene.id);
                     return ids ? { ...scene, hotspots: scene.hotspots?.map((hotspot) =>
-                      ids.includes(hotspot.id) ? applyStyleToHotspot(hotspot, preset, []) : hotspot) } : scene;
+                      ids.includes(hotspot.id) ? applyStyleToHotspot(hotspot, preset, keep as never) : hotspot) } : scene;
                   }) });
                 }}
                 onPatch={(targets, patch) => {
@@ -2656,7 +2683,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 }
               }}
               appearancePreview={appearancePreview}
-              appearanceDevice={sidebarMode === "appearance" ? playerDevice : undefined}
+              appearanceDevice={playerDevice}
               appearancePanel={appearancePreview ? playerPanel : undefined}
               onAppearanceScene={(id) => navigate(id, { keepSheet: true })}
               testRequest={testRequest}
@@ -2931,10 +2958,35 @@ export function PanoEditor(props: PanoEditorProps) {
                 references={assetReferences(project).filter(({ path }) => path === selectedAsset.path)}
                 replacements={(project.assetLibrary ?? []).filter((asset) => asset.kind === selectedAsset.kind && asset.path !== selectedAsset.path)}
                 onLocate={(sceneId, hotspotId) => {
+                  if (!sceneId) {
+                    const label = assetReferences(history.current).find(({ path }) => path === selectedAsset.path)?.label;
+                    setSidebarMode(label === "Player" ? "appearance" : label === "Online map" || label === "Floor plan" ? "map" : "popups");
+                    return;
+                  }
                   navigate(sceneId);
                   setSidebarMode("scenes");
                   if (hotspotId) editHotspot(hotspotId);
                 }}
+                onReplaceOne={(id, index) => {
+                  const current = history.current;
+                  const replacement = current.assetLibrary?.find((asset) => asset.id === id && asset.kind === selectedAsset.kind);
+                  if (!replacement || replacement.path === selectedAsset.path) return;
+                  end();
+                  publish(replaceAssetReferenceAt(current, selectedAsset.path, replacement.path, index));
+                }}
+                onReconnect={(path) => {
+                  end();
+                  const next = replaceAssetReferences(history.current, selectedAsset.path, path);
+                  publish({ ...next, assetLibrary: next.assetLibrary?.map((asset) => asset.id === selectedAsset.id ? { ...asset, path } : asset) });
+                }}
+                onPickHost={!localSession && props.onPickAsset ? () => {
+                  void props.onPickAsset?.({ kind: selectedAsset.kind, sceneId: "", hotspotId: "", field: "assetLibrary", currentUrl: selectedAsset.path }).then((url) => {
+                    if (!url) return;
+                    end();
+                    const next = replaceAssetReferences(history.current, selectedAsset.path, url);
+                    publish({ ...next, assetLibrary: next.assetLibrary?.map((asset) => asset.id === selectedAsset.id ? { ...asset, path: url } : asset) });
+                  }).catch(report);
+                } : undefined}
                 onReplace={(id) => {
                   const current = history.current;
                   const replacement = current.assetLibrary?.find((asset) => asset.id === id && asset.kind === selectedAsset.kind);
@@ -3002,16 +3054,25 @@ export function PanoEditor(props: PanoEditorProps) {
                   {t("Check project")}
                 </button>
                 {projectCheck ? (() => {
-                  let problem: unknown;
-                  try { exportDocument(project); } catch (error) { problem = error; }
-                  if (!problem) return <p role="status" className="pne-hint">{t("Project structure is ready. Packages check file availability during export.")}</p>;
-                  const sceneId = typeof problem === "object" && "sceneId" in problem && typeof problem.sceneId === "string"
-                    ? problem.sceneId : undefined;
-                  return <div role="status" className="pne-fields">
-                    <p>{problem instanceof Error ? t(problem.message) : String(problem)}</p>
-                    {sceneId ? <button type="button" onClick={() => {
-                      setSidebarMode("scenes"); navigate(sceneId);
-                    }}>{t("Locate scene")}</button> : null}
+                  const checks = [
+                    { label: "Project package", run: () => { parsePanoProject(project, { allowEmptyScenes: true }); } },
+                    { label: "Project JSON", run: () => { exportDocument(project); } },
+                    { label: "Static site", run: () => {
+                      if (!project.scenes.length) throw new Error("scenes: expected a nonempty array");
+                      exportDocument(project);
+                      if (project.scenes.some((scene) => "type" in scene.source)) throw new Error("Export packages viewer.json tile scenes; host sphere images and video separately.");
+                    } },
+                  ];
+                  return <div className="pne-fields">{checks.map((check) => {
+                    let problem: unknown;
+                    try { check.run(); } catch (error) { problem = error; }
+                    const sceneId = typeof problem === "object" && problem && "sceneId" in problem && typeof problem.sceneId === "string" ? problem.sceneId : undefined;
+                    return <div key={check.label} role="status">
+                      <p>{t(check.label)}: {problem ? (problem instanceof Error ? t(problem.message) : String(problem)) : t("Ready")}</p>
+                      {sceneId ? <button type="button" onClick={() => { setSidebarMode("scenes"); navigate(sceneId); }}>{t("Locate scene")}</button> : null}
+                    </div>;
+                  })}
+                  <p className="pne-hint">{t("Packages allow 60000 files or 1 GB. JSON and site export do not replace a project package backup.")}</p>
                   </div>;
                 })() : null}
               </div>
@@ -3024,9 +3085,9 @@ export function PanoEditor(props: PanoEditorProps) {
                 }}
                 onClear={() => {
                   const map = history.current.geoMap;
-                  if (map) { end(); changeGeoMap({ ...map, spots: map.spots.map((spot) => spot.id === geoSpot.id ? { ...spot, styleId: undefined } : spot) }); }
+                  if (map) { end(); changeGeoMap({ ...map, spots: map.spots.map((spot) => spot.id === geoSpot.id ? detachMarkerKeepingAppearance(spot, history.current.contentStyles) : spot) }); }
                 }} t={t} />
-                <ObjectDeviceStyles target="mapMarker" devices={geoSpot.styleDevices}
+                <ObjectDeviceStyles target="mapMarker" device={playerDevice === "desktop" ? undefined : playerDevice} onDevice={setPlayerDevice} devices={geoSpot.styleDevices}
                   inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, "mapMarker", geoSpot.styleId, device),
                     ...(geoSpot.iconSize === undefined ? {} : { iconSize: geoSpot.iconSize }),
                     ...(geoSpot.color === undefined ? {} : { color: geoSpot.color }),
@@ -3058,9 +3119,9 @@ export function PanoEditor(props: PanoEditorProps) {
                   end(); changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? applyStyleToMarker(spot, style, keep) : spot) });
                 }}
                 onClear={() => {
-                  end(); changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? { ...spot, styleId: undefined } : spot) });
+                  end(); changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? detachMarkerKeepingAppearance(spot, history.current.contentStyles) : spot) });
                 }} t={t} />
-                <ObjectDeviceStyles target="mapMarker" devices={selectedFloorSpot.styleDevices}
+                <ObjectDeviceStyles target="mapMarker" device={playerDevice === "desktop" ? undefined : playerDevice} onDevice={setPlayerDevice} devices={selectedFloorSpot.styleDevices}
                   inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, "mapMarker", selectedFloorSpot.styleId, device),
                     ...(selectedFloorSpot.iconSize === undefined ? {} : { iconSize: selectedFloorSpot.iconSize }),
                     ...(selectedFloorSpot.color === undefined ? {} : { color: selectedFloorSpot.color }),
@@ -3083,7 +3144,7 @@ export function PanoEditor(props: PanoEditorProps) {
               onPlacementSceneIdChange={setPlacementSceneId}
               t={t}
             /></> : <p className="pne-hint">{t("Add a floor plan from the Map tab.")}</p> : sidebarMode === "popups" ? selectedPopup ? <PopupInspector
-              key={selectedPopup.id} popup={selectedPopup} project={project} onChange={updatePopup}
+              key={selectedPopup.id} popup={selectedPopup} project={project} device={playerDevice} onDevice={setPlayerDevice} onChange={updatePopup}
               onPreview={active ? () => { end(); closeCompactSheet(); setPopupPreviewId(selectedPopup.id); } : undefined}
               onBegin={begin} onEnd={end} onPick={(blockId, field) => void pickPopupAsset(selectedPopup.id, blockId, field)}
               onReference={(sceneId, hotspotId) => { navigate(sceneId); setSelectedId(hotspotId); setSidebarMode("scenes"); }} t={t}
@@ -3099,8 +3160,8 @@ export function PanoEditor(props: PanoEditorProps) {
                   <ContentStylePicker key={`style-${selected.id}`} styles={project.contentStyles} target={selected.type}
                     styleId={selected.styleId} local={hotspotStyleFields(selected)}
                     onApply={(preset, keep) => { end(); updateHotspot(applyStyleToHotspot(selected, preset, keep)); }}
-                    onClear={() => { end(); updateHotspot({ ...selected, styleId: undefined }); }} t={t} />
-                  <ObjectDeviceStyles key={`device-${selected.id}`} target={selected.type} devices={selected.styleDevices}
+                    onClear={() => { end(); updateHotspot(detachHotspotKeepingAppearance(selected, history.current.contentStyles)); }} t={t} />
+                  <ObjectDeviceStyles key={`device-${selected.id}`} target={selected.type} device={playerDevice === "desktop" ? undefined : playerDevice} onDevice={setPlayerDevice} devices={selected.styleDevices}
                     inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, selected.type, selected.styleId, device),
                       ...hotspotStyleFields(selected) })}
                     onBegin={begin} onEnd={end} onChange={(device, values) =>

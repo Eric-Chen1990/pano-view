@@ -445,7 +445,8 @@ export function ProjectScenes({
   const prefetchIdsRef = useRef<readonly string[]>([]);
   const tourOwned = useRef(false);
   const tourBridge = useRef({ settled: (_sceneId: string) => {}, failed: (_message: string) => {} });
-  const [stepTransition, setStepTransition] = useState<{ id: string; preset: PanoTourStepTransition }>();
+  const stepTransitionToken = useRef(0);
+  const [stepTransition, setStepTransition] = useState<{ id: string; preset: PanoTourStepTransition; token: number }>();
   const [tourPrefetch, setTourPrefetch] = useState<readonly string[]>([]);
   const [readySceneId, setReadySceneId] = useState<string | null>(null);
   const desiredId =
@@ -519,7 +520,7 @@ export function ProjectScenes({
 
   const navigate = (id: string, transition?: PanoTourStepTransition) => {
     if (!projectHasScene(project, id)) return;
-    setStepTransition(transition ? { id, preset: transition } : undefined);
+    setStepTransition(transition ? { id, preset: transition, token: ++stepTransitionToken.current } : undefined);
     const tour = host?.tour?.getSnapshot();
     if (!tourOwned.current && tour && tour.status !== "idle" && tour.status !== "ended") {
       host?.tour?.stop();
@@ -663,7 +664,7 @@ export function ProjectScenes({
   const authoredPlayback = useProjectPlayback ? {
     ...project.player, ...entries.get(presentation.sceneId ?? "")?.playback,
   } : undefined;
-  const transition = stepTransition?.id === presentation.sceneId ? stepTransition.preset
+  const transition = stepTransition?.id === presentation.sceneId && stepTransition.token === stepTransitionToken.current ? stepTransition.preset
     : authoredPlayback?.transition ? { preset: authoredPlayback.transition, duration: authoredPlayback.transitionDuration }
       : options.transition;
   return (
