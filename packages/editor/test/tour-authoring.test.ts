@@ -17,13 +17,17 @@ import { LocalFiles } from "../src/local-files";
 import { buildProjectPackage } from "../src/project-package";
 import { siteExportImpacts } from "../src/site-export";
 import {
+  duplicateTourStep,
   insertTourStep,
   removeSceneKeyframe,
+  removeHotspotTourTimes,
   removeTourStep,
   reorderTourStep,
+  resetTourStep,
   sceneStepLimit,
   setHotspotTimeRange,
   setSceneKeyframe,
+  setTourKeyframe,
   setTourStepDuration,
 } from "../src/tour-document";
 import {
@@ -96,6 +100,32 @@ function project(): PanoProjectDefinition {
   };
 }
 
+test("locked hotspots keep their timing and deleting a hotspot clears only that scene's step overrides", () => {
+  const locked = {
+    schemaVersion: 2 as const,
+    scenes: [{
+      id: "hall",
+      source,
+      hotspots: [{ id: "note", type: "text" as const, text: "Note", ...point, locked: true, timeRange: { start: 0, end: 1 } }],
+    }, {
+      id: "gallery",
+      source,
+      hotspots: [{ id: "note", type: "text" as const, text: "Note", ...point, timeRange: { start: 1, end: 2 } }],
+    }],
+    tour: { steps: [
+      { sceneId: "hall", duration: 8, hotspotTimes: [{ hotspotId: "note", range: { start: 3, end: 5 } }] },
+      { sceneId: "gallery", duration: 4, hotspotTimes: [{ hotspotId: "note", range: { start: 1, end: 2 } }] },
+    ] },
+  };
+  assert.equal(setHotspotTimeRange(locked, "hall", "note", { start: 1, end: 2 }), locked);
+  const removed = removeHotspotTourTimes({
+    ...locked,
+    scenes: locked.scenes.map((scene) => scene.id === "hall" ? { ...scene, hotspots: [] } : scene),
+  }, "hall", "note");
+  assert.equal(removed.tour?.steps[0]?.hotspotTimes, undefined);
+  assert.deepEqual(removed.tour?.steps[1]?.hotspotTimes, [{ hotspotId: "note", range: { start: 1, end: 2 } }]);
+});
+
 test("deleting a scene keeps the other branch side and drops only that scene's steps", () => {
   const next = readDocument(removeScene(project(), "hall"));
   assert.deepEqual(next.tour?.steps, [{ sceneId: "entrance", duration: 8 }]);
@@ -143,10 +173,30 @@ test("keyframes, skin, and branches survive one undo gesture and a JSON reopen",
   );
   assert.equal(cleared.scenes[0]?.timeline, undefined);
   const saved = JSON.parse(exportDocument(project())) as PanoProjectDefinition;
-  assert.equal(saved.schemaVersion, 1);
+  assert.equal(saved.schemaVersion, 2);
   assert.deepEqual(readDocument(saved).skin, project().skin);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).skin, undefined);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).tour, undefined);
+});
+
+test("editing one visit of a repeated scene leaves the other visit and the scene defaults unchanged", () => {
+  const shared: PanoProjectDefinition = {
+    schemaVersion: 2,
+    scenes: [{ id: "hall", source, timeline: { keyframes: [{ time: 0, yaw: 0, pitch: 0 }] }, hotspots: [
+      { id: "note", type: "text", text: "Note", ...point, timeRange: { start: 0, end: 2 } },
+    ] }],
+    tour: { steps: [{ sceneId: "hall", duration: 8 }, { sceneId: "hall", duration: 5 }] },
+  };
+  const keyed = setTourKeyframe(shared, 1, "hall", { time: 1, yaw: 40, pitch: 0 });
+  assert.equal(keyed.scenes[0]?.timeline?.keyframes.length, 1);
+  assert.equal(keyed.tour?.steps[0]?.camera, undefined);
+  assert.equal(keyed.tour?.steps[1]?.camera?.some((frame) => frame.yaw === 40), true);
+  const copied = duplicateTourStep(keyed, 1);
+  assert.equal(copied.tour?.steps.length, 3);
+  assert.deepEqual(copied.tour?.steps[2], copied.tour?.steps[1]);
+  const reset = resetTourStep(copied, 1);
+  assert.deepEqual(reset.tour?.steps[1], { sceneId: "hall", duration: 8 });
+  assert.equal(insertTourStep({ ...shared, scenes: [{ ...shared.scenes[0]!, timeline: { duration: 6, keyframes: [{ time: 0, yaw: 0, pitch: 0 }] } }] }, "hall", 2).tour?.steps[2]?.duration, 6);
 });
 
 test("clips can be inserted and reordered without changing scene order or shared timing", () => {

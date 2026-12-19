@@ -19,6 +19,7 @@ import {
   type ProjectHotspotDefinition,
   type LazyPanoProject,
 } from "../src/data";
+import { lazyProjectSceneRevision, subscribeLazyProjectScenes } from "../src/data/lazy-loader";
 import { resolveRelativeTileUrl } from "../src/tile/multires";
 
 const cube = {
@@ -399,8 +400,9 @@ test("authoring schemas reject structural errors and leave project semantics to 
   const scene = project().scenes[0]!;
   const single = (input: unknown) => ({ schemaVersion: 1, scenes: [input] });
   const portal = { type: "portal", id: "portal", position };
+  assert.ok(validateProjectSchema({ ...project(), schemaVersion: 2 }));
   for (const input of [
-    { ...project(), schemaVersion: 2 },
+    { ...project(), schemaVersion: 3 },
     { ...project(), scenes: [] },
     single({ ...scene, source: { viewerUrl: "viewer.json", viewerConfig: cube } }),
     single({ ...scene, source: { viewerConfig: { schemaVersion: 1, ...cube } } }),
@@ -744,6 +746,63 @@ test("lazy mode indexes large projects without fetching scene descriptions", asy
   assert.deepEqual(projectNeighborSceneIds(project, "0"), ["1"]);
 });
 
+test("lazy cache writes notify subscribers while reads keep the revision", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => json({ schemaVersion: 1, ...cube }));
+  const project = await loadPanoProject({
+    schemaVersion: 1 as const,
+    initialSceneId: "entrance",
+    scenes: [
+      { id: "entrance", title: "Entrance", source: { viewerUrl: "3/viewer.json" } },
+      { id: "hall", title: "Hall", source: { viewerUrl: "4/viewer.json" } },
+    ],
+  }, { baseUrl: "https://cdn.test/", mode: "lazy" });
+  assert.ok(isLazyPanoProject(project));
+  let notices = 0;
+  const unsubscribe = subscribeLazyProjectScenes(project, () => {
+    notices += 1;
+  });
+  assert.equal(lazyProjectSceneRevision(project), 0);
+  await project.loadScene("entrance");
+  assert.equal(notices, 1);
+  assert.equal(lazyProjectSceneRevision(project), 1);
+  project.getLoadedScene("entrance");
+  await project.loadScene("entrance");
+  assert.equal(notices, 1);
+  assert.equal(lazyProjectSceneRevision(project), 1);
+  await project.loadScene("hall");
+  assert.equal(notices, 2);
+  assert.equal(project.getLoadedScene("hall")?.scene.id, "hall");
+  unsubscribe();
+  await project.loadScene("hall");
+  assert.equal(notices, 2);
+});
+
+test("lazy cache eviction notifies subscribers so menus drop unloaded thumbnails", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => json({ schemaVersion: 1, ...cube }));
+  const project = await loadPanoProject({
+    schemaVersion: 1 as const,
+    initialSceneId: "s0",
+    scenes: Array.from({ length: 17 }, (_, i) => ({
+      id: `s${i}`,
+      title: `Scene ${i}`,
+      source: { viewerUrl: `${i}/viewer.json` },
+    })),
+  }, { baseUrl: "https://cdn.test/", mode: "lazy" });
+  assert.ok(isLazyPanoProject(project));
+  let notices = 0;
+  subscribeLazyProjectScenes(project, () => {
+    notices += 1;
+  });
+  for (let i = 0; i < 16; i++) await project.loadScene(`s${i}`);
+  assert.equal(project.cachedSceneCount(), 16);
+  const beforeEviction = notices;
+  await project.loadScene("s16");
+  assert.equal(project.cachedSceneCount(), 16);
+  assert.equal(project.getLoadedScene("s0"), undefined);
+  assert.equal(project.getLoadedScene("s16")?.scene.id, "s16");
+  assert.ok(notices > beforeEviction);
+});
+
 test("lazy mode isolates scene failures and retries without caching errors", async (t) => {
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
@@ -828,6 +887,25 @@ test("lazy mode merges in-flight requests and bounds background concurrency", as
   assert.ok(peak <= 3);
 });
 
+test("tour hotspot times must belong to the visited scene", async () => {
+  const project = {
+    schemaVersion: 2 as const,
+    scenes: [{
+      id: "lobby",
+      source: { viewerConfig: cube },
+      hotspots: [{ id: "door", type: "text" as const, text: "Door", position }],
+    }],
+    tour: { steps: [{ sceneId: "lobby", duration: 5, hotspotTimes: [{ hotspotId: "missing", range: { start: 0, end: 1 } }] }] },
+  };
+  assert.throws(() => parsePanoProject(project), (error: unknown) =>
+    error instanceof PanoDataError && error.code === "INVALID_REFERENCE" && error.sceneId === "lobby");
+  assert.equal(parsePanoProject(project, { draft: true }).tour?.steps[0]?.hotspotTimes?.[0]?.hotspotId, "missing");
+  const lazy = await loadPanoProject(project, { baseUrl: "https://cdn.test/", mode: "lazy" }) as LazyPanoProject;
+  assert.equal(lazy.sceneIndex.length, 1);
+  await assert.rejects(lazy.loadScene("lobby"), (error: unknown) =>
+    error instanceof PanoDataError && error.code === "INVALID_REFERENCE" && error.sceneId === "lobby");
+});
+
 test("lazy index keeps shared validation strict while deferring scene bodies", async () => {
   const invalidEntry = {
     schemaVersion: 1 as const,
@@ -898,6 +976,17 @@ test("lazy subscriptions cancel only after the last caller leaves", async (t) =>
   assert.equal((await second).scene.id, "0");
   assert.equal(calls, 1);
   assert.equal(project.cachedSceneCount(), 1);
+});
+
+test("lazy loadScene rejects an aborted project signal without throwing", async () => {
+  const controller = new AbortController();
+  const project = await loadPanoProject({
+    schemaVersion: 1,
+    scenes: [{ id: "entrance", source: { viewerConfig: cube } }],
+  }, { baseUrl: "https://localhost/map", mode: "lazy", requestInit: { signal: controller.signal } }) as LazyPanoProject;
+  controller.abort();
+  const pending = project.loadScene("entrance");
+  await assert.rejects(pending, errorCode("ABORTED"));
 });
 
 test("cancelling the only caller lets an immediate retry load the same scene", async () => {

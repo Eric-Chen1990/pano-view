@@ -23,19 +23,20 @@ export function PanoDialogRoot({ open, onOpenChange, children, scrollTargetRef }
 export type PanoDialogBackdropProps = Omit<ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>, "forceMount">;
 
 export const PanoDialogBackdrop = forwardRef<HTMLDivElement, PanoDialogBackdropProps>(
-  function PanoDialogBackdrop({ style, className, ...props }, ref) {
+  function PanoDialogBackdrop({ style, className, asChild, ...props }, ref) {
     const { portalContainer } = usePanoOverlay();
     const surface = useContext(SurfaceContext);
     if (!portalContainer || surface?.presentation === "spatial") return null;
     return (
       <DialogPrimitive.Portal container={portalContainer}>
-        <DialogPrimitive.Overlay
+        {asChild ? <DialogPrimitive.Overlay {...props} ref={ref} asChild style={style} className={className} /> : <div
           {...props}
           ref={ref}
+          aria-hidden="true"
           data-pano-dialog-backdrop=""
           className={["pano-dialog-backdrop", className].filter(Boolean).join(" ")}
-          style={{ position: "absolute", inset: 0, pointerEvents: "auto", ...style }}
-        />
+          style={{ position: "absolute", inset: 0, zIndex: 12, pointerEvents: "auto", ...style }}
+        />}
       </DialogPrimitive.Portal>
     );
   },
@@ -66,7 +67,7 @@ export const PanoDialogContent = forwardRef<HTMLDivElement, PanoDialogContentPro
       flexDirection: "column",
       overflow: "auto",
       pointerEvents: "auto",
-      zIndex: 1,
+      zIndex: 13,
       ...style,
       ...(surface?.presentation === "spatial" ? { left: -10000, top: 0, transform: "none", width: 640, maxHeight: 688 } : {}),
     };
@@ -121,16 +122,19 @@ export type PanoDialogProps = PanoDialogRootProps & {
   title: ReactNode;
   description?: ReactNode;
   closeLabel?: string;
+  showCloseButton?: boolean;
   className?: string;
   style?: CSSProperties;
+  backdropStyle?: CSSProperties;
+  dismissOnBackdrop?: boolean;
 };
 
 /** A ready-to-use modal; compose the exported parts for a different layout. */
-export function PanoDialog({ open, onOpenChange, title, description, closeLabel = "Close", children, className, style, scrollTargetRef }: PanoDialogProps) {
+export function PanoDialog({ open, onOpenChange, title, description, closeLabel = "Close", showCloseButton = true, children, className, style, backdropStyle, dismissOnBackdrop, scrollTargetRef }: PanoDialogProps) {
   const descriptionId = useId();
   return (
     <PanoDialogRoot open={open} onOpenChange={onOpenChange} scrollTargetRef={scrollTargetRef}>
-      <PanoDialogBackdrop />
+      <PanoDialogBackdrop style={backdropStyle} />
       <PanoDialogContent
         className={className}
         style={{
@@ -140,6 +144,7 @@ export function PanoDialog({ open, onOpenChange, title, description, closeLabel 
           overflow: "hidden",
           ...style,
         }}
+        onInteractOutside={dismissOnBackdrop === false ? (event) => event.preventDefault() : undefined}
         aria-describedby={description == null ? undefined : descriptionId}
       >
         <header data-pano-dialog-drag-handle="" className="pano-dialog-header" style={{ flexShrink: 0 }}>
@@ -150,11 +155,11 @@ export function PanoDialog({ open, onOpenChange, title, description, closeLabel 
             )}
           </div>
         </header>
-        <PanoDialogClose className="pano-dialog-close" aria-label={closeLabel} type="button">
+        {showCloseButton ? <PanoDialogClose className="pano-dialog-close" aria-label={closeLabel} type="button">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="m4 4 8 8M12 4l-8 8" />
           </svg>
-        </PanoDialogClose>
+        </PanoDialogClose> : null}
         <div data-pano-scroll-viewport="" className="pano-dialog-body" style={{ overflow: "auto", minHeight: 0 }}>{children}</div>
       </PanoDialogContent>
     </PanoDialogRoot>

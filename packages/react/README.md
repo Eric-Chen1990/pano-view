@@ -140,6 +140,22 @@ These headers and CDN operations belong to your hosting/backend setup. The loade
 
 ## Static projects and JSON data
 
+Use `PanoPlayer` to play a tour with its authored interface, including scene menus, shared popups, maps, and guided tour controls. It accepts eager and lazy projects. Pass `geoMapSources` if the hosting application provides an online map service.
+
+```tsx
+import { loadPanoProject } from "@ericchen1990/pano-view/data";
+import { PanoPlayer } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/styles.css";
+import "@ericchen1990/pano-view/ui/styles.css";
+
+export async function loadTour() {
+  const project = await loadPanoProject("/tour/project.json", { mode: "lazy" });
+  return <PanoPlayer project={project} style={{ height: 560 }} />;
+}
+```
+
+The project loaders accept v1 and v2 `project.json`. New editor saves use v2, while the converter's `viewer.json` uses v1. Use `ProjectScenes` with your own controls when building a custom React interface.
+
 No database is required. The converter writes `manifest.json` for archiving/reconstruction and a small `viewer.json` for rendering. Your application authors `project.json` to connect scenes, views and hotspots. Do not pass the full manifest directly to `Scenes`.
 
 Deploy this `project.json`, both panorama output directories and your React app as static files:
@@ -174,7 +190,7 @@ Deploy this `project.json`, both panorama output directories and your React app 
 
 `source` must contain exactly one of `viewerUrl` or inline `viewerConfig`; optional `baseUrl` overrides panorama assets for that scene. `title`, `initialView` and `hotspots` are optional. The first scene is the default initial scene. Scene IDs must be unique, hotspot IDs unique within a scene, and scene-action targets must exist.
 
-`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It does not preload every texture. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`.
+`loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It loads textures as scenes are displayed. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`.
 
 For tours with hundreds or thousands of scenes, pass `{ mode: "lazy" }`. The call still reads the full `project.json` and validates shared fields (schema, scene ids, entry scene, map, popups), but defers each scene body, hotspot references, and `viewer.json` fetch until that scene is needed. The result is a `LazyPanoProject` with `sceneIndex`, `loadScene(id)`, and `neighborSceneIds(id)`. `ProjectScenes` accepts either project type and loads the active scene on demand. A failed first scene can be retried or replaced; after a scene is visible, a failed target keeps that view. Requesting the same id again, or changing `reloadKey`, retries it. A stale response cannot replace a newer selection. After the scene is ready, it prefetches at most two descriptions: `prefetchSceneIds` (normally the route's next step) first, then interactive click targets, otherwise the previous and next list entries. The component retains the current, previous, pending, and a few neighbor descriptions. The loader LRU holds at most 16 others. Cancelling one waiter does not abort a download that another waiter still needs. Prefetch does not download panorama textures. Inline `viewerConfig` values still travel inside `project.json`, so very large embedded configs keep the manifest heavy even in lazy mode.
 
@@ -4257,7 +4273,7 @@ Scene limits take effect when the incoming scene takes over, before its initial 
 {"events":{"click":{"type":"scene","sceneId":"hall"},"pointerenter":{"type":"custom","actionId":"product.preview","params":{"visible":true}},"pointerleave":{"type":"custom","actionId":"product.preview","params":{"visible":false}}}}
 ```
 
-Legacy `action` remains a click fallback; `events.click` wins. Editing or clearing click removes the legacy fallback. Loading a project does not migrate it. New event configurations require an updated viewer (project schemaVersion remains 1). Media without a click action still toggles playback; hover has no default action.
+Legacy `action` remains a click fallback; `events.click` wins. Editing or clearing click removes the legacy fallback. Loading a project does not migrate it. New event configurations require an updated viewer. Editors save `schemaVersion: 2`; viewers still open v1 projects. Media without a click action still toggles playback; hover has no default action.
 
 An event can also be one condition, `{ type: "branch", when, then, else? }`. `when` is `{ type: "sceneVisited", sceneId }` or `{ type: "tourPlaying" }`. `then` is required, `else` may be omitted, and neither side may contain another condition. A portal click remains a direct scene change. Host callbacks run first. When they allow the event, the viewer reads the live visit set and whether the tour status is `playing`, then runs only the selected action. A miss without `else` does nothing and does not toggle media. `ProjectHotspotAction` includes this `branch` variant, so an exhaustive switch over the action must handle it. A project gains a branch only when an author sets one.
 

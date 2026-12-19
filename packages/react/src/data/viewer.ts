@@ -11,7 +11,7 @@ import { PanoDataError, aborted } from "./errors";
 
 export type AssetUrlContext = {
   defaultUrl: string;
-  kind: "tile" | "preview" | "hotspot" | "map";
+  kind: "tile" | "preview" | "hotspot" | "map" | "player";
   sceneId: string;
   hotspotId?: string;
 };

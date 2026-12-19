@@ -1,3 +1,6 @@
+import { parsePlaybackSettings, parsePlayerSettings, resolvePlayerAssets, type PanoPlaybackSettings, type PanoPlayerSettings } from "./player-settings";
+import { parseContentStyles, type ContentStyleTarget, type ProjectContentStyle } from "./content-styles";
+import { parseProjectAssets, type ProjectAsset } from "./project-assets";
 import { parseBlurRegions, type PanoBlurRegion } from "../blur/regions";
 import { parsePanoGeoMap, resolvePanoGeoMapAssets, type PanoGeoMapDefinition } from "./geo-map";
 import { normalizePanoYaw } from "../hotspot/position-math";
@@ -74,6 +77,7 @@ export type PanoProjectSceneDefinition = {
   hotspots?: ProjectHotspotDefinition[];
   blurRegions?: PanoBlurRegion[];
   /** Floor declared in `floors`. Omitted scenes can still appear on the legacy project map. */
+  playback?: PanoPlaybackSettings;
   floorId?: string;
   /** Search label. It does not create a separate map. */
   zone?: string;
@@ -84,8 +88,10 @@ export type PanoFloorDefinition = {
   /** Floor plan for this level. When omitted, callers fall back to the project map. */
   map?: PanoMapDefinition;
 };
+export const PANO_PROJECT_SCHEMA_VERSION = 2;
+
 export type PanoProjectDefinition = {
-  schemaVersion: 1;
+  schemaVersion: 1 | typeof PANO_PROJECT_SCHEMA_VERSION;
   title?: string;
   initialSceneId?: string;
   scenes: PanoProjectSceneDefinition[];
@@ -107,9 +113,14 @@ export type PanoProjectDefinition = {
   tour?: PanoTourDefinition;
   /** Optional player chrome. Omitted projects keep the built-in appearance. */
   skin?: PanoPlayerSkin;
+  contentStyles?: ProjectContentStyle[];
+  player?: PanoPlayerSettings;
+  /** Authoring assets retained by editable project packages. */
+  assetLibrary?: ProjectAsset[];
 };
 export type LoadedProjectScene = {
   scene: TileScene | SphereTileScene | SphereScene | VideoScene;
+  playback?: PanoPlaybackSettings;
   title?: string;
   floorId?: string;
   zone?: string;
@@ -127,6 +138,8 @@ export type LoadedPanoProject = {
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
   skin?: PanoPlayerSkin;
+  contentStyles?: ProjectContentStyle[];
+  player?: PanoPlayerSettings;
 };
 export type LazyPanoProjectSceneIndex = {
   id: string;
@@ -158,6 +171,8 @@ export type LazyPanoProject = {
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
   skin?: PanoPlayerSkin;
+  contentStyles?: ProjectContentStyle[];
+  player?: PanoPlayerSettings;
   /** Load one scene description. Concurrent callers for the same id share one request. */
   loadScene(id: string, options?: LoadLazySceneOptions): Promise<LoadedProjectScene>;
   /** Return a cached scene without starting a new request. */
@@ -275,6 +290,63 @@ function optionalString(
     : requiredString(record[key], key);
 }
 
+function validatePopupTargets(popups: readonly ProjectPopupDefinition[] | undefined, scenes: ReadonlySet<string>, draft?: boolean) {
+  if (draft) return;
+  for (const popup of popups ?? []) {
+    for (const block of popup.blocks) {
+      if (block.type === "button" && block.target.kind === "scene" && !scenes.has(block.target.sceneId)) {
+        throw new PanoDataError("INVALID_REFERENCE", "Popup button scene does not exist", {
+          field: `popups.${popup.id}.${block.id}.target.sceneId`, sceneId: block.target.sceneId,
+        });
+      }
+    }
+  }
+}
+
+function validateStyleReference(
+  { styleId }: { styleId?: string },
+  target: ContentStyleTarget,
+  field: string,
+  styles: readonly ProjectContentStyle[] | undefined,
+) {
+  if (styleId && !styles?.some((style) => style.id === styleId && style.target === target)) {
+    throw new PanoDataError("INVALID_REFERENCE", `Unknown or incompatible content style: ${styleId}`, { field: `${field}.styleId` });
+  }
+}
+
+function validateSharedStyleReferences(project: Pick<PanoProjectDefinition, "popups" | "map" | "floors" | "geoMap" | "contentStyles">) {
+  const { popups, map, floors, geoMap, contentStyles } = project;
+  for (const popup of popups ?? []) validateStyleReference(popup, "popup", `popups.${popup.id}`, contentStyles);
+  for (const spot of map?.spots ?? []) validateStyleReference(spot, "mapMarker", `map.spots.${spot.id}`, contentStyles);
+  for (const spot of geoMap?.spots ?? []) validateStyleReference(spot, "mapMarker", `geoMap.spots.${spot.id}`, contentStyles);
+  for (const floor of floors ?? []) {
+    for (const spot of floor.map?.spots ?? []) validateStyleReference(spot, "mapMarker", `floors.${floor.id}.map.spots.${spot.id}`, contentStyles);
+  }
+}
+
+function validateTourHotspotTimes(
+  tour: PanoTourDefinition | undefined,
+  scenes: readonly { id: string; hotspots?: readonly { id: string }[] }[],
+  options: { draft?: boolean; sceneId?: string } = {},
+) {
+  if (!tour || options.draft) return;
+  const known = new Map(scenes.map((scene) => [scene.id, new Set((scene.hotspots ?? []).map((hotspot) => hotspot.id))]));
+  for (const [index, step] of tour.steps.entries()) {
+    if (options.sceneId && step.sceneId !== options.sceneId) continue;
+    const ids = known.get(step.sceneId);
+    if (!ids) continue;
+    for (const [hotspotIndex, item] of (step.hotspotTimes ?? []).entries()) {
+      if (!ids.has(item.hotspotId)) {
+        throw new PanoDataError(
+          "INVALID_REFERENCE",
+          `tour.steps[${index}].hotspotTimes[${hotspotIndex}].hotspotId: hotspot does not exist`,
+          { field: `tour.steps[${index}].hotspotTimes[${hotspotIndex}].hotspotId`, sceneId: step.sceneId },
+        );
+      }
+    }
+  }
+}
+
 function validateSceneReferences(
   scenes: PanoProjectSceneDefinition[],
   popups: ProjectPopupDefinition[] | undefined,
@@ -306,6 +378,7 @@ function parseSceneDefinition(
   entry: unknown,
   index: number,
   ids: Set<string>,
+  { draft = false, legacy = false }: { draft?: boolean; legacy?: boolean } = {},
 ): PanoProjectSceneDefinition {
   let id: string | undefined;
   const field = `scenes[${index}]`;
@@ -346,17 +419,17 @@ function parseSceneDefinition(
         { yaw: input.yaw ?? 0, pitch: input.pitch ?? 0 },
         "initialView"
       );
-      const fov = input.fov ?? 75;
+      const fov = input.fov ?? (legacy ? 75 : undefined);
       if (
-        typeof fov !== "number" ||
+        fov !== undefined && (typeof fov !== "number" ||
         !Number.isFinite(fov) ||
         fov <= 0 ||
-        fov >= 180
+        fov >= 180)
       )
         throw new Error(
           "initialView.fov: expected a number between 0 and 180"
         );
-      initialView = { ...position, fov };
+      initialView = { ...position, ...(fov === undefined ? {} : { fov }) };
     }
     const initialHorizontalFov = entry.initialHorizontalFov;
     if (initialHorizontalFov !== undefined && (typeof initialHorizontalFov !== "number" ||
@@ -364,6 +437,7 @@ function parseSceneDefinition(
       throw new Error("initialHorizontalFov: expected a number from 0 to 360");
     if (entry.containCoverage !== undefined && typeof entry.containCoverage !== "boolean")
       throw new Error("containCoverage: expected a boolean");
+    const playback = parsePlaybackSettings(entry.playback, `${field}.playback`, draft);
     const floorId = optionalString(entry, "floorId");
     const zone = optionalString(entry, "zone");
     if (entry.hotspots !== undefined && !Array.isArray(entry.hotspots))
@@ -396,6 +470,7 @@ function parseSceneDefinition(
       hotspots,
       ...(blurRegions === undefined ? {} : { blurRegions }),
       ...(floorId === undefined ? {} : { floorId }),
+      ...(playback === undefined ? {} : { playback }),
       ...(zone === undefined ? {} : { zone }),
     };
   } catch (cause) {
@@ -418,11 +493,11 @@ function parseSceneDefinition(
   }
 }
 
-/** Drafts permit empty scenes and unfinished popup titles/media; loading and export always validate strictly. */
-export function parsePanoProject(value: unknown, options: { draft?: boolean } = {}): PanoProjectDefinition {
+/** Authoring can allow empty projects. Drafts also permit unfinished popup titles and media. */
+export function parsePanoProject(value: unknown, options: { draft?: boolean; allowEmptyScenes?: boolean } = {}): PanoProjectDefinition {
   if (!isRecord(value))
     throw new PanoDataError("INVALID_PROJECT", "Expected a project object");
-  if (value.schemaVersion !== 1)
+  if (value.schemaVersion !== 1 && value.schemaVersion !== PANO_PROJECT_SCHEMA_VERSION)
     throw new PanoDataError(
       "UNSUPPORTED_SCHEMA_VERSION",
       "Unsupported project schemaVersion",
@@ -430,11 +505,11 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
     );
   try {
     const popups = parsePopups(value.popups, options.draft);
-    if (!Array.isArray(value.scenes) || (!options.draft && !value.scenes.length))
+    if (!Array.isArray(value.scenes) || (!options.draft && !options.allowEmptyScenes && !value.scenes.length))
       throw new Error("scenes: expected a nonempty array");
     const ids = new Set<string>();
     const scenes = value.scenes.map((entry, index) =>
-      parseSceneDefinition(entry, index, ids)
+      parseSceneDefinition(entry, index, ids, { draft: options.draft, legacy: value.schemaVersion === 1 })
     );
     const initialSceneId =
       optionalString(value, "initialSceneId") ?? scenes[0]?.id;
@@ -445,6 +520,7 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
         { field: "initialSceneId" }
       );
     validateSceneReferences(scenes, popups, options);
+    validatePopupTargets(popups, ids, options.draft);
     const sceneFloors = new Map(scenes.map((scene) => [scene.id, scene.floorId]));
     const floors = parseFloors(value.floors, ids, sceneFloors, options);
     assertSceneFloors(scenes, floors);
@@ -458,9 +534,19 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       id: scene.id,
       video: isDirectSceneSource(scene.source) && scene.source.type === "video",
     })));
+    validateTourHotspotTimes(tour, scenes, options);
     const skin = parsePlayerSkin(value.skin);
+    const contentStyles = parseContentStyles(value.contentStyles);
+    validateSharedStyleReferences({ popups, map, geoMap, floors, contentStyles });
+    for (const scene of scenes) {
+      for (const hotspot of scene.hotspots ?? []) {
+        validateStyleReference(hotspot, hotspot.type, `scenes.${scene.id}.hotspots.${hotspot.id}`, contentStyles);
+      }
+    }
+    const player = parsePlayerSettings(value.player, options.draft);
+    const assetLibrary = parseProjectAssets(value.assetLibrary);
     return {
-      schemaVersion: 1,
+      schemaVersion: value.schemaVersion,
       title: optionalString(value, "title"),
       initialSceneId,
       scenes,
@@ -471,6 +557,9 @@ export function parsePanoProject(value: unknown, options: { draft?: boolean } = 
       ...(geoMap === undefined ? {} : { geoMap }),
       ...(tour === undefined ? {} : { tour }),
       ...(skin === undefined ? {} : { skin }),
+      ...(contentStyles === undefined ? {} : { contentStyles }),
+      ...(player === undefined ? {} : { player }),
+      ...(assetLibrary === undefined ? {} : { assetLibrary }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -489,6 +578,7 @@ type DeferredSceneEntry = {
   zone?: string;
   index: number;
   raw: Record<string, unknown>;
+  legacy: boolean;
 };
 
 type ProjectIndex = {
@@ -504,13 +594,15 @@ type ProjectIndex = {
   geoMap?: PanoGeoMapDefinition;
   tour?: PanoTourDefinition;
   skin?: PanoPlayerSkin;
+  contentStyles?: ProjectContentStyle[];
+  player?: PanoPlayerSettings;
 };
 
 /** Index-only parse for lazy loading: shared project fields are strict; scene bodies are deferred. */
 export function parsePanoProjectIndex(value: unknown): ProjectIndex {
   if (!isRecord(value))
     throw new PanoDataError("INVALID_PROJECT", "Expected a project object");
-  if (value.schemaVersion !== 1)
+  if (value.schemaVersion !== 1 && value.schemaVersion !== PANO_PROJECT_SCHEMA_VERSION)
     throw new PanoDataError(
       "UNSUPPORTED_SCHEMA_VERSION",
       "Unsupported project schemaVersion",
@@ -545,7 +637,7 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       const floorId = optionalString(entry, "floorId");
       const zone = optionalString(entry, "zone");
       sceneIndex.push(catalogEntry(id, title, floorId, zone));
-      deferred.set(id, { id, title, floorId, zone, index, raw: entry });
+      deferred.set(id, { id, title, floorId, zone, index, raw: entry, legacy: value.schemaVersion === 1 });
     }
     const initialSceneId =
       optionalString(value, "initialSceneId") ?? sceneIndex[0]?.id;
@@ -555,6 +647,7 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
         "initialSceneId: scene does not exist",
         { field: "initialSceneId" }
       );
+    validatePopupTargets(popups, ids);
     const sceneFloors = new Map(sceneIndex.map((scene) => [scene.id, scene.floorId]));
     const floors = parseFloors(value.floors, ids, sceneFloors);
     assertSceneFloors(sceneIndex, floors);
@@ -572,6 +665,9 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       };
     }));
     const skin = parsePlayerSkin(value.skin);
+    const contentStyles = parseContentStyles(value.contentStyles);
+    validateSharedStyleReferences({ popups, map, geoMap, floors, contentStyles });
+    const player = parsePlayerSettings(value.player);
     return {
       title: optionalString(value, "title"),
       initialSceneId,
@@ -585,6 +681,8 @@ export function parsePanoProjectIndex(value: unknown): ProjectIndex {
       ...(geoMap === undefined ? {} : { geoMap }),
       ...(tour === undefined ? {} : { tour }),
       ...(skin === undefined ? {} : { skin }),
+      ...(contentStyles === undefined ? {} : { contentStyles }),
+      ...(player === undefined ? {} : { player }),
     };
   } catch (cause) {
     if (cause instanceof PanoDataError) throw cause;
@@ -600,10 +698,13 @@ function parseDeferredScene(
   entry: DeferredSceneEntry,
   sceneIds: ReadonlySet<string>,
   popups: ProjectPopupDefinition[] | undefined,
+  styles: ProjectContentStyle[] | undefined,
+  tour: PanoTourDefinition | undefined,
 ): PanoProjectSceneDefinition {
   // parseSceneDefinition tracks duplicates within one call; empty set is fine for a single scene.
-  const scene = parseSceneDefinition(entry.raw, entry.index, new Set());
+  const scene = parseSceneDefinition(entry.raw, entry.index, new Set(), { legacy: entry.legacy });
   for (const [i, hotspot] of (scene.hotspots ?? []).entries()) {
+    validateStyleReference(hotspot, hotspot.type, `scenes[${entry.index}].hotspots[${i}]`, styles);
     if (hotspot.type === "portal") {
       const target = hotspotAction(hotspot, "click");
       const field = `scenes[${entry.index}].hotspots[${i}].events.click`;
@@ -632,6 +733,7 @@ function parseDeferredScene(
       assertActionReferences(action, sceneIds, popups, scene.id, field);
     }
   }
+  validateTourHotspotTimes(tour, [scene], { sceneId: scene.id });
   return scene;
 }
 
@@ -640,6 +742,7 @@ async function materializeProjectScene(
   index: number,
   root: string,
   options: LoadPanoProjectOptions,
+  projectFov?: number,
   signal?: AbortSignal,
 ): Promise<LoadedProjectScene> {
   try {
@@ -680,10 +783,11 @@ async function materializeProjectScene(
     return {
       scene,
       title: item.title,
+      ...(item.playback ? { playback: resolvePlayerAssets(item.playback, root, options.resolveAssetUrl, item.id) } : {}),
       ...(item.floorId === undefined ? {} : { floorId: item.floorId }),
       ...(item.zone === undefined ? {} : { zone: item.zone }),
       initialView: item.initialView
-        ? { yaw: 0, pitch: 0, fov: 75, ...item.initialView }
+        ? { yaw: 0, pitch: 0, fov: item.playback?.defaultFov ?? projectFov ?? 75, ...item.initialView }
         : undefined,
       hotspots: item.hotspots!.map((h) =>
         resolveHotspotAssets(h, root, item.id, options.resolveAssetUrl)
@@ -730,7 +834,7 @@ function resolveFloorAssets(
 }
 
 function resolveSharedProjectAssets(
-  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap" | "tour" | "skin">,
+  definition: Pick<PanoProjectDefinition, "title" | "initialSceneId" | "hotspotSizing" | "popups" | "floors" | "map" | "geoMap" | "tour" | "skin" | "contentStyles" | "player">,
   root: string,
   options: LoadPanoProjectOptions,
 ): Omit<LoadedPanoProject, "scenes"> {
@@ -758,6 +862,8 @@ function resolveSharedProjectAssets(
         }),
     ...(definition.tour === undefined ? {} : { tour: definition.tour }),
     ...(definition.skin === undefined ? {} : { skin: definition.skin }),
+    ...(definition.contentStyles === undefined ? {} : { contentStyles: definition.contentStyles }),
+    ...(definition.player ? { player: resolvePlayerAssets(definition.player, root, options.resolveAssetUrl) } : {}),
   };
 }
 
@@ -858,8 +964,8 @@ function createLazyProject(
         field: "sceneId",
       }));
     }
-    const definition = parseDeferredScene(deferred, index.sceneIds, index.popups);
-    return materializeProjectScene(definition, deferred.index, root, options, signal);
+    const definition = parseDeferredScene(deferred, index.sceneIds, index.popups, index.contentStyles, index.tour);
+    return materializeProjectScene(definition, deferred.index, root, options, index.player?.defaultFov, signal);
   });
 }
 
@@ -905,6 +1011,7 @@ export async function loadPanoProject(
           index,
           root,
           options,
+          definition.player?.defaultFov,
           controller.signal,
         );
       } catch (cause) {

@@ -1,3 +1,5 @@
+import { resolveContentMarker, type ProjectContentStyle } from "../data/content-styles";
+import { playerDeviceForSize, type PanoPlayerDevice } from "../player-skin";
 import { usePanoUiTranslation } from "../ui-translation";
 import {
   useEffect,
@@ -30,6 +32,8 @@ import { PanoMap, type PanoMapEditChange, type PanoMapProps } from "./pano-map";
 
 export type PanoMapOverlayProps = {
   map: PanoMapDefinition;
+  contentStyles?: readonly ProjectContentStyle[];
+  device?: PanoPlayerDevice;
   activeSceneId?: string | null;
   onSelectScene?: (sceneId: string, spot: PanoMapSpotDefinition) => void;
   view?: PanoViewerState;
@@ -69,6 +73,7 @@ export type PanoMapOverlayProps = {
   initialScale?: number;
   showZoomControls?: boolean;
   showCollapseControl?: boolean;
+  defaultCollapsed?: boolean;
   /** Override spot icon edge length in CSS pixels. */
   iconSize?: number;
   openLabel?: string;
@@ -187,6 +192,7 @@ export function PanoMapDialogShell({
           position: "absolute",
           inset: 0,
           pointerEvents: "auto",
+          zIndex: 12,
         }}
         onClick={() => onOpenChange(false)}
       />
@@ -208,7 +214,7 @@ export function PanoMapDialogShell({
           flexDirection: "column",
           overflow: "hidden",
           pointerEvents: "auto",
-          zIndex: 1,
+          zIndex: 13,
         }}
       >
         <header className="pano-map-dialog-header" style={{ flexShrink: 0 }}>
@@ -245,6 +251,8 @@ export function PanoMapDialogShell({
  */
 export function PanoMapOverlay({
   map,
+  contentStyles,
+  device,
   activeSceneId,
   onSelectScene,
   view,
@@ -265,6 +273,7 @@ export function PanoMapOverlay({
   initialScale,
   showZoomControls,
   showCollapseControl,
+  defaultCollapsed = false,
   iconSize,
   openLabel: openLabelProp,
   closeLabel: closeLabelProp,
@@ -282,7 +291,7 @@ export function PanoMapOverlay({
   const title = titleProp ?? t("Map");
   const { size } = usePanoOverlay();
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const basePresentation = presentationOverride ?? map.presentation ?? {
     mode: "panel" as const,
     width: 220,
@@ -330,6 +339,7 @@ export function PanoMapOverlay({
 
   const mapProps: PanoMapProps = {
     map: resolvedMap,
+    markerAppearance: (spot) => resolveContentMarker(spot, contentStyles, device ?? playerDeviceForSize(size.width, size.height)),
     activeSceneId,
     view,
     mode,

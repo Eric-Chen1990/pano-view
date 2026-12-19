@@ -50,6 +50,7 @@ export type PanoMapEditChange = {
 
 export type PanoMapProps = {
   map: PanoMapDefinition;
+  markerAppearance?: (spot: PanoMapSpotDefinition) => Pick<PanoMapSpotDefinition, "iconSize" | "color">;
   activeSceneId?: string | null;
   onSelectScene?: (sceneId: string, spot: PanoMapSpotDefinition) => void;
   /** Controlled viewer state. When omitted, subscribe to the viewer event bus. */
@@ -118,6 +119,7 @@ function defaultGradientId(prefix: string): string {
  */
 export function PanoMap({
   map,
+  markerAppearance,
   activeSceneId,
   onSelectScene,
   view: controlledView,
@@ -791,6 +793,8 @@ export function PanoMap({
         {spots.map((spot) => {
           const point = imagePointToContainer(spot, viewport);
           const active = spot.sceneId === activeSceneId;
+          const appearance = markerAppearance?.(spot) ?? spot;
+          const size = appearance.iconSize ?? iconSize;
           const selected = spot.id === selectedSpotId;
           return (
             <button
@@ -805,8 +809,8 @@ export function PanoMap({
                 position: "absolute",
                 left: point.x,
                 top: point.y,
-                width: iconSize,
-                height: iconSize,
+                width: size,
+                height: size,
                 transform: "translate(-50%, -50%)",
                 padding: 0,
                 border: selected ? "2px solid #38bdf8" : "0",
@@ -846,7 +850,7 @@ export function PanoMap({
                   style={{ width: "100%", height: "100%", display: "block", pointerEvents: "none" }}
                 />
               ) : (
-                <DefaultSpotIcon active={active} size={iconSize} />
+                <DefaultSpotIcon active={active} size={size} color={appearance.color} />
               )}
             </button>
           );

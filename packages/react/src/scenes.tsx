@@ -1,5 +1,5 @@
 import type { PanoBlurRegion } from "./blur/regions";
-import type { PanoSceneTimeline } from "./tour/timeline";
+import { sampleSceneKeyframes, type PanoSceneTimeline } from "./tour/timeline";
 import { PanoVideo } from "./video/pano-video";
 import type { PanoVideoTrack, PanoVideoVariant } from "./video/types";
 import { normalizePanoYaw } from "./hotspot/position-math";
@@ -60,6 +60,7 @@ import {
   markSceneVisited,
   notifyScenesHost,
   ScenesHostContext,
+  subscribeScenesHost,
 } from "./scenes-host";
 import {
   SceneLoadProgressContext,
@@ -252,6 +253,7 @@ export function SceneSource({
   onError,
   onPreviewError,
   previewOnly = false,
+  holdVideoPlayback = false,
 }: {
   scene: Scene | null;
   visible: boolean;
@@ -260,6 +262,7 @@ export function SceneSource({
   onError: (error: unknown) => void;
   onPreviewError?: (error: unknown) => void;
   previewOnly?: boolean;
+  holdVideoPlayback?: boolean;
 }) {
   if (!scene) {
     return null;
@@ -328,7 +331,7 @@ export function SceneSource({
           loop={scene.loop}
           muted={owner ? scene.muted ?? true : true}
           volume={scene.volume}
-          autoPlay={Boolean(owner && scene.autoPlay)}
+          autoPlay={Boolean(owner && scene.autoPlay && !holdVideoPlayback)}
           playsInline={scene.playsInline}
           preload={owner ? scene.preload ?? "metadata" : "none"}
           crossOrigin={scene.crossOrigin}
@@ -579,6 +582,25 @@ function ScenesController({
   const controlsRef = useContext(PanoramaViewContext);
   const projection = useContext(PanoramaProjectionContext);
   const scenesHost = useContext(ScenesHostContext);
+  const subscribeTour = useCallback((listener: () => void) => {
+    if (!scenesHost) return () => {};
+    let unsubscribeTour = scenesHost.tour?.subscribe(listener) ?? (() => {});
+    const unsubscribeHost = subscribeScenesHost(scenesHost, () => {
+      unsubscribeTour();
+      unsubscribeTour = scenesHost.tour?.subscribe(listener) ?? (() => {});
+      listener();
+    });
+    return () => {
+      unsubscribeTour();
+      unsubscribeHost();
+    };
+  }, [scenesHost]);
+  const tourStatus = useSyncExternalStore(
+    subscribeTour,
+    () => scenesHost?.tour?.getSnapshot().status ?? "idle",
+    () => "idle",
+  );
+  const holdVideoPlayback = tourStatus !== "idle" && tourStatus !== "ended";
   const mediaRecovery = useContext(MediaRecoveryContext);
   const loadStore = useContext(SceneLoadProgressContext);
   const gpu = useContext(WebGPURuntimeContext);
@@ -905,8 +927,14 @@ function ScenesController({
       projection.sceneContain.current = metadata.containCoverage;
       projection.sceneHorizontalFov.current = metadata.initialView?.fov === undefined ? metadata.initialHorizontalFov : undefined;
     }
+    const tour = scenesHost?.tour?.getSnapshot();
+    const tourActive = Boolean(tour && tour.status !== "idle" && tour.status !== "ended" && tour.sceneId === scene.id);
+    const tourKeyframes = scenesHost?.tourCamera?.sceneId === scene.id
+      ? scenesHost.tourCamera.keyframes ?? metadata.timeline?.keyframes
+      : metadata.timeline?.keyframes;
+    const tourLanding = tourActive ? sampleSceneKeyframes(tourKeyframes ?? [], 0) : undefined;
     const view = landing ?? (
-      shouldPreserveRecoveredView(scenesHost?.recovery?.id, scene.id) ? undefined : landingTarget
+      shouldPreserveRecoveredView(scenesHost?.recovery?.id, scene.id) ? undefined : tourLanding ?? landingTarget
     );
     if (view) controls?.setView(view, { immediate: true });
     if (scenesHost) {
@@ -1300,6 +1328,7 @@ function ScenesController({
                 visible={isLive}
                 baseOnly={pendingSceneUsesBaseLayer(phase, isPending) || (phase === "enteringPortal" && isPending && !isLive)}
                 previewOnly={previewOnly}
+                holdVideoPlayback={holdVideoPlayback}
                 onReady={() => handleReady(slot)}
                 onError={(error) => {
                   if (source) {

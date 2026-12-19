@@ -1,3 +1,5 @@
+import { resolveContentMarker, type ProjectContentStyle } from "../data/content-styles";
+import { playerDeviceForSize, type PanoPlayerDevice } from "../player-skin";
 import { useId, useState, type ReactNode } from "react";
 import type { PanoMapLength } from "../data/map";
 import { PanoMapDialogShell } from "../map/pano-map-overlay";
@@ -12,6 +14,8 @@ import { PanoGeoMap, type PanoGeoMapProps } from "./pano-geo-map";
 
 export type PanoGeoMapOverlayProps = PanoGeoMapProps & {
   presentation?: "panel" | "dialog";
+  contentStyles?: readonly ProjectContentStyle[];
+  device?: PanoPlayerDevice;
   anchor?: PanoOverlayAnchor;
   width?: PanoMapLength;
   height?: PanoMapLength;
@@ -27,7 +31,7 @@ export type PanoGeoMapOverlayProps = PanoGeoMapProps & {
 };
 
 export function PanoGeoMapOverlay({
-  geoMap, presentation, anchor, width, height, openLabel, title, closeLabel, launcher, close,
+  geoMap, contentStyles, device, presentation, anchor, width, height, openLabel, title, closeLabel, launcher, close,
   className, style, editorSurface, ...props
 }: PanoGeoMapOverlayProps) {
   const { size } = usePanoOverlay();
@@ -50,7 +54,8 @@ export function PanoGeoMapOverlay({
   const panelWidth = resolveOverlayLength(rawWidth, size.width, 320);
   const panelHeight = resolveOverlayLength(rawHeight, size.height, 230);
   const resolvedOpenLabel = openLabel ?? t("Online map");
-  const map = <PanoGeoMap {...props} geoMap={geoMap} viewSize={props.viewSize ?? size}
+  const map = <PanoGeoMap {...props} geoMap={geoMap}
+    markerAppearance={(spot) => resolveContentMarker(spot, contentStyles, device ?? playerDeviceForSize(size.width, size.height))} viewSize={props.viewSize ?? size}
     onSelectScene={(sceneId, spot) => {
       props.onSelectScene?.(sceneId, spot);
       if (mode === "dialog" && !props.onEdit) setOpen(false);

@@ -1,6 +1,6 @@
 import {
   array, boolean, choice, draft, nonblank, nonnegative, number, object,
-  positive, range, ref, safeInteger, string, tagged, unit, version,
+  positive, range, ref, safeInteger, string, tagged, unit,
 } from "./common.mjs";
 import { hotspotDefinitions } from "./hotspots.mjs";
 import { viewerConfig } from "./viewer.mjs";
@@ -44,7 +44,61 @@ const keyframe = object({
   fov: { ...number, exclusiveMinimum: 0, exclusiveMaximum: 180 },
 }, ["time", "yaw", "pitch"]);
 const videoFile = object({ src: resource, type: nonblank }, ["src"]);
+const playerMenuFields = {
+  menuEdge: choice("top", "bottom", "left", "right"),
+  menuExpanded: boolean,
+  menuItemWidth: range(32, 320),
+  menuItemHeight: range(32, 320),
+  menuLabelAlign: choice("start", "center", "end"),
+  menuShowArrows: boolean,
+  menuShowVisited: boolean,
+};
+
+const hexColor = { ...string, pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" };
+const playbackSettings = {
+  autoRotate: boolean, rotationSpeed: range(-90, 90), rotationStartMs: range(0, 30000), rotationResumeMs: range(0, 30000),
+  audio: resource, audioVolume: unit, audioLoop: boolean, audioFadeMs: range(0, 10000), audioDuckVolume: unit,
+  transition: choice("none", "crossfade", "dissolve", "blackout", "zoom", "slideRightToLeft", "circleOpen", "filmBurn"),
+  transitionDuration: range(0, 10), defaultFov: range(5, 175), dragSpeed: range(0.1, 3),
+};
+const playerCorners = choice("top-left", "top-right", "bottom-left", "bottom-right");
+const popupPlayback = { autoplay: boolean, loop: boolean, muted: boolean, volume: unit };
 const definitions = {
+  PlayerAppearance: object({
+    font: choice("system", "sans-serif", "serif", "monospace"), panelColor: hexColor, panelOpacity: unit,
+    panelRadius: range(0, 40), panelBlur: range(0, 32), panelShadow: boolean,
+    toolbar: boolean, navigationControls: boolean, viewingControls: boolean, audioControls: boolean,
+    buttons: array({ type: "string", ...choice("previous", "next", "zoomOut", "zoomIn", "reset", "left", "right", "up", "down", "rotate", "audio", "gyro", "vr", "fullscreen") }, { uniqueItems: true }),
+    toolbarEdge: choice("top", "bottom", "left", "right"), buttonSize: range(28, 80), buttonGap: range(0, 32),
+    toolbarBackground: hexColor, toolbarRadius: range(0, 40), groupToolbar: boolean, toolbarAutoHideMs: range(0, 30000),
+    brandVisible: boolean, brandAnchor: playerCorners, logoWidth: range(24, 320),
+    mapVisible: boolean, mapAnchor: playerCorners, mapPresentation: choice("panel", "dialog"), mapWidth: range(40, 640), mapHeight: range(40, 560), mapExpanded: boolean,
+    tourVisible: boolean, tourEdge: choice("top", "bottom"), tourProgress: boolean, tourStepNavigation: boolean, tourProgressBar: boolean, loader: boolean,
+    loaderStyle: choice("bar", "ring", "spinner", "dots", "wave", "pulse"), loaderPercent: boolean,
+    loaderWidth: range(120, 640), loaderBackground: hexColor, hintsVisible: boolean,
+    hintPosition: choice("top", "center", "bottom"), introPosition: choice("top", "center", "bottom"), coverOpacity: unit,
+  }),
+  Player: object({
+    ...playbackSettings, brandTitle: nonblank, brandSubtitle: nonblank, logo: resource, brandUrl: nonblank, copyright: nonblank,
+    cover: resource, introTitle: nonblank, introButton: nonblank, startScreen: boolean, introAnimation: boolean,
+    startTour: boolean, hint: nonblank, gyro: boolean, vr: boolean, audioAutoplay: boolean, zoomStep: range(1, 40), directionStep: range(1, 90),
+    loopNavigation: boolean, pauseTourWithPopup: boolean, loadDelay: range(0, 10000), loadLabel: nonblank,
+    appearance: ref("PlayerAppearance"), devices: object({ tablet: ref("PlayerAppearance"), phone: ref("PlayerAppearance") }),
+  }),
+  ContentStyleValues: object({
+    width: range(0.01, 1600), height: range(0.01, 180), opacity: unit, fillOpacity: unit,
+    backdropColor: hexColor, backdropBlur: range(0, 32), maxHeight: range(120, 1200), openFadeMs: range(0, 2000),
+    color: hexColor, background: hexColor, fill: hexColor, stroke: hexColor,
+    fontSize: range(1, 256), borderRadius: range(0, 128), strokeWidth: range(0, 128),
+    iconSize: range(8, 128), padding: range(0, 64), radius: range(0, 64), backdropOpacity: unit,
+    layout: choice("stack", "media-left", "media-right", "gallery"),
+    presentation: choice("center", "drawer", "side", "fullscreen"),
+  }),
+  ContentStyleDevices: object({ tablet: ref("ContentStyleValues"), phone: ref("ContentStyleValues") }),
+  ContentStyle: object({
+    id: nonblank, name: nonblank, default: boolean, values: ref("ContentStyleValues"), devices: ref("ContentStyleDevices"),
+    target: choice("text", "graphic", "polygon", "polyline", "callout", "portal", "image", "video", "audio", "sequence", "iframe", "popup", "mapMarker"),
+  }, ["id", "name", "target", "values"]),
   BlurRegion: {
     oneOf: [
       tagged("rectangle", blurShape, blurShapeRequired),
@@ -78,16 +132,26 @@ const definitions = {
     duration: positive,
     keyframes: array(keyframe, { minItems: 1 }),
   }, ["keyframes"]),
-  TourStep: object({ sceneId: nonblank, duration: positive }, ["sceneId"]),
+  TourStep: object({
+    sceneId: nonblank,
+    duration: positive,
+    camera: array(keyframe),
+    hotspotTimes: array(object({
+      hotspotId: nonblank,
+      range: { anyOf: [object({ start: nonnegative, end: positive }, ["start", "end"]), { type: "null" }] },
+    }, ["hotspotId", "range"])),
+    transition: choice("none", "crossfade", "dissolve", "blackout", "zoom"),
+  }, ["sceneId"]),
   Tour: object({ steps: array(ref("TourStep"), { minItems: 1 }) }, ["steps"]),
+  PlayerMenuSettings: object(playerMenuFields),
   PlayerSkin: object({
     template: choice("classic-dark", "simple-light"),
     overrides: object({
       accent: { ...string, pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
       radius: range(0, 32),
-      menuEdge: choice("top", "bottom", "left", "right"),
-      menuExpanded: boolean,
+      ...playerMenuFields,
     }),
+    devices: object({ tablet: ref("PlayerMenuSettings"), phone: ref("PlayerMenuSettings") }),
   }, ["template"]),
   Scene: object({
     id: { ...nonblank, description: "Unique scene ID within the project." },
@@ -148,6 +212,7 @@ const definitions = {
       description: "Camera keyframes in seconds. A video scene samples them from the media clock.",
     },
     blurRegions: array(ref("BlurRegion")),
+    playback: object(playbackSettings),
     floorId: { ...nonblank, description: "ID of a floor declared in floors. Omit to leave the scene off a specific floor." },
     zone: { ...nonblank, description: "Search label. A zone does not create its own map." },
   }, ["id", "source"]),
@@ -156,13 +221,34 @@ const definitions = {
     title: nonblank,
     map: ref("Map"),
   }, ["id"]),
-  Popup: object({ id: nonblank, title: nonblank, blocks: array(ref("PopupBlock")) }, ["id", "title", "blocks"]),
+  PopupAppearance: object({
+    layout: choice("stack", "media-left", "media-right", "gallery"),
+    presentation: choice("center", "drawer", "side", "fullscreen"),
+    width: range(160, 1600), padding: range(0, 64), radius: range(0, 64),
+    background: { ...string, pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" }, backdropOpacity: unit,
+    backdropColor: hexColor, backdropBlur: range(0, 32), maxHeight: range(120, 1200), openFadeMs: range(0, 2000),
+  }),
+  Popup: object({
+    id: nonblank, title: nonblank, blocks: array(ref("PopupBlock")),
+    appearance: ref("PopupAppearance"),
+    devices: object({ tablet: ref("PopupAppearance"), phone: ref("PopupAppearance") }),
+    dismissOnBackdrop: boolean, pauseTour: boolean, showCloseButton: boolean, styleId: nonblank,
+  }, ["id", "title", "blocks"]),
   PopupBlock: {
     oneOf: [
       tagged("text", { id: nonblank, text: string }, ["id", "text"]),
+      tagged("heading", { id: nonblank, text: string }, ["id", "text"]),
+      tagged("richText", { id: nonblank, text: string }, ["id", "text"]),
+      tagged("separator", { id: nonblank }, ["id"]),
+      tagged("gallery", { id: nonblank, images: array(object({ src: resource, alt: string }, ["src"]), { minItems: 1 }),
+        thumbnails: boolean, intervalMs: range(1000, 30000) }, ["id", "images"]),
+      tagged("button", { id: nonblank, label: nonblank, target: { oneOf: [
+        object({ kind: { const: "url" }, href: { ...nonblank, pattern: "^https?://" } }, ["kind", "href"]),
+        object({ kind: { const: "scene" }, sceneId: nonblank }, ["kind", "sceneId"]),
+      ] } }, ["id", "label", "target"]),
       tagged("image", { id: nonblank, src: resource, alt: string }, ["id", "src"]),
-      tagged("video", { id: nonblank, src: resource, poster: string }, ["id", "src"]),
-      tagged("audio", { id: nonblank, src: resource }, ["id", "src"]),
+      tagged("video", { id: nonblank, src: resource, poster: string, ...popupPlayback }, ["id", "src"]),
+      tagged("audio", { id: nonblank, src: resource, ...popupPlayback }, ["id", "src"]),
     ],
   },
   MapPresentation: object({
@@ -204,7 +290,7 @@ const definitions = {
       x: { ...unit, description: "Normalized horizontal coordinate measured from the left edge." },
       y: { ...unit, description: "Normalized vertical coordinate measured from the top edge." },
       heading: { ...number, description: "Clockwise degrees from image up when viewer yaw is zero." },
-      icon: resource,
+      icon: resource, iconSize: range(8, 128), color: hexColor, styleId: nonblank, styleDevices: ref("ContentStyleDevices"),
     }, ["id", "sceneId", "x", "y", "heading"])),
   }, ["image", "spots"]),
   GeoMap: object({
@@ -221,7 +307,7 @@ const definitions = {
       sceneId: nonblank,
       positions: { ...object({ wgs84: latitudeLongitude, gcj02: latitudeLongitude, bd09: latitudeLongitude }), minProperties: 1 },
       label: nonblank,
-      icon: resource,
+      icon: resource, iconSize: range(8, 128), color: hexColor, styleId: nonblank, styleDevices: ref("ContentStyleDevices"),
       heading: { ...number, description: "Clockwise degrees from true north when viewer yaw is zero." },
     }, ["id", "sceneId", "positions"])),
   }, ["spots"]),
@@ -232,7 +318,7 @@ export const projectSchema = {
   title: "Pano View project.json",
   description: "A loadable static panorama tour. Run parsePanoProject after schema validation to check references and semantics.",
   ...object({
-    schemaVersion: version,
+    schemaVersion: { enum: [1, 2] },
     title: nonblank,
     initialSceneId: { ...nonblank, description: "ID of an existing scene. Defaults to the first scene." },
     hotspotSizing: {
@@ -242,6 +328,15 @@ export const projectSchema = {
     scenes: array(ref("Scene"), { minItems: 1 }),
     popups: array(ref("Popup")),
     floors: array(ref("Floor"), { minItems: 1 }),
+    contentStyles: array(ref("ContentStyle")),
+    player: ref("Player"),
+    assetLibrary: array(object({
+      id: nonblank,
+      name: nonblank,
+      path: resource,
+      kind: choice("image", "video", "audio", "document"),
+      folder: nonblank,
+    }, ["id", "name", "path", "kind"])),
     map: { ...ref("Map"), description: "Legacy single floor plan. Used when the active floor has no map of its own." },
     geoMap: ref("GeoMap"),
     tour: {

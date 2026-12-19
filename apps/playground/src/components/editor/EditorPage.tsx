@@ -127,7 +127,7 @@ export function EditorPage() {
         ) : null}
         {settled ? (
           <PanoEditor
-            defaultValue={project ?? { schemaVersion: 1, scenes: [] }}
+            defaultValue={project ?? { schemaVersion: 2, scenes: [] }}
             onChange={setEditedProject}
             draftKey="playground:/editor"
             geoMapSources={GEO_MAP_SOURCES}

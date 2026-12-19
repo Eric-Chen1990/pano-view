@@ -8,12 +8,15 @@ import {
 import { guidedTourSceneReady } from "../src/tour/driver";
 import {
   hotspotActiveAt,
+  tourHotspotRange,
   parseHotspotTimeRange,
   parsePanoTour,
   parseSceneTimeline,
   sampleSceneKeyframes,
   shortestTourYawDelta,
+  tourStepStartView,
 } from "../src/tour/timeline";
+import { createPanoVideoHost, readPanoVideoMediaTime } from "../src/video/host";
 
 const steps = [
   { sceneId: "still", duration: 2 },
@@ -127,6 +130,41 @@ test("project tour rules reject a static step with no duration", () => {
   assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 1, yaw: 0, pitch: 0 }, { time: 1, yaw: 1, pitch: 0 }] }), /after the previous/);
 });
 
+test("tour cameras start from the step override or the scene timeline", () => {
+  const scene = [{ time: 0, yaw: 20, pitch: 0, fov: 90 }, { time: 4, yaw: -30, pitch: -8, fov: 70 }];
+  assert.deepEqual(tourStepStartView({ sceneId: "arrival" }, scene), { yaw: 20, pitch: 0, fov: 90 });
+  assert.deepEqual(
+    tourStepStartView({ sceneId: "arrival", camera: [{ time: 0, yaw: 90, pitch: 4, fov: 80 }] }, scene),
+    { yaw: 90, pitch: 4, fov: 80 },
+  );
+  assert.equal(tourStepStartView({ sceneId: "arrival", camera: [] }, scene), undefined);
+});
+
+test("tour video sampling prefers the live media clock over a stale snapshot", () => {
+  const host = createPanoVideoHost();
+  host.controller = {
+    subscribe: () => () => {},
+    getSnapshot: () => ({ currentTime: 0.25 } as ReturnType<NonNullable<typeof host.controller>["getSnapshot"]>),
+    play: async () => {},
+    pause: () => {},
+    togglePlay: () => {},
+    seek: () => {},
+    setVolume: () => {},
+    setMuted: () => {},
+    toggleMuted: () => {},
+    setPlaybackRate: () => {},
+    setVariantId: () => {},
+    setTrackId: () => {},
+    setCaptionAppearance: () => {},
+  };
+  host.media = { currentTime: 1.5 } as HTMLVideoElement;
+  assert.equal(readPanoVideoMediaTime(host), 1.5);
+  host.media = { currentTime: Number.NaN } as HTMLVideoElement;
+  assert.equal(readPanoVideoMediaTime(host), 0.25);
+  host.media = null;
+  assert.equal(readPanoVideoMediaTime(host), 0.25);
+});
+
 test("a tour step is ready only when that scene is already loaded", () => {
   const loaded = { scenes: [{ scene: { id: "entrance" } }] } as Parameters<typeof guidedTourSceneReady>[0];
   assert.equal(guidedTourSceneReady(loaded, "entrance"), true);
@@ -134,4 +172,27 @@ test("a tour step is ready only when that scene is already loaded", () => {
   const lazy = { sceneIndex: [{ id: "hall" }], loadScene: async () => undefined } as Parameters<typeof guidedTourSceneReady>[0];
   assert.equal(guidedTourSceneReady(lazy, "hall"), true);
   assert.equal(guidedTourSceneReady(lazy, "entrance"), false);
+});
+
+test("repeated scenes can have separate camera, hotspot, duration and transition settings", () => {
+  const content = {
+    steps: [
+      { sceneId: "hall", duration: 8 },
+      { sceneId: "gallery", duration: 5 },
+      {
+        sceneId: "hall", duration: 4, transition: "none",
+        camera: [{ time: 0, yaw: 90, pitch: 0 }, { time: 4, yaw: 110, pitch: 0 }],
+        hotspotTimes: [{ hotspotId: "intro", range: null }, { hotspotId: "exit", range: { start: 2, end: 4 } }],
+      },
+    ],
+  };
+  const parsed = parsePanoTour(content, [{ id: "hall", video: false }, { id: "gallery", video: false }]);
+  assert.deepEqual(parsed, content);
+  assert.deepEqual(tourHotspotRange(parsed?.steps[0], "intro", { start: 0, end: 2 }), { start: 0, end: 2 });
+  assert.equal(tourHotspotRange(parsed?.steps[2], "intro", { start: 0, end: 2 }), undefined);
+  const exit = tourHotspotRange(parsed?.steps[2], "exit", undefined);
+  assert.equal(hotspotActiveAt(exit, 1), false);
+  assert.equal(hotspotActiveAt(exit, 2), true);
+  assert.equal(hotspotActiveAt(exit, 4), false);
+  assert.equal(sampleSceneKeyframes(parsed?.steps[2]?.camera ?? [], 2)?.yaw, 100);
 });

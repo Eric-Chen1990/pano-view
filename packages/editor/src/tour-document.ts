@@ -1,17 +1,59 @@
-import type {
-  PanoProjectDefinition,
-  PanoSceneKeyframe,
-  PanoHotspotTimeRange,
+import {
+  tourHotspotRange,
+  type PanoProjectDefinition,
+  type PanoSceneKeyframe,
+  type PanoHotspotTimeRange,
+  type PanoTourStep,
 } from "@ericchen1990/pano-view/data";
 
 export function isVideoScene(scene: PanoProjectDefinition["scenes"][number] | undefined): boolean {
   return Boolean(scene && "type" in scene.source && scene.source.type === "video");
 }
 
+export function inheritedStepDuration(scene: PanoProjectDefinition["scenes"][number] | undefined): number | undefined {
+  if (!scene || isVideoScene(scene)) return undefined;
+  return scene.timeline?.duration ?? 8;
+}
+
 function tourStep(project: PanoProjectDefinition, sceneId: string) {
   const scene = project.scenes.find((item) => item.id === sceneId);
   if (!scene) return undefined;
-  return isVideoScene(scene) ? { sceneId } : { sceneId, duration: 8 };
+  const duration = inheritedStepDuration(scene);
+  return duration === undefined ? { sceneId } : { sceneId, duration };
+}
+
+function replaceStep(project: PanoProjectDefinition, index: number, step: PanoTourStep): PanoProjectDefinition {
+  if (!project.tour) return project;
+  return { ...project, tour: { steps: project.tour.steps.map((item, stepIndex) => stepIndex === index ? step : item) } };
+}
+
+export function sceneVisitCount(project: PanoProjectDefinition, sceneId: string): number {
+  return project.tour?.steps.filter((step) => step.sceneId === sceneId).length ?? 0;
+}
+
+export function resolvedStepCamera(project: PanoProjectDefinition, stepIndex: number | undefined, sceneId: string): readonly PanoSceneKeyframe[] {
+  const step = stepIndex === undefined ? undefined : project.tour?.steps[stepIndex];
+  if (step?.sceneId === sceneId && step.camera !== undefined) return step.camera;
+  return project.scenes.find((scene) => scene.id === sceneId)?.timeline?.keyframes ?? [];
+}
+
+export function resolvedStepHotspotRange(
+  project: PanoProjectDefinition, stepIndex: number | undefined, sceneId: string, hotspotId: string,
+) {
+  const scene = project.scenes.find((item) => item.id === sceneId);
+  const hotspot = scene?.hotspots?.find((item) => item.id === hotspotId);
+  const step = stepIndex === undefined ? undefined : project.tour?.steps[stepIndex];
+  return tourHotspotRange(step?.sceneId === sceneId ? step : undefined, hotspotId, hotspot?.timeRange);
+}
+
+function ownsStepCamera(project: PanoProjectDefinition, stepIndex: number): boolean {
+  const step = project.tour?.steps[stepIndex];
+  return Boolean(step && (step.camera !== undefined || sceneVisitCount(project, step.sceneId) > 1));
+}
+
+function ownsStepHotspot(project: PanoProjectDefinition, stepIndex: number, hotspotId: string): boolean {
+  const step = project.tour?.steps[stepIndex];
+  return Boolean(step && (step.hotspotTimes?.some((item) => item.hotspotId === hotspotId) || sceneVisitCount(project, step.sceneId) > 1));
 }
 
 export function addTourStep(project: PanoProjectDefinition, sceneId: string): PanoProjectDefinition {
@@ -78,6 +120,72 @@ export function setTourStepDuration(
   return steps ? { ...project, tour: { steps } } : project;
 }
 
+export function duplicateTourStep(project: PanoProjectDefinition, index: number): PanoProjectDefinition {
+  const step = project.tour?.steps[index];
+  if (!step || !project.tour) return project;
+  const steps = project.tour.steps.slice();
+  steps.splice(index + 1, 0, structuredClone(step));
+  return { ...project, tour: { steps } };
+}
+
+export function resetTourStep(project: PanoProjectDefinition, index: number): PanoProjectDefinition {
+  const step = project.tour?.steps[index];
+  const scene = project.scenes.find((item) => item.id === step?.sceneId);
+  if (!step) return project;
+  const duration = inheritedStepDuration(scene);
+  const next: PanoTourStep = { sceneId: step.sceneId, ...(duration === undefined ? {} : { duration }) };
+  return replaceStep(project, index, next);
+}
+
+export function setTourKeyframe(
+  project: PanoProjectDefinition,
+  stepIndex: number | undefined,
+  sceneId: string,
+  frame: PanoSceneKeyframe,
+  previousTime?: number,
+): PanoProjectDefinition {
+  if (stepIndex !== undefined && ownsStepCamera(project, stepIndex)) {
+    const step = project.tour!.steps[stepIndex]!;
+    const camera = resolvedStepCamera(project, stepIndex, sceneId)
+      .filter((item) => item.time !== previousTime && item.time !== frame.time)
+      .concat(frame)
+      .sort((a, b) => a.time - b.time);
+    return replaceStep(project, stepIndex, { ...step, camera });
+  }
+  return setSceneKeyframe(project, sceneId, frame, previousTime);
+}
+
+export function removeTourKeyframe(
+  project: PanoProjectDefinition, stepIndex: number | undefined, sceneId: string, time: number,
+): PanoProjectDefinition {
+  if (stepIndex !== undefined && ownsStepCamera(project, stepIndex)) {
+    const step = project.tour!.steps[stepIndex]!;
+    return replaceStep(project, stepIndex, {
+      ...step,
+      camera: resolvedStepCamera(project, stepIndex, sceneId).filter((frame) => frame.time !== time),
+    });
+  }
+  return removeSceneKeyframe(project, sceneId, time);
+}
+
+export function setTourHotspotTimeRange(
+  project: PanoProjectDefinition,
+  stepIndex: number | undefined,
+  sceneId: string,
+  hotspotId: string,
+  timeRange: PanoHotspotTimeRange | undefined,
+): PanoProjectDefinition {
+  const hotspot = project.scenes.find((scene) => scene.id === sceneId)?.hotspots?.find((item) => item.id === hotspotId);
+  if (!hotspot || hotspot.locked) return project;
+  if (stepIndex !== undefined && ownsStepHotspot(project, stepIndex, hotspotId)) {
+    const step = project.tour!.steps[stepIndex]!;
+    const hotspotTimes = (step.hotspotTimes ?? []).filter((item) => item.hotspotId !== hotspotId);
+    hotspotTimes.push({ hotspotId, range: timeRange ?? null });
+    return replaceStep(project, stepIndex, { ...step, hotspotTimes });
+  }
+  return setHotspotTimeRange(project, sceneId, hotspotId, timeRange);
+}
+
 export function setSceneKeyframe(
   project: PanoProjectDefinition,
   sceneId: string,
@@ -121,13 +229,15 @@ export function setHotspotTimeRange(
   hotspotId: string,
   timeRange: PanoHotspotTimeRange | undefined,
 ): PanoProjectDefinition {
+  const hotspot = project.scenes.find((scene) => scene.id === sceneId)?.hotspots?.find((item) => item.id === hotspotId);
+  if (!hotspot || hotspot.locked) return project;
   return {
     ...project,
     scenes: project.scenes.map((scene) => scene.id === sceneId ? {
       ...scene,
-      hotspots: scene.hotspots?.map((hotspot) => {
-        if (hotspot.id !== hotspotId) return hotspot;
-        const next = { ...hotspot };
+      hotspots: scene.hotspots?.map((item) => {
+        if (item.id !== hotspotId) return item;
+        const next = { ...item };
         if (timeRange) next.timeRange = timeRange;
         else delete next.timeRange;
         return next;
@@ -136,7 +246,39 @@ export function setHotspotTimeRange(
   };
 }
 
+/** Drop timing overrides for one hotspot in every visit of that scene. Other scenes keep the same ID. */
+export function removeHotspotTourTimes(
+  project: PanoProjectDefinition,
+  sceneId: string,
+  hotspotId: string,
+): PanoProjectDefinition {
+  if (!project.tour) return project;
+  let changed = false;
+  const steps = project.tour.steps.map((step) => {
+    if (step.sceneId !== sceneId || !step.hotspotTimes?.some((item) => item.hotspotId === hotspotId)) return step;
+    changed = true;
+    const hotspotTimes = step.hotspotTimes.filter((item) => item.hotspotId !== hotspotId);
+    const next = { ...step };
+    if (hotspotTimes.length) next.hotspotTimes = hotspotTimes;
+    else delete next.hotspotTimes;
+    return next;
+  });
+  return changed ? { ...project, tour: { steps } } : project;
+}
+
 export function sceneStepLimit(project: PanoProjectDefinition, sceneId: string): number | undefined {
   const durations = project.tour?.steps.flatMap((step) => step.sceneId === sceneId && step.duration !== undefined ? [step.duration] : []) ?? [];
   return durations.length ? Math.min(...durations) : undefined;
+}
+
+export function stepContentEnd(project: PanoProjectDefinition, stepIndex: number): number {
+  const step = project.tour?.steps[stepIndex];
+  const scene = project.scenes.find((item) => item.id === step?.sceneId);
+  if (!step || !scene) return 0;
+  const frames = resolvedStepCamera(project, stepIndex, scene.id).map((frame) => frame.time);
+  const ends = (scene.hotspots ?? []).flatMap((hotspot) => {
+    const range = resolvedStepHotspotRange(project, stepIndex, scene.id, hotspot.id);
+    return range ? [range.end] : [];
+  });
+  return Math.max(0, ...frames, ...ends);
 }

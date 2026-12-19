@@ -57,7 +57,7 @@ export default defineConfig([
       name: "shared-overlay-runtime",
       setup(build) {
         // UI must use the main entry's Context instances, also for CJS consumers.
-        build.onResolve({ filter: /^\.\.\/overlay\/pano-overlay$/ }, () => ({
+        build.onResolve({ filter: /^\.\.\/(?:overlay\/pano-overlay|index)$/ }, () => ({
           path: build.initialOptions.format === "cjs" ? "./index.cjs" : "./index.mjs",
           external: true,
         }));

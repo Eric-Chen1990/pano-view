@@ -136,6 +136,22 @@ export function DatabaseTour({ project }: { project: LoadedPanoProject }) {
 
 ## 静态项目与 JSON 数据
 
+`PanoPlayer` 按工程配置呈现场景菜单、共享弹窗、地图和导览控件，支持完整和按需加载。宿主提供在线地图时，可传入 `geoMapSources`。
+
+```tsx
+import { loadPanoProject } from "@ericchen1990/pano-view/data";
+import { PanoPlayer } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/styles.css";
+import "@ericchen1990/pano-view/ui/styles.css";
+
+export async function loadTour() {
+  const project = await loadPanoProject("/tour/project.json", { mode: "lazy" });
+  return <PanoPlayer project={project} style={{ height: 560 }} />;
+}
+```
+
+加载器支持 v1 和 v2 的 `project.json`。编辑器统一保存为 v2，转换器生成的 `viewer.json` 仍使用 v1。需要自定义 React 界面时，可继续组合 `ProjectScenes` 和宿主控件。
+
 无需数据库。转换器生成的 `manifest.json` 用于归档和还原；`viewer.json` 只保存渲染配置；应用编写 `project.json` 组织场景、视角和热点。不要把完整清单直接传给 `Scenes`。
 
 例如，将下面的 `project.json`、两个转换输出目录和你的 React 应用部署为静态网站：
@@ -269,7 +285,7 @@ export function Tour({ project }: { project: LoadedPanoProject }) {
 
 ### 平面图地图
 
-项目可选字段 `map` 把场景点位放在一张平面图上。没有 `map` 的旧项目仍然有效，`schemaVersion` 仍为 1。`loadPanoProject` 返回的地图已按项目目录解析平面图和点位图标。自定义加载器也可使用 `/data` 导出的 `parsePanoMap` 与 `resolvePanoMapAssets`。
+项目可选字段 `map` 把场景点位放在一张平面图上。没有 `map` 的旧项目仍然有效，v1 和 v2 都支持这个字段。`loadPanoProject` 返回的地图已按项目目录解析平面图和点位图标。自定义加载器也可使用 `/data` 导出的 `parsePanoMap` 与 `resolvePanoMapAssets`。
 
 ```json
 "map": {
@@ -3585,7 +3601,7 @@ viewLimits: {
 {"events":{"click":{"type":"scene","sceneId":"hall"},"pointerenter":{"type":"custom","actionId":"product.preview","params":{"visible":true}},"pointerleave":{"type":"custom","actionId":"product.preview","params":{"visible":false}}}}
 ```
 
-旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器，项目 schemaVersion 仍为 1。没有点击动作的媒体继续切换播放，悬停没有默认动作。
+旧 `action` 继续作为点击动作的后备，`events.click` 优先；编辑或清除点击时移除旧字段。打开项目不自动迁移。新事件配置需要升级后的播放器。编辑器保存 `schemaVersion: 2`，查看器仍可打开 v1 项目。没有点击动作的媒体继续切换播放，悬停没有默认动作。
 
 事件也可以是一层条件 `{ type: "branch", when, then, else? }`。`when` 为 `{ type: "sceneVisited", sceneId }` 或 `{ type: "tourPlaying" }`。`then` 必填，`else` 可省略，两侧都不能再嵌套条件。传送门点击仍然必须直接指向场景。宿主回调先执行；回调允许后，播放器读取实时访问记录，并只在导览状态为 `playing` 时认为导览正在播放，然后只执行选中的动作。未命中且没有 `else` 时不执行任何动作，也不切换媒体播放。`ProjectHotspotAction` 包含新的 `branch` 变体，对动作类型做穷举判断时必须处理它。只有作者设置了分支，项目里才会出现该字段。
 

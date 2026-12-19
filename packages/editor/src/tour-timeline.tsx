@@ -19,14 +19,18 @@ import { ConceptHelp, useEditorOverlay } from "./field-help";
 import { IconChevron, IconFit, IconMore, IconPause, IconPlay, IconZoomIn, IconZoomOut } from "./icons";
 import type { Translate } from "./i18n";
 import {
+  duplicateTourStep,
   insertTourStep,
   isVideoScene,
-  removeSceneKeyframe,
+  removeTourKeyframe,
   removeTourStep,
   reorderTourStep,
-  setHotspotTimeRange,
-  setSceneKeyframe,
+  resolvedStepCamera,
+  resolvedStepHotspotRange,
+  setTourHotspotTimeRange,
+  setTourKeyframe,
   setTourStepDuration,
+  stepContentEnd,
 } from "./tour-document";
 import {
   emptyRehearsal,
@@ -46,8 +50,8 @@ const LANE = 112;
 
 export type TimelineSelection =
   | { kind: "step"; index: number }
-  | { kind: "keyframe"; sceneId: string; time: number }
-  | { kind: "hotspot"; sceneId: string; hotspotId: string };
+  | { kind: "keyframe"; sceneId: string; time: number; stepIndex?: number }
+  | { kind: "hotspot"; sceneId: string; hotspotId: string; stepIndex?: number };
 
 export type TimelineHandle = {
   pause: () => void;
@@ -163,16 +167,19 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const detailLimit = focus?.duration;
   const localSpan = Math.max(8, time, sceneContentEnd(activeScene));
   const detailSpan = focus
-    ? Math.max(focus.duration, sceneContentEnd(detailScene))
+    ? Math.max(focus.duration, stepContentEnd(project, focus.index))
     : hasTour ? 0 : localSpan;
   const trackSpan = hasTour ? Math.max(schedule.knownDuration, detailOrigin + detailSpan, 1) : localSpan;
   const trackWidth = LANE + Math.max(320, trackSpan * pps + 48);
   const sharedCount = new Map<string, number>();
   for (const step of steps) sharedCount.set(step.sceneId, (sharedCount.get(step.sceneId) ?? 0) + 1);
   const hotspots = detailScene?.hotspots ?? [];
-  const timedHotspots = hotspots.filter((hotspot) => hotspot.timeRange || (preview?.kind === "hotspot" && preview.hotspotId === hotspot.id));
-  const untimedHotspots = hotspots.filter((hotspot) => !hotspot.timeRange);
-  const timedCount = hotspots.filter((hotspot) => hotspot.timeRange).length;
+  const hotspotRange = (hotspotId: string) => detailScene
+    ? resolvedStepHotspotRange(project, focus?.index, detailScene.id, hotspotId)
+    : undefined;
+  const timedHotspots = hotspots.filter((hotspot) => hotspotRange(hotspot.id) || (preview?.kind === "hotspot" && preview.hotspotId === hotspot.id));
+  const untimedHotspots = hotspots.filter((hotspot) => !hotspotRange(hotspot.id));
+  const timedCount = hotspots.filter((hotspot) => hotspotRange(hotspot.id)).length;
   const selectedUntimed = untimedHotspots.find((hotspot) => hotspot.id === selectedHotspotId);
   const query = hotspotQuery.trim().toLowerCase();
   const filteredUntimed = untimedHotspots.filter((hotspot) => {
@@ -222,11 +229,13 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     rehearsalRef.current = {
       enabled: current.open && !current.hidden && !current.suspended,
       sceneId,
+      stepIndex: follow ? location?.index : undefined,
       localTime,
       applyView,
       playing: playingNow,
       generation: bump ? previous.generation + 1 : previous.generation,
       video: Boolean(sceneId && isVideoScene(current.project.scenes.find((scene) => scene.id === sceneId))),
+      transition: follow && location ? current.project.tour?.steps[location.index]?.transition : undefined,
     };
     if ((applyView || playingNow) && sceneId && sceneId !== current.activeSceneId) {
       current.onActivateScene(sceneId);
@@ -252,12 +261,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     const current = api.current;
     const scene = current.project.scenes.find((item) => item.id === sceneId);
     const hotspot = scene?.hotspots?.find((item) => item.id === hotspotId);
-    if (!hotspot || hotspot.timeRange) return;
+    if (!hotspot || hotspot.locked || resolvedStepHotspotRange(current.project, locateTourTime(current.schedule, current.time)?.index, sceneId, hotspotId)) return;
     const location = current.hasTour ? locateTourTime(current.schedule, current.time) : undefined;
     const sameScene = !current.hasTour || location?.sceneId === sceneId;
     const start = roundTourTime(sameScene ? (location?.localTime ?? current.time) : 0);
     current.onEnd();
-    current.onChange(setHotspotTimeRange(current.project, sceneId, hotspotId, { start, end: roundTourTime(start + 2) }));
+    current.onChange(setTourHotspotTimeRange(current.project, sameScene ? location?.index : undefined, sceneId, hotspotId, { start, end: roundTourTime(start + 2) }));
     current.onSelectHotspot(sceneId, hotspotId);
     setHotspotsOpen(true);
     setPickerOpen(false);
@@ -293,7 +302,8 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         return;
       }
       pause();
-      const clip = api.current.schedule.clips.find((item) => item.sceneId === sceneId);
+      const clips = api.current.schedule.clips.filter((item) => item.sceneId === sceneId);
+      const clip = clips.find((item) => item.start >= api.current.time) ?? clips.at(-1);
       if (!clip) return;
       setNotice("");
       choose({ kind: "step", index: clip.index });
@@ -331,7 +341,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   selectionCallback.current = onSelectionChange;
   useEffect(() => {
     if (!selectedHotspotId || !activeSceneId) return;
-    const next = { kind: "hotspot", sceneId: activeSceneId, hotspotId: selectedHotspotId } as const;
+    const next = { kind: "hotspot", sceneId: activeSceneId, hotspotId: selectedHotspotId, stepIndex: focus?.index } as const;
     setSelection(next);
     selectionCallback.current(next);
   }, [selectedHotspotId, activeSceneId]);
@@ -455,8 +465,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         return;
       }
       if (drag.kind === "keyframe") {
-        const scene = current.project.scenes.find((item) => item.id === drag.sceneId);
-        const frames = scene?.timeline?.keyframes ?? [];
+        const frames = resolvedStepCamera(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId);
         const index = frames.findIndex((frame) => frame.time === drag.origin);
         const previous = index > 0 ? frames[index - 1]!.time + 0.1 : 0;
         const nextFrame = index >= 0 && index < frames.length - 1 ? frames[index + 1]!.time - 0.1 : Number.POSITIVE_INFINITY;
@@ -510,15 +519,15 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       }
       if (drag.kind === "keyframe") {
         const scene = current.project.scenes.find((item) => item.id === drag.sceneId);
-        const frame = scene?.timeline?.keyframes.find((item) => item.time === drag.origin);
+        const frame = resolvedStepCamera(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId).find((item) => item.time === drag.origin);
         if (!frame || frame.time === drag.time) return;
-        current.onChange(setSceneKeyframe(current.project, drag.sceneId, { ...frame, time: drag.time }, drag.origin));
-        const next = { kind: "keyframe", sceneId: drag.sceneId, time: drag.time } as const;
+        current.onChange(setTourKeyframe(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId, { ...frame, time: drag.time }, drag.origin));
+        const next = { kind: "keyframe", sceneId: drag.sceneId, time: drag.time, stepIndex: locateTourTime(current.schedule, current.time)?.index } as const;
         setSelection(next);
         current.onSelectionChange(next);
         return;
       }
-      current.onChange(setHotspotTimeRange(current.project, drag.sceneId, drag.hotspotId, {
+      current.onChange(setTourHotspotTimeRange(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId, drag.hotspotId, {
         start: roundTourTime(drag.start),
         end: roundTourTime(drag.end),
       }));
@@ -610,17 +619,17 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       pitch: view.pitch,
       ...(view.fov === undefined ? {} : { fov: view.fov }),
     };
-    if ((scene.timeline?.keyframes ?? []).some((item) => item.time === frame.time)) return;
+    if (resolvedStepCamera(project, focus?.index, scene.id).some((item) => item.time === frame.time)) return;
     onEnd();
-    onChange(setSceneKeyframe(project, scene.id, frame));
-    choose({ kind: "keyframe", sceneId: scene.id, time: frame.time });
+    onChange(setTourKeyframe(project, focus?.index, scene.id, frame));
+    choose({ kind: "keyframe", sceneId: scene.id, time: frame.time, stepIndex: focus?.index });
   };
 
   const clips: ClipView[] = [
     ...schedule.clips.map((clip) => ({ ...clip, pending: false as const })),
     ...schedule.blocked,
   ];
-  const overrun = Boolean(focus && sceneContentEnd(detailScene) > focus.duration + 0.001);
+  const overrun = Boolean(focus && stepContentEnd(project, focus.index) > focus.duration + 0.001);
   const totalLabel = !hasTour
     ? formatClock(localSpan)
     : schedule.complete ? formatClock(schedule.knownDuration) : `${formatClock(schedule.knownDuration)}+`;
@@ -632,12 +641,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   };
   const removeKeyframe = (sceneId: string, frameTime: number) => {
     onEnd();
-    onChange(removeSceneKeyframe(project, sceneId, frameTime));
+    onChange(removeTourKeyframe(project, focus?.index, sceneId, frameTime));
     choose(undefined);
   };
   const clearTiming = (sceneId: string, hotspotId: string) => {
     onEnd();
-    onChange(setHotspotTimeRange(project, sceneId, hotspotId, undefined));
+    onChange(setTourHotspotTimeRange(project, focus?.index, sceneId, hotspotId, undefined));
   };
 
   if (hidden) return null;
@@ -646,14 +655,13 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       <section className="pne-timeline" data-open="false" aria-label={t("Timeline")}>
         <button
           type="button"
-          className="pne-timeline-restore"
+          className="pne-timeline-toggle"
           aria-expanded={false}
           aria-label={t("Show timeline")}
           data-tip={t("Show timeline")}
           onClick={() => setOpen(true)}
         >
           <IconChevron className="pne-collapse-up" />
-          {t("Show timeline")}
         </button>
       </section>
     );
@@ -685,17 +693,17 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           target.addEventListener("pointerup", end);
         }}
       /> : null}
+      <button
+        type="button"
+        className="pne-timeline-toggle"
+        aria-expanded={true}
+        aria-label={t("Hide timeline")}
+        data-tip={t("Hide timeline")}
+        onClick={() => setOpen(false)}
+      >
+        <IconChevron className="pne-collapse-down" />
+      </button>
       <header className="pne-timeline-toolbar">
-        <button
-          type="button"
-          className="pne-icon-button"
-          aria-expanded={true}
-          aria-label={t("Hide timeline")}
-          data-tip={t("Hide timeline")}
-          onClick={() => setOpen(false)}
-        >
-          <IconChevron className="pne-collapse-down" />
-        </button>
         <div className="pne-timeline-group" role="group" aria-label={t("Playback")}>
           <button
             type="button"
@@ -883,7 +891,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             {canvasDiffers ? <p className="pne-timeline-note" role="status">{t("Playhead is in another scene.")}</p> : null}
             <div className="pne-timeline-lane" data-lane="camera">
               <span className="pne-timeline-label" title={t("Camera")}>{t("Camera")}</span>
-              {(detailScene?.timeline?.keyframes ?? []).map((frame) => {
+              {(detailScene ? resolvedStepCamera(project, focus?.index, detailScene.id) : []).map((frame) => {
                 const shown = preview?.kind === "keyframe" && preview.origin === frame.time ? preview.time : frame.time;
                 const past = detailLimit !== undefined && shown > detailLimit;
                 return (
@@ -901,11 +909,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       const next: Drag = { kind: "keyframe", pointerId: event.pointerId, sceneId: detailScene.id, origin: frame.time, time: frame.time };
                       dragRef.current = next;
                       setPreview(next);
-                      choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
+                      choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time, stepIndex: focus?.index });
                     }}
                     onContextMenu={(event) => {
                       if (!detailScene) return;
-                      choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
+                      choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time, stepIndex: focus?.index });
                       setMenu(openMenuAt(event, [{
                         id: "remove",
                         label: `${t("Remove keyframe")} ${shown}`,
@@ -922,7 +930,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                         event.preventDefault();
                         event.stopPropagation();
                         const rect = event.currentTarget.getBoundingClientRect();
-                        choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time });
+                        choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time, stepIndex: focus?.index });
                         setMenu({
                           x: rect.left,
                           y: rect.bottom,
@@ -969,7 +977,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               ) : null}
               {hotspotsOpen ? timedHotspots.map((hotspot) => {
                 const draft = preview?.kind === "hotspot" && preview.hotspotId === hotspot.id ? preview : undefined;
-                const range = draft ? { start: draft.start, end: draft.end } : hotspot.timeRange;
+                const range = draft ? { start: draft.start, end: draft.end } : hotspotRange(hotspot.id);
                 if (!range) return null;
                 const name = hotspot.label || hotspot.id;
                 return (
@@ -1145,7 +1153,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
 function boundaries(schedule: TourSchedule, project: PanoProjectDefinition): number[] {
   const points = schedule.clips.flatMap((clip) => {
     const scene = project.scenes.find((item) => item.id === clip.sceneId);
-    return [clip.start, clip.start + clip.duration, ...(scene?.timeline?.keyframes.map((frame) => clip.start + frame.time) ?? [])];
+    return [clip.start, clip.start + clip.duration, ...resolvedStepCamera(project, clip.index, clip.sceneId).map((frame) => clip.start + frame.time)];
   });
   return points;
 }

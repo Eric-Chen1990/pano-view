@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import {
   sampleSceneKeyframes,
   type PanoSceneKeyframe,
+  type PanoTourStep,
   type PanoViewerHandle,
 } from "@ericchen1990/pano-view";
 import type { RehearsalFrame } from "./tour-schedule";
@@ -32,11 +33,13 @@ export function RehearsalView({
   rehearsal,
   sceneId,
   keyframes,
+  steps,
   viewerRef,
 }: {
   rehearsal: RefObject<RehearsalFrame | null>;
   sceneId?: string;
   keyframes: readonly PanoSceneKeyframe[];
+  steps?: readonly PanoTourStep[];
   viewerRef: RefObject<PanoViewerHandle | null>;
 }) {
   const applied = useRef(-1);
@@ -45,7 +48,8 @@ export function RehearsalView({
     if (!frame?.enabled || frame.sceneId !== sceneId) return;
     const due = frame.playing || frame.applyView || applied.current !== frame.generation;
     if (!due) return;
-    if (!applyRehearsalView(viewerRef.current, frame, keyframes)) return;
+    const overrides = frame.stepIndex === undefined ? undefined : steps?.[frame.stepIndex]?.camera;
+    if (!applyRehearsalView(viewerRef.current, frame, overrides ?? keyframes)) return;
     if (!frame.playing && !frame.applyView) applied.current = frame.generation;
   });
   return null;

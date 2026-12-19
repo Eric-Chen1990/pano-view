@@ -68,6 +68,16 @@ export function SceneSidebar({
   t: Translate;
 }) {
   const [collapsedId, setCollapsedId] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [group, setGroup] = useState("");
+  const groups = [...new Set(project.scenes.flatMap((scene) => scene.zone ? [scene.zone] : []))];
+  const groupFilter = groups.includes(group) ? group : "";
+  const search = query.trim().toLocaleLowerCase();
+  const filtered = Boolean(!preview && (search || groupFilter));
+  const visibleScenes = filtered ? project.scenes.filter((scene) =>
+    (!groupFilter || scene.zone === groupFilter) &&
+    [scene.title, scene.id, scene.zone].some((text) => text?.toLocaleLowerCase().includes(search))
+  ) : project.scenes;
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const dragRef = useRef<{
@@ -180,6 +190,15 @@ export function SceneSidebar({
           }
           t={t}
         />
+        {!preview && project.scenes.length > 1 ? <label>{t("Search scenes")}
+          <input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+        </label> : null}
+        {!preview && groups.length ? <label>{t("Scene group")}
+          <select value={groupFilter} onChange={(event) => setGroup(event.currentTarget.value)}>
+            <option value="">{t("All groups")}</option>
+            {groups.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label> : null}
       </div>
       {!preview && batch ? (
         <div className="pne-batch-toggle">
@@ -225,18 +244,20 @@ export function SceneSidebar({
         </div>
       ) : null}
       {!preview ? <>
-        <p className="pne-reorder-hint">{t("Drag the handle to reorder scenes.")}</p>
+        <p className="pne-reorder-hint">{t(filtered ? "Clear the scene filters to reorder." : "Drag the handle to reorder scenes.")}</p>
         <p className="pne-sr-only" id={`${listId}-reorder-help`}>{t("Press Space or Enter to pick up a scene, arrow keys to move, and Space or Enter to drop. Escape cancels.")}</p>
         <span className="pne-sr-only" role="status">{announcement}</span>
       </> : null}
       <ul ref={listRef} className="pne-scene-list" data-drop-end={Boolean(drag && drag.beforeId === undefined)}>
-        {project.scenes.map((scene, index) => {
+        {visibleScenes.map((scene, index) => {
           const current = activeId === scene.id;
           const expanded = !preview && current && (collapsedId !== scene.id || Boolean(selectedId));
           const hotspots = scene.hotspots ?? [];
           const title = scene.title ?? scene.id;
           return (
             <li className="pne-scene-group" key={scene.id} data-active={current} data-dragging={drag?.id === scene.id} data-drop-before={Boolean(drag && drag.beforeId === scene.id)}>
+              {!preview && !groupFilter && scene.zone && scene.zone !== visibleScenes[index - 1]?.zone
+                ? <p className="pne-scene-zone">{scene.zone}</p> : null}
               <div
                 className="pne-scene-header"
                 data-scene-id={scene.id}
@@ -271,7 +292,7 @@ export function SceneSidebar({
                     checked={batch.sceneIds.includes(scene.id)}
                     aria-label={`${t("Select scene")}: ${title}`}
                     onChange={(event) => batch.onSceneIds(toggleIds(
-                      project.scenes.map((item) => item.id),
+                      visibleScenes.map((item) => item.id),
                       batch.sceneIds,
                       scene.id,
                       event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey,
@@ -283,7 +304,7 @@ export function SceneSidebar({
                   <button
                     type="button"
                     className="pne-scene-drag"
-                    disabled={busy || project.scenes.length < 2}
+                    disabled={busy || filtered || project.scenes.length < 2}
                     aria-label={`${t("Reorder scene")}: ${title}`}
                     aria-describedby={`${listId}-reorder-help`}
                     aria-pressed={drag?.id === scene.id}
@@ -372,11 +393,12 @@ export function SceneSidebar({
                             key={hotspot.id}
                             selected={selectedId === hotspot.id}
                             label={name}
-                            detail={t(hotspot.type)}
+                            detail={hotspot.locked ? `${t(hotspot.type)} · ${t("Locked")}` : t(hotspot.type)}
                             leading={batch?.mode === "hotspots" ? (
                               <input
                                 className="pne-batch-check"
                                 type="checkbox"
+                                disabled={hotspot.locked}
                                 checked={batch.hotspotIds.includes(hotspot.id)}
                                 aria-label={`${t("Select hotspot")}: ${name}`}
                                 onChange={(event) => batch.onHotspotIds(toggleIds(
@@ -391,7 +413,7 @@ export function SceneSidebar({
                             onSelect={() => onSelectHotspot(hotspot.id)}
                             onEdit={() => onEditHotspot(hotspot.id)}
                             editLabel={`${t("Edit hotspot")}: ${name}`}
-                            onDelete={() => onDeleteHotspot(hotspot.id)}
+                            onDelete={hotspot.locked ? undefined : () => onDeleteHotspot(hotspot.id)}
                             deleteLabel={`${t("Delete hotspot")}: ${name}`}
                           />
                         );
@@ -406,6 +428,7 @@ export function SceneSidebar({
           );
         })}
       </ul>
+      {filtered && !visibleScenes.length ? <p className="pne-hint">{t("No matching scenes")}</p> : null}
       {sceneMenu ? <EditorMenu {...sceneMenu} label={t("Context menu")} onClose={() => setSceneMenu(undefined)} /> : null}
     </aside>
   );
@@ -414,6 +437,7 @@ export function SceneSidebar({
 export function SceneSettings({
   scene,
   initialSceneId,
+  floors,
   hotspotSizing,
   onHotspotSizingChange,
   onChange,
@@ -430,6 +454,7 @@ export function SceneSettings({
 }: {
   scene: PanoProjectSceneDefinition;
   initialSceneId?: string;
+  floors?: PanoProjectDefinition["floors"];
   hotspotSizing?: HotspotSizing;
   onHotspotSizingChange: (value: HotspotSizing | undefined) => void;
   onChange: (scene: PanoProjectSceneDefinition) => void;
@@ -468,6 +493,19 @@ export function SceneSettings({
         }
         t={t}
       />
+      <Field spec={{ name: "zone", label: "Scene group" }} value={scene.zone}
+        onBegin={onBegin} onEnd={onEnd}
+        onChange={(zone) => onChange({ ...scene, zone: typeof zone === "string" && zone.trim() ? zone : undefined })}
+        t={t} />
+      {floors?.length ? <label>{t("Floor plan")}
+        <select value={scene.floorId ?? ""} onChange={(event) => onChange({ ...scene, floorId: event.currentTarget.value || undefined })}>
+          <option value="">{t("Overview")}</option>
+          {floors.map((floor) => <option key={floor.id} value={floor.id}
+            disabled={floors.some((other) => other.id !== floor.id && other.map?.spots.some((spot) => spot.sceneId === scene.id))}>
+            {floor.title || floor.id}
+          </option>)}
+        </select>
+      </label> : null}
       <label className="pne-check">
         <input
           type="radio"

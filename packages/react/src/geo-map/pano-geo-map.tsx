@@ -37,6 +37,7 @@ export type PanoGeoMapEdit =
 
 export type PanoGeoMapProps = {
   geoMap: PanoGeoMapDefinition;
+  markerAppearance?: (spot: PanoGeoMapSpot) => Pick<PanoGeoMapSpot, "iconSize" | "color">;
   sources: readonly PanoGeoMapSource[];
   activeSceneId?: string | null;
   /** Viewer yaw of true north for the active scene. Overrides calibration inherited from Scenes. */
@@ -82,7 +83,7 @@ const identity = (message: string) => message;
 type Drag = { id: number; spotId: string; x: number; y: number; mode: "marker" | "heading"; moved: boolean };
 
 export function PanoGeoMap({
-  geoMap, sources, activeSceneId, northYaw, onSelectScene, sceneTitles, markerLabels = "hover", view, viewSize, renderMarker, controlsLayout = geoMap.controlsLayout ?? "horizontal",
+  geoMap, markerAppearance, sources, activeSceneId, northYaw, onSelectScene, sceneTitles, markerLabels = "hover", view, viewSize, renderMarker, controlsLayout = geoMap.controlsLayout ?? "horizontal",
   selectedSpotId, onSelectSpot, placement, onEdit, onSourceChange, emptyLabel, translate = identity, fontFamily, style, className,
 }: PanoGeoMapProps) {
   const [selectedSourceId, setSelectedSourceId] = useState<string>();
@@ -553,7 +554,8 @@ export function PanoGeoMap({
           {geoMap.spots.filter((spot) => resolved.has(spot.id)).map((spot) => {
             const currentScene = spot.sceneId === activeSceneId;
             const selected = spot.id === selectedSpotId;
-            const size = geoMap.iconSize ?? 28;
+            const appearance = markerAppearance?.(spot) ?? spot;
+            const size = appearance.iconSize ?? geoMap.iconSize ?? 28;
             const name = label(spot);
             return <div key={spot.id} ref={(node) => { if (node) markerNodes.current.set(spot.id, node); else markerNodes.current.delete(spot.id); }}
               className="pano-geo-map-marker" data-active={currentScene || undefined}>
@@ -565,7 +567,7 @@ export function PanoGeoMap({
               >
                 {renderMarker ? renderMarker({ spot, active: currentScene, selected }) : spot.icon
                   ? <img src={spot.icon} width={size} height={size} alt="" draggable={false} />
-                  : <DefaultSpotIcon active={currentScene} size={size} />}
+                  : <DefaultSpotIcon active={currentScene} size={size} color={appearance.color} />}
               </button>
               <span className="pano-geo-map-marker-label" aria-hidden="true">{name}</span>
             </div>;

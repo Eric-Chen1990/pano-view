@@ -1,86 +1,10 @@
 import {
-  PanoSceneMenu,
-  PanoTourControls,
   resolvePlayerChrome,
-  type LoadedPanoProject,
-  type PanoOverlayAlign,
+  type PanoPlayerDevice,
   type PanoPlayerSkin,
 } from "@ericchen1990/pano-view";
-import type { CSSProperties } from "react";
 
-function sceneThumbnail(scene: LoadedPanoProject["scenes"][number]["scene"]): string {
-  switch (scene.type) {
-    case "sphere":
-    case "tile":
-    case "sphereTile":
-      return scene.previewUrl;
-    case "video":
-      return scene.poster ?? "";
-    default: {
-      const exhaustive: never = scene;
-      return exhaustive;
-    }
-  }
-}
-
-export function playerChromeStyle(skin: PanoPlayerSkin | undefined): CSSProperties | undefined {
-  return resolvePlayerChrome(skin).style;
-}
-
-function coveredAnchor(align: PanoOverlayAlign) {
-  return {
-    align,
-    inset: {
-      top: "12px",
-      right: "12px",
-      bottom: "calc(12px + var(--pne-appearance-cover, 0px))",
-      left: "12px",
-    },
-  };
-}
-
-/** Scene menu and tour controls shared by the editor preview and the standalone site. */
-export function PlayerChrome({
-  project,
-  activeSceneId,
-  onSelectScene,
-  avoidCover = false,
-}: {
-  project: Pick<LoadedPanoProject, "scenes" | "tour" | "skin">;
-  activeSceneId: string;
-  onSelectScene: (sceneId: string) => void;
-  /** Keep the menu above a compact settings sheet. */
-  avoidCover?: boolean;
-}) {
-  const chrome = resolvePlayerChrome(project.skin);
-  const menuAlign = chrome.menuAnchor?.align ?? "bottom";
-  const anchor = avoidCover ? coveredAnchor(menuAlign) : chrome.menuAnchor;
-  const items = project.scenes.map(({ scene, title }) => ({
-    id: scene.id,
-    title: title ?? scene.id,
-    thumbnailUrl: sceneThumbnail(scene),
-  }));
-  return (
-    <>
-      {project.tour?.steps.length ? <PanoTourControls className="pne-player-tour" anchor={chrome.tourAnchor} /> : null}
-      {items.length > 1 ? (
-        <PanoSceneMenu
-          key={chrome.menuKey}
-          className="pne-player-menu"
-          items={items}
-          activeId={activeSceneId}
-          onSelect={onSelectScene}
-          collapsible
-          showArrows
-          defaultExpanded={chrome.menuExpanded}
-          anchor={anchor}
-          appearance={chrome.menuAppearance}
-          width="max-content"
-        />
-      ) : null}
-    </>
-  );
-}
+export { PanoPlayerChrome as PlayerChrome } from "@ericchen1990/pano-view";
 
 /** Labeled stand-in used when the real scene menu stays hidden. */
 export function AppearanceSample({
@@ -88,29 +12,39 @@ export function AppearanceSample({
   label,
   reason,
   floating = true,
+  device,
 }: {
   skin?: PanoPlayerSkin;
   label: string;
   reason: string;
   floating?: boolean;
+  device?: PanoPlayerDevice;
 }) {
-  const chrome = resolvePlayerChrome(skin);
+  const chrome = resolvePlayerChrome(skin, device);
   const edge = chrome.menuAnchor?.align ?? "bottom";
   const appearance = chrome.menuAppearance;
   const radius = appearance?.borderRadius ?? 8;
   const vertical = edge === "left" || edge === "right";
+  const itemStyle = {
+    width: appearance?.itemWidth ?? 128,
+    height: appearance?.itemHeight ?? 80,
+    textAlign: appearance?.labelAlign ?? "start",
+  } as const;
   const menu = chrome.menuExpanded ? (
     <div
       className="pne-skin-sample-menu"
       data-vertical={vertical ? "true" : "false"}
+      data-arrows={chrome.menuShowArrows ? "true" : "false"}
       style={{
         background: appearance?.background ?? "rgba(16, 16, 16, 0.72)",
         color: appearance?.labelColor ?? "#ffffff",
         borderRadius: radius,
       }}
     >
-      <span style={{ boxShadow: `inset 0 0 0 2px ${appearance?.selectionColor ?? "#ffffff"}` }}>1</span>
-      <span>2</span>
+      {chrome.menuShowArrows ? <span aria-hidden="true">‹</span> : null}
+      <span style={{ ...itemStyle, boxShadow: `inset 0 0 0 2px ${appearance?.selectionColor ?? "#ffffff"}` }}>1</span>
+      <span style={itemStyle} data-visited={chrome.menuShowVisited ? "true" : undefined}>2</span>
+      {chrome.menuShowArrows ? <span aria-hidden="true">›</span> : null}
     </div>
   ) : (
     <div

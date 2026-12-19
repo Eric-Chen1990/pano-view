@@ -100,7 +100,7 @@ export function SectorShape({
   );
 }
 
-export function DefaultSpotIcon({ active, size }: { active: boolean; size: number }) {
+export function DefaultSpotIcon({ active, size, color }: { active: boolean; size: number; color?: string }) {
   return (
     <svg
       width={size}
@@ -115,7 +115,7 @@ export function DefaultSpotIcon({ active, size }: { active: boolean; size: numbe
         width="26"
         height="18"
         rx="5"
-        fill={active ? "rgba(15,23,42,0.92)" : "rgba(15,23,42,0.72)"}
+        fill={color ?? (active ? "rgba(15,23,42,0.92)" : "rgba(15,23,42,0.72)")}
         stroke="rgba(255,255,255,0.92)"
         strokeWidth="2"
       />

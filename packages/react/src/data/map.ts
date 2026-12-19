@@ -1,3 +1,4 @@
+import { parseContentValues, parseStyleBinding, type ContentStyleBinding } from "./content-styles";
 import { isRecord, requiredString } from "../../../../shared/viewer-config";
 import type { PanoDragMotion } from "../drag-motion";
 import { parseOverlayAnchor, type PanoOverlayAnchor } from "../overlay/align";
@@ -49,7 +50,7 @@ export type PanoMapSectorDefinition = {
   gradient?: PanoMapSectorGradient;
 };
 
-export type PanoMapSpotDefinition = {
+export type PanoMapSpotDefinition = ContentStyleBinding & {
   id: string;
   sceneId: string;
   /** Normalized image X in [0, 1], origin at the top-left. */
@@ -62,6 +63,8 @@ export type PanoMapSpotDefinition = {
    */
   heading: number;
   icon?: string;
+  iconSize?: number;
+  color?: string;
 };
 
 export type PanoMapControlsDefinition = {
@@ -358,6 +361,8 @@ function parseSpot(
     y,
     heading,
     ...(icon === undefined ? {} : { icon }),
+    ...parseContentValues({ iconSize: value.iconSize, color: value.color }, "mapMarker", field),
+    ...parseStyleBinding(value, "mapMarker", field),
   };
 }
 

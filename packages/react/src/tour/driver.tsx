@@ -25,7 +25,7 @@ import {
   type GuidedTourRecovery,
   type GuidedTourSnapshot,
 } from "../scenes-host";
-import { PanoVideoHostContext } from "../video/host";
+import { PanoVideoHostContext, readPanoVideoMediaTime } from "../video/host";
 import { WebVRRuntimeContext, subscribeWebVRHost } from "../webvr/host";
 import { createStepClock } from "./clock";
 import {
@@ -34,7 +34,7 @@ import {
   type GuidedTourEvent,
   type GuidedTourState,
 } from "./machine";
-import { hotspotActiveAt, sampleSceneKeyframes, type PanoHotspotTimeRange, type PanoTourStep } from "./timeline";
+import { hotspotActiveAt, sampleSceneKeyframes, tourHotspotRange, tourStepStartView, type PanoHotspotTimeRange, type PanoTourStep, type PanoTourStepTransition } from "./timeline";
 
 const EMPTY_SNAPSHOT: GuidedTourSnapshot = {
   status: "idle",
@@ -46,12 +46,19 @@ const EMPTY_SNAPSHOT: GuidedTourSnapshot = {
   canStart: false,
 };
 
-export const SceneClockContext = createContext<{ getTime: () => number }>({
+export const SceneClockContext = createContext<{ getTime: () => number; getStep?: (sceneId: string) => PanoTourStep | undefined }>({
   getTime: () => 0,
 });
 
+const EMPTY_TOUR_STEPS: readonly PanoTourStep[] = [];
+const EMPTY_SCENE_IDS: readonly string[] = [];
+
 function projectSteps(project: LoadedPanoProject | LazyPanoProject): readonly PanoTourStep[] {
-  return project.tour?.steps ?? [];
+  return project.tour?.steps ?? EMPTY_TOUR_STEPS;
+}
+
+function sameSceneIds(current: readonly string[], next: readonly string[]) {
+  return current.length === next.length && current.every((id, index) => id === next[index]);
 }
 
 /** A tour step can start only when its scene is already in the loaded project. */
@@ -90,7 +97,7 @@ export type GuidedTourDriverProps = {
   desiredSceneId: string;
   readySceneId: string | null;
   scene: Scene | undefined;
-  navigate: (id: string) => void;
+  navigate: (id: string, transition?: PanoTourStepTransition) => void;
   owned: MutableRefObject<boolean>;
   onPrefetch: (ids: readonly string[]) => void;
   /** Called by ProjectScenes when a transition has finished or a scene change fails. */
@@ -121,9 +128,10 @@ export function GuidedTourDriver({
     () => vr?.host?.snapshot.mode ?? null,
     () => null,
   );
-  const steps = projectSteps(project);
+  const steps = useMemo(() => projectSteps(project), [project]);
   const stepsRef = useRef(steps);
   stepsRef.current = steps;
+  const prefetchRef = useRef<readonly string[]>([]);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const desiredRef = useRef(desiredSceneId);
@@ -132,6 +140,7 @@ export function GuidedTourDriver({
   readyRef.current = readySceneId;
   const clock = useRef(createStepClock());
   const expectingPlay = useRef(false);
+  const videoGeneration = useRef<number | undefined>(undefined);
   const listeners = useRef(new Set<() => void>());
   const timeRef = useRef(0);
   const [state, setState] = useState<GuidedTourState>(() => {
@@ -185,8 +194,7 @@ export function GuidedTourDriver({
     const structural = next.status !== current.status || next.stepIndex !== current.stepIndex ||
       next.pendingSceneId !== current.pendingSceneId || next.generation !== current.generation ||
       next.error !== current.error;
-    publish(next, structural || next.time !== current.time && next.status !== "playing");
-    if (!structural && next.status === "playing") publish(next, false);
+    publish(next, structural || (next.time !== current.time && next.status !== "playing"));
   };
 
   const navigateRef = useRef(navigate);
@@ -199,7 +207,7 @@ export function GuidedTourDriver({
       return;
     }
     owned.current = true;
-    navigateRef.current(id);
+    navigateRef.current(id, stepsRef.current[stateRef.current.stepIndex]?.transition);
     owned.current = false;
   };
 
@@ -228,17 +236,24 @@ export function GuidedTourDriver({
     if (current.status !== "playing" || current.pendingSceneId || sceneRef.current?.type !== "video") return;
     const video = videoHost?.controller;
     if (!video) return;
+    if (video.getSnapshot().ready && videoGeneration.current !== current.generation) {
+      videoGeneration.current = current.generation;
+      video.seek(current.time);
+    }
     expectingPlay.current = true;
+    const generation = current.generation;
     void video.play().then(() => {
+      if (stateRef.current.generation !== generation) return;
       expectingPlay.current = false;
     }, (error: unknown) => {
+      if (stateRef.current.generation !== generation) return;
       expectingPlay.current = false;
       if (isAutoplayPolicyError(error)) dispatch({ type: "blocked" });
     });
   };
 
-  controller.current.start = () => {
-    dispatch({ type: "start" });
+  const visitStep = (event: Extract<GuidedTourEvent, { type: "start" | "selectStep" }>) => {
+    dispatch(event);
     const next = stateRef.current;
     const sceneId = next.pendingSceneId;
     if (!sceneId) return;
@@ -249,6 +264,8 @@ export function GuidedTourDriver({
     }
     go(sceneId);
   };
+  controller.current.start = () => visitStep({ type: "start" });
+  controller.current.selectStep = (index) => visitStep({ type: "selectStep", index });
   controller.current.pause = () => dispatch({ type: "pause" });
   controller.current.resume = () => {
     dispatch({ type: "resume" });
@@ -278,6 +295,8 @@ export function GuidedTourDriver({
     return () => {
       if (scenesHost.tour === api) {
         scenesHost.tour = null;
+        scenesHost.tourView = null;
+        scenesHost.tourCamera = null;
         notifyScenesHost(scenesHost);
       }
     };
@@ -286,7 +305,11 @@ export function GuidedTourDriver({
   useEffect(() => {
     const pending = state.pendingSceneId;
     const next = steps[state.stepIndex + 1]?.sceneId;
-    onPrefetch(state.status === "idle" || state.status === "ended" || !next ? [] : [next]);
+    const prefetch = state.status === "idle" || state.status === "ended" || !next ? EMPTY_SCENE_IDS : [next];
+    if (!sameSceneIds(prefetchRef.current, prefetch)) {
+      prefetchRef.current = prefetch;
+      onPrefetch(prefetch);
+    }
     if (!pending || state.status === "idle" || state.status === "ended") return;
     if (desiredSceneId !== pending) {
       go(pending);
@@ -294,6 +317,35 @@ export function GuidedTourDriver({
     }
     settleIfReady(state.generation, pending);
   }, [desiredSceneId, onPrefetch, readySceneId, state.generation, state.pendingSceneId, state.status, steps]);
+
+  useLayoutEffect(() => {
+    if (!scenesHost) return;
+    const current = stateRef.current;
+    if (current.status === "idle" || current.status === "ended") {
+      scenesHost.tourView = null;
+      scenesHost.tourCamera = null;
+      return;
+    }
+    const step = stepsRef.current[current.stepIndex];
+    if (!step) {
+      scenesHost.tourView = null;
+      scenesHost.tourCamera = null;
+      return;
+    }
+    const sceneKeyframes = sceneRef.current?.id === step.sceneId ? sceneRef.current.timeline?.keyframes : undefined;
+    scenesHost.tourCamera = { sceneId: step.sceneId, keyframes: step.camera };
+    scenesHost.tourView = tourStepStartView(step, sceneKeyframes) ?? null;
+  }, [scene?.id, scenesHost, state.generation, state.pendingSceneId, state.status, state.stepIndex]);
+
+  useLayoutEffect(() => {
+    const current = stateRef.current;
+    if (!current.pendingSceneId || readySceneId !== current.pendingSceneId || vrMode === "webxr") return;
+    const step = stepsRef.current[current.stepIndex];
+    const active = sceneRef.current;
+    if (!step || !active || active.id !== step.sceneId) return;
+    const sample = tourStepStartView(step, active.timeline?.keyframes);
+    if (sample) controls?.current?.setView(sample, { immediate: true });
+  }, [controls, readySceneId, scene?.id, state.generation, state.pendingSceneId, vrMode]);
 
   useEffect(() => {
     const active = state.status === "playing" && state.pendingSceneId === null;
@@ -307,21 +359,21 @@ export function GuidedTourDriver({
     if (state.status === "idle" && state.generation === 0) return;
     const video = scene?.type === "video" ? videoHost?.controller : null;
     if (!video) return;
-    if (state.status === "playing" && state.pendingSceneId === null) {
-      expectingPlay.current = true;
-      void video.play().then(() => {
-        expectingPlay.current = false;
-      }, (error: unknown) => {
-        expectingPlay.current = false;
-        if (isAutoplayPolicyError(error)) dispatch({ type: "blocked" });
-      });
+    if (state.pendingSceneId) {
+      expectingPlay.current = false;
+      video.pause();
+      video.seek(0);
+      return;
+    }
+    if (state.status === "playing") {
+      playOwnedVideo();
       return;
     }
     if (state.status === "paused" || state.status === "blocked" || state.status === "ended" || state.status === "idle") {
       expectingPlay.current = false;
       video.pause();
     }
-  }, [invalidate, scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, state.time, videoHost]);
+  }, [invalidate, scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, videoHost]);
 
   usePanoEvents({
     onViewInteractionStart: () => dispatch({ type: "pause" }),
@@ -339,6 +391,10 @@ export function GuidedTourDriver({
       const snapshot = videoHost?.controller?.getSnapshot();
       if (!snapshot?.ready) return;
       if (expectingPlay.current) return;
+      if (videoGeneration.current !== current.generation && !snapshot.blocked) {
+        playOwnedVideo();
+        return;
+      }
       if (snapshot.blocked) {
         dispatch({ type: "blocked" });
         return;
@@ -348,7 +404,7 @@ export function GuidedTourDriver({
         return;
       }
       if (!snapshot.playing && !snapshot.ended) return;
-      time = snapshot.currentTime;
+      time = readPanoVideoMediaTime(videoHost) ?? snapshot.currentTime;
       ended = snapshot.ended;
     } else {
       time = clock.current.read();
@@ -356,15 +412,21 @@ export function GuidedTourDriver({
     dispatch({ type: "tick", time, generation: current.generation, ended });
     const after = stateRef.current;
     if (after.status !== "playing" || after.pendingSceneId || vrMode === "webxr") return;
-    const sample = sampleSceneKeyframes(active.timeline?.keyframes ?? [], after.time);
+    const sample = sampleSceneKeyframes(stepsRef.current[after.stepIndex]?.camera ?? active.timeline?.keyframes ?? [], after.time);
     if (sample) controls?.current?.setView(sample, { immediate: true });
     if (active.type !== "video") invalidate();
   });
 
   const clockApi = useMemo(() => ({
+    getStep: (sceneId: string) => {
+      const current = stateRef.current;
+      if (current.pendingSceneId || current.status === "idle" || current.status === "ended") return undefined;
+      const step = stepsRef.current[current.stepIndex];
+      return step?.sceneId === sceneId ? step : undefined;
+    },
     getTime: () => {
       const active = sceneRef.current;
-      if (active?.type === "video") return videoHost?.controller?.getSnapshot().currentTime ?? timeRef.current;
+      if (active?.type === "video") return readPanoVideoMediaTime(videoHost) ?? timeRef.current;
       const current = stateRef.current;
       return current.pendingSceneId || current.status === "idle" || current.status === "ended" ? 0 : timeRef.current;
     },
@@ -378,20 +440,25 @@ export function useSceneClock(): { getTime: () => number } {
 }
 
 export function TimedHotspot({
-  range,
-  children,
+  range, sceneId, hotspotId, children,
 }: {
   range: PanoHotspotTimeRange | undefined;
+  sceneId: string;
+  hotspotId: string;
   children: ReactNode;
 }) {
   const clock = useContext(SceneClockContext);
-  const [active, setActive] = useState(() => hotspotActiveAt(range, clock.getTime()));
+  const isActive = () => hotspotActiveAt(tourHotspotRange(clock.getStep?.(sceneId), hotspotId, range), clock.getTime());
+  const [active, setActive] = useState(isActive);
+  const latest = useRef(active);
   useFrame(() => {
-    if (!range) return;
-    const next = hotspotActiveAt(range, clock.getTime());
-    setActive((current) => current === next ? current : next);
+    const next = isActive();
+    if (next !== latest.current) {
+      latest.current = next;
+      setActive(next);
+    }
   });
-  if (!range || active) return <>{children}</>;
+  if (active) return <>{children}</>;
   return null;
 }
 
@@ -404,13 +471,19 @@ const EMPTY_CONTROLLER: GuidedTourController = {
   stop: () => {},
 };
 
-export function PanoTourControls({ className, anchor = "top" }: { className?: string; anchor?: "top" | "bottom" }) {
+export function useGuidedTourController(): GuidedTourController {
   const scenesHost = useContext(ScenesHostContext);
-  const controller = useSyncExternalStore(
+  return useSyncExternalStore(
     (listener) => scenesHost ? subscribeScenesHost(scenesHost, listener) : () => {},
     () => scenesHost?.tour ?? EMPTY_CONTROLLER,
     () => scenesHost?.tour ?? EMPTY_CONTROLLER,
   );
+}
+
+export function PanoTourControls({ className, anchor = "top", showProgress = true, showStepNavigation, showProgressBar }: {
+  className?: string; anchor?: "top" | "bottom"; showProgress?: boolean; showStepNavigation?: boolean; showProgressBar?: boolean;
+}) {
+  const controller = useGuidedTourController();
   const t = usePanoUiTranslation();
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!snapshot.canStart) return null;
@@ -431,10 +504,14 @@ export function PanoTourControls({ className, anchor = "top" }: { className?: st
       : controller.start;
   return (
     <div className={className ? `pano-tour-controls ${className}` : "pano-tour-controls"} data-anchor={anchor}>
+      {showStepNavigation && controller.selectStep ? <button type="button" disabled={snapshot.stepIndex === 0}
+        onClick={() => controller.selectStep?.(snapshot.stepIndex - 1)}>{t("Previous step")}</button> : null}
       <button type="button" onClick={action}>{t(label)}</button>
-      <span>
-        {snapshot.stepCount ? `${snapshot.stepIndex + 1} / ${snapshot.stepCount}` : ""}
-      </span>
+      {showStepNavigation && controller.selectStep ? <button type="button" disabled={snapshot.stepIndex + 1 >= snapshot.stepCount}
+        onClick={() => controller.selectStep?.(snapshot.stepIndex + 1)}>{t("Next step")}</button> : null}
+      {showProgress && snapshot.stepCount > 0 ? <span>{snapshot.stepIndex + 1} / {snapshot.stepCount}</span> : null}
+      {showProgressBar ? <progress aria-label={t("Tour progress")}
+        value={snapshot.status === "idle" ? 0 : snapshot.stepIndex + 1} max={snapshot.stepCount} /> : null}
       {snapshot.error ? <span role="alert">{t(snapshot.error)}</span> : null}
     </div>
   );

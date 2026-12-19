@@ -993,6 +993,18 @@
   width: 100%;
 }
 
+.pano-scene-menu-thumb img[data-cube-face] {
+  height: max(var(--pano-scene-menu-item-width, 128px), var(--pano-scene-menu-item-height, 80px));
+  left: 50%;
+  max-height: none;
+  max-width: none;
+  object-fit: cover;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: max(var(--pano-scene-menu-item-width, 128px), var(--pano-scene-menu-item-height, 80px));
+}
+
 .pano-scene-menu-thumb::after {
   border: var(--pano-scene-menu-selection-width, 2px) solid transparent;
   border-radius: inherit;
@@ -2643,3 +2655,7 @@
   outline-offset: 2px;
 }
 
+.pano-tour-controls progress {
+  inline-size: clamp(34px, 12vw, 88px);
+  accent-color: var(--pano-tour-accent, #75cbd3);
+}

@@ -13,6 +13,7 @@ export type GuidedTourState = {
 
 export type GuidedTourEvent =
   | { type: "start" }
+  | { type: "selectStep"; index: number }
   | { type: "pause" }
   | { type: "resume" }
   | { type: "stop" }
@@ -68,14 +69,17 @@ export function reduceGuidedTour(
   steps: readonly PanoTourStep[],
 ): GuidedTourState {
   switch (event.type) {
-    case "start": {
-      if (!steps.length) return state;
+    case "start":
+    case "selectStep": {
+      const index = event.type === "start" ? 0 : event.index;
+      const step = steps[index];
+      if (!step) return state;
       return {
-        status: "playing",
-        stepIndex: 0,
+        status: event.type === "selectStep" && (state.status === "paused" || state.status === "blocked") ? "paused" : "playing",
+        stepIndex: index,
         time: 0,
         generation: state.generation + 1,
-        pendingSceneId: steps[0]!.sceneId,
+        pendingSceneId: step.sceneId,
         error: null,
       };
     }

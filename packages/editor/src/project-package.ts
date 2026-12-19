@@ -2,6 +2,8 @@ import { Zip, ZipPassThrough } from "fflate";
 import {
   loadPanoProject,
   parsePanoProject,
+  isPopupMediaBlock,
+  PLAYER_ASSET_FIELDS,
   sceneFromViewerConfig,
   viewerDocument,
   type LoadPanoProjectOptions,
@@ -16,7 +18,7 @@ import { mapCursorAssets } from "../../../shared/cursor-assets";
 import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { projectRoot } from "./sources";
-import { exportDocument } from "./document";
+import { exportDocument, popupReferences } from "./document";
 import {
   decodeSitePlayerFile,
   isTrustedSitePlayerPath,
@@ -91,12 +93,26 @@ async function checkDocument(blob: Blob, path: string): Promise<void> {
     );
 }
 
+/** Keep visitor-reachable content so unfinished spare popups cannot block a site export. */
+function visitorExportInput(input: PanoProjectDefinition): PanoProjectDefinition {
+  const next = structuredClone(input);
+  delete next.assetLibrary;
+  for (const scene of next.scenes) for (const hotspot of scene.hotspots ?? []) delete hotspot.locked;
+  if (next.popups) {
+    next.popups = next.popups.filter((popup) => popupReferences(next, popup.id).length > 0);
+    if (!next.popups.length) delete next.popups;
+  }
+  return next;
+}
+
 /** Build a complete snapshot; callers only download after every resource has succeeded. */
 export async function buildProjectPackage(
   input: PanoProjectDefinition,
   options: PackageOptions,
 ): Promise<Blob> {
-  const project = parsePanoProject(input);
+  const exportOptions = { allowEmptyScenes: !options.includePlayer };
+  const source = options.includePlayer ? visitorExportInput(input) : input;
+  const project = parsePanoProject(source, exportOptions);
   const controller = new AbortController();
   const signal = AbortSignal.any([
     options.signal,
@@ -260,17 +276,35 @@ export async function buildProjectPackage(
     return hotspot;
   };
   try {
-    for (const popup of project.popups ?? []) {
-      for (const block of popup.blocks) {
-        if (block.type === "text") continue;
-        const copy = (path: string, field: "src" | "poster") => mediaPath(path, {
-          popupId: popup.id, blockId: block.id, field, defaultUrl: new URL(path, root).href,
-        });
-        block.src = await copy(block.src, "src");
-        if (block.type === "video" && block.poster) block.poster = await copy(block.poster, "poster");
+    const player = project.player;
+    if (player) for (const field of PLAYER_ASSET_FIELDS) {
+      const path = player[field];
+      if (path) player[field] = await mediaPath(path, { kind: "player", sceneId: "", defaultUrl: new URL(path, root).href });
+    }
+    for (const scene of project.scenes) {
+      const path = scene.playback?.audio;
+      if (path && scene.playback) {
+        scene.playback.audio = await mediaPath(path, { kind: "player", sceneId: scene.id, defaultUrl: new URL(path, root).href });
       }
     }
-    if (project.map) {
+    for (const asset of project.assetLibrary ?? []) {
+      asset.path = await mediaPath(asset.path, { kind: "map", sceneId: "", defaultUrl: new URL(asset.path, root).href });
+    }
+    for (const popup of project.popups ?? []) {
+      for (const block of popup.blocks) {
+        const copy = (path: string, field: "src" | "poster", imageIndex?: number) => mediaPath(path, {
+          popupId: popup.id, blockId: block.id, field, imageIndex, defaultUrl: new URL(path, root).href,
+        });
+        if (isPopupMediaBlock(block)) {
+          block.src = await copy(block.src, "src");
+          if (block.type === "video" && block.poster) block.poster = await copy(block.poster, "poster");
+        } else if (block.type === "gallery") {
+          for (const [index, image] of block.images.entries()) image.src = await copy(image.src, "src", index);
+        }
+      }
+    }
+    for (const map of [project.map, ...(project.floors ?? []).map((floor) => floor.map)]) {
+      if (!map) continue;
       const copyMap = (path: string, spotId?: string) =>
         mediaPath(path, {
           kind: "map",
@@ -278,8 +312,8 @@ export async function buildProjectPackage(
           hotspotId: spotId,
           defaultUrl: new URL(path, root).href,
         });
-      project.map.image = await copyMap(project.map.image);
-      for (const spot of project.map.spots) {
+      map.image = await copyMap(map.image);
+      for (const spot of map.spots) {
         if (spot.icon) spot.icon = await copyMap(spot.icon, spot.id);
       }
     }
@@ -440,7 +474,7 @@ export async function buildProjectPackage(
     add(
       "project.json",
       async () =>
-        new Blob([exportDocument(project)], { type: "application/json" }),
+        new Blob([exportDocument(project, exportOptions)], { type: "application/json" }),
     );
     if (options.includePlayer) {
       const playerFiles = await loadSitePlayerFiles();

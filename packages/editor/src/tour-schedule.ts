@@ -38,6 +38,7 @@ export type TourLocation = {
 export type RehearsalFrame = {
   enabled: boolean;
   sceneId?: string;
+  stepIndex?: number;
   localTime: number;
   /** Keep applying the camera while scrubbing or playing. */
   applyView: boolean;
@@ -45,6 +46,7 @@ export type RehearsalFrame = {
   /** Bumped for a one-shot camera application after scrubbing stops. */
   generation: number;
   video: boolean;
+  transition?: string;
 };
 
 export function emptyRehearsal(): RehearsalFrame {

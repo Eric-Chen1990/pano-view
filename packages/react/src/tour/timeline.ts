@@ -20,6 +20,9 @@ export type PanoHotspotTimeRange = {
   end: number;
 };
 
+export const TOUR_STEP_TRANSITIONS = ["none", "crossfade", "dissolve", "blackout", "zoom"] as const;
+export type PanoTourStepTransition = (typeof TOUR_STEP_TRANSITIONS)[number];
+
 export type PanoTourStep = {
   sceneId: string;
   /**
@@ -27,7 +30,20 @@ export type PanoTourStep = {
    * this is omitted, or leaves early at this media time.
    */
   duration?: number;
+  /** Overrides the scene camera for this visit. An empty array suppresses its keyframes. */
+  camera?: readonly PanoSceneKeyframe[];
+  hotspotTimes?: readonly { hotspotId: string; range: PanoHotspotTimeRange | null }[];
+  transition?: PanoTourStepTransition;
 };
+
+export function tourHotspotRange(
+  step: PanoTourStep | undefined,
+  hotspotId: string,
+  inherited: PanoHotspotTimeRange | undefined,
+): PanoHotspotTimeRange | undefined {
+  const override = step?.hotspotTimes?.find((item) => item.hotspotId === hotspotId);
+  return override ? override.range ?? undefined : inherited;
+}
 
 export type PanoTourDefinition = {
   steps: readonly PanoTourStep[];
@@ -82,6 +98,14 @@ export function sampleSceneKeyframes(
     ? previous.fov + (next.fov - previous.fov) * amount
     : previous.fov ?? next.fov;
   return { yaw, pitch, ...(fov === undefined ? {} : { fov }) };
+}
+
+/** First sampled camera for a tour visit, using step overrides when present. */
+export function tourStepStartView(
+  step: PanoTourStep | undefined,
+  sceneKeyframes: readonly PanoSceneKeyframe[] | undefined,
+): SampledSceneView | undefined {
+  return sampleSceneKeyframes(step?.camera ?? sceneKeyframes ?? [], 0);
 }
 
 /** Hotspots without a range stay available. The end time is exclusive. */
@@ -157,7 +181,34 @@ export function parsePanoTour(
     if (!known.get(sceneId) && duration === undefined) {
       throw new Error(`${field}.duration: a static scene requires a duration`);
     }
-    return { sceneId, ...(duration === undefined ? {} : { duration }) };
+    let camera: readonly PanoSceneKeyframe[] | undefined;
+    if (entry.camera !== undefined) {
+      if (!Array.isArray(entry.camera)) throw new Error(`${field}.camera: expected an array`);
+      camera = entry.camera.length ? parseSceneTimeline({ keyframes: entry.camera })?.keyframes : [];
+    }
+    let hotspotTimes: PanoTourStep["hotspotTimes"];
+    if (entry.hotspotTimes !== undefined) {
+      if (!Array.isArray(entry.hotspotTimes)) throw new Error(`${field}.hotspotTimes: expected an array`);
+      const ids = new Set<string>();
+      hotspotTimes = entry.hotspotTimes.map((item, hotspotIndex) => {
+        const path = `${field}.hotspotTimes[${hotspotIndex}]`;
+        if (!isRecord(item) || typeof item.hotspotId !== "string" || !item.hotspotId.trim() || ids.has(item.hotspotId)) {
+          throw new Error(`${path}: expected a unique hotspot ID`);
+        }
+        ids.add(item.hotspotId);
+        const range = item.range === null ? null : parseHotspotTimeRange(item.range);
+        if (range === undefined) throw new Error(`${path}.range: expected a time range or null`);
+        return { hotspotId: item.hotspotId, range };
+      });
+    }
+    const transition = TOUR_STEP_TRANSITIONS.find((transition) => transition === entry.transition);
+    if (entry.transition !== undefined && !transition) throw new Error(`${field}.transition: invalid transition`);
+    return {
+      sceneId, ...(duration === undefined ? {} : { duration }),
+      ...(camera === undefined ? {} : { camera }),
+      ...(hotspotTimes?.length ? { hotspotTimes } : {}),
+      ...(transition ? { transition } : {}),
+    };
   });
   return { steps };
 }

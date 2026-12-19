@@ -148,7 +148,7 @@ export class LocalFiles {
   }
   async project(): Promise<PanoProjectDefinition | undefined> {
     if (!this.files.has("project.json")) return undefined;
-    return parsePanoProject(await this.json("project.json"));
+    return parsePanoProject(await this.json("project.json"), { allowEmptyScenes: true });
   }
   async source(source: PanoProjectSceneDefinition["source"]) {
     if ("type" in source) {

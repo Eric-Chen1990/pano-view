@@ -1,3 +1,4 @@
+import { parseContentValues, parseStyleBinding, type ContentStyleBinding } from "./content-styles";
 import { isRecord, requiredString } from "../../../../shared/viewer-config";
 import { PanoDataError } from "./errors";
 import { parseMapPresentation, parseMapSector, type PanoMapPresentation, type PanoMapSectorDefinition } from "./map";
@@ -7,12 +8,14 @@ export const PANO_GEO_COORDINATE_SYSTEMS = ["wgs84", "gcj02", "bd09"] as const;
 export type PanoGeoCoordinateSystem = (typeof PANO_GEO_COORDINATE_SYSTEMS)[number];
 export type PanoGeoPosition = { lat: number; lng: number };
 
-export type PanoGeoMapSpot = {
+export type PanoGeoMapSpot = ContentStyleBinding & {
   id: string;
   sceneId: string;
   positions: Partial<Record<PanoGeoCoordinateSystem, PanoGeoPosition>>;
   label?: string;
   icon?: string;
+  iconSize?: number;
+  color?: string;
   /** Clockwise degrees from true north when viewer yaw is zero. */
   heading?: number;
 };
@@ -70,7 +73,11 @@ export function parsePanoGeoMap(value: unknown, sceneIds: ReadonlySet<string>): 
           throw new Error(`${field}.positions.${system}: expected a supported coordinate system and valid latitude/longitude`);
         positions[key] = { lat: position.lat, lng: position.lng };
       }
-      const parsed: PanoGeoMapSpot = { id, sceneId, positions };
+      const parsed: PanoGeoMapSpot = {
+        id, sceneId, positions,
+        ...parseContentValues({ iconSize: spot.iconSize, color: spot.color }, "mapMarker", field),
+        ...parseStyleBinding(spot, "mapMarker", field),
+      };
       if (spot.label !== undefined) parsed.label = requiredString(spot.label, `${field}.label`);
       if (spot.icon !== undefined) {
         parsed.icon = requiredString(spot.icon, `${field}.icon`);

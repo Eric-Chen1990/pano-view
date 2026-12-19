@@ -6,6 +6,7 @@ export type { PanoCompareProps, PanoCompareScene, PanoCompareSceneError, PanoCom
 export type { PanoCompareLayout, PanoComparePresentation, PanoCompareSide } from "./compare/view";
 export type { PanoIframeSupport } from "./types";
 export { PanoViewer } from "./pano-viewer";
+export { PanoPlayerChrome } from "./pano-player";
 export type { PanoLittlePlanetIntroOptions } from "./little-planet/options";
 export { PanoSceneLoadProgress } from "./pano-scene-load-progress";
 export type {
@@ -248,11 +249,13 @@ export type {
   VideoScene,
 } from "./scenes";
 export type { ScenesController, GuidedTourSnapshot, GuidedTourController } from "./scenes-host";
-export { PanoTourControls } from "./tour/driver";
+export { PanoTourControls, useGuidedTourController } from "./tour/driver";
 export { PanoVisitSession } from "./scenes-host";
-export { resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES } from "./player-skin";
+export { resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES, PANO_PLAYER_DEVICES, playerDeviceForSize } from "./player-skin";
 export type {
   PanoPlayerMenuEdge,
+  PanoPlayerDevice,
+  PanoPlayerMenuSettings,
   PanoPlayerSkin,
   PanoPlayerSkinOverrides,
   PanoPlayerSkinTemplateId,
@@ -503,7 +506,7 @@ export type { PanoGeoMapProps, PanoGeoMapEdit } from "./geo-map/pano-geo-map";
 export type { PanoGeoMapOverlayProps } from "./geo-map/pano-geo-map-overlay";
 export type { PanoGeoMapSource } from "./geo-map/engine";
 
-export { PanoUiTranslationProvider } from "./ui-translation";
+export { PanoUiTranslationProvider, usePanoUiTranslation } from "./ui-translation";
 export type { PanoUiTranslate } from "./ui-translation";
 
 export { usePanoDrawingSurface } from "./annotations/host";

@@ -44,6 +44,17 @@ export type PanoSceneMenuItem = {
   title?: string;
 };
 
+type CubeAtlasMenuItem = PanoSceneMenuItem & {
+  cubeAtlasFaceIndex?: number;
+};
+
+function cubeAtlasFaceIndex(item: PanoSceneMenuItem) {
+  const index = (item as CubeAtlasMenuItem).cubeAtlasFaceIndex;
+  return typeof index === "number" && Number.isInteger(index) && index >= 0 && index <= 5
+    ? index
+    : undefined;
+}
+
 export type PanoSceneMenuLabelAlign = "start" | "center" | "end";
 
 export type PanoSceneMenuAppearance = {
@@ -859,6 +870,7 @@ export function PanoSceneMenu({
               const name = itemLabel(item);
               const selected = item.id === activeId;
               const visited = visitedSceneIds.has(item.id);
+              const faceIndex = cubeAtlasFaceIndex(item);
               return (
                 <button
                   aria-checked={selected}
@@ -903,12 +915,20 @@ export function PanoSceneMenu({
                   type="button"
                 >
                   <span className="pano-scene-menu-thumb">
-                    <img
-                      alt=""
-                      decoding="async"
-                      draggable={false}
-                      src={item.thumbnailUrl}
-                    />
+                    {item.thumbnailUrl ? (
+                      <img
+                        alt=""
+                        decoding="async"
+                        draggable={false}
+                        src={item.thumbnailUrl}
+                        {...(faceIndex === undefined
+                          ? {}
+                          : {
+                              "data-cube-face": String(faceIndex),
+                              style: { objectPosition: `50% ${(faceIndex / 5) * 100}%` },
+                            })}
+                      />
+                    ) : null}
                     <span className="pano-scene-menu-label">{name}</span>
                     {visited ? (
                       <svg

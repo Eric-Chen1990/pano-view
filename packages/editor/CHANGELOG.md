@@ -1,5 +1,15 @@
 # @ericchen1990/pano-editor
 
+## 5.0.0
+
+### Major Changes
+
+- f91c866: Add the complete `PanoPlayer` entry point, responsive player settings, content styles, structured popups, multiple floor plans and per-step tour overrides.
+
+  The editor now saves `project.json` as v2, including through controlled host callbacks. It still opens v1 projects and uses existing v1 `viewer.json` files. Upgrade project readers and validators in the host before adopting the new editor.
+
+  The editor also reconnects missing asset paths, replaces individual references, accepts a host asset picker, detaches shared styles while keeping the current appearance, and adds tour step duplication, reset, and timeline controls. Preview can switch floor plans, device layout styles, and the default geo-map basemap.
+
 ## 4.4.0
 
 ### Minor Changes
