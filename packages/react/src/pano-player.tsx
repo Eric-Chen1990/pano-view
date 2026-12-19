@@ -2,22 +2,36 @@ import type { PlayerAppearance } from "./data/player-settings";
 import { useState } from "react";
 import { type LazyPanoProject, type LoadedPanoProject, type LoadedProjectScene } from "./data/project";
 import { usePanoOverlay } from "./overlay/pano-overlay";
-import { PanoSceneMenu } from "./pano-scene-menu";
+import { PanoSceneMenu, type PanoSceneMenuItem } from "./pano-scene-menu";
 import { playerDeviceForSize, resolvePlayerChrome, type PanoPlayerDevice } from "./player-skin";
+import { PREVIEW_FACE_ORDER } from "./tile/face-layout";
 import { PanoTourControls } from "./tour/driver";
 
 type PlayerChromeProject = Pick<LoadedPanoProject, "scenes" | "skin" | "tour"> | LazyPanoProject;
 
-function thumbnail(entry: LoadedProjectScene | undefined) {
-  const scene = entry?.scene;
-  if (!scene) return "";
-  return scene.type === "video" ? scene.poster ?? "" : scene.previewUrl;
+/** Internal menu item. Cube atlas crop stays off the public `PanoSceneMenuItem` type. */
+export type PlayerMenuItem = PanoSceneMenuItem & {
+  cubeAtlasFaceIndex?: number;
+};
+
+function cubeAtlasFaceIndex(scene: LoadedProjectScene["scene"]) {
+  if (scene.type !== "tile") return undefined;
+  const index = (scene.previewFaceOrder ?? PREVIEW_FACE_ORDER).indexOf("f");
+  return index >= 0 ? index : undefined;
 }
 
-function playerMenuItems(project: PlayerChromeProject) {
+function thumbnail(entry: LoadedProjectScene | undefined): Pick<PlayerMenuItem, "thumbnailUrl" | "cubeAtlasFaceIndex"> {
+  const scene = entry?.scene;
+  if (!scene) return { thumbnailUrl: "" };
+  const thumbnailUrl = scene.type === "video" ? scene.poster ?? "" : scene.previewUrl;
+  const faceIndex = cubeAtlasFaceIndex(scene);
+  return faceIndex === undefined ? { thumbnailUrl } : { thumbnailUrl, cubeAtlasFaceIndex: faceIndex };
+}
+
+export function playerMenuItems(project: PlayerChromeProject): PlayerMenuItem[] {
   return "sceneIndex" in project
-    ? project.sceneIndex.map(({ id, title }) => ({ id, title, thumbnailUrl: thumbnail(project.getLoadedScene(id)) }))
-    : project.scenes.map((entry) => ({ id: entry.scene.id, title: entry.title, thumbnailUrl: thumbnail(entry) }));
+    ? project.sceneIndex.map(({ id, title }) => ({ id, title, ...thumbnail(project.getLoadedScene(id)) }))
+    : project.scenes.map((entry) => ({ id: entry.scene.id, title: entry.title, ...thumbnail(entry) }));
 }
 
 /** Shared scene menu and guided tour controls. Mount inside a PanoOverlay. */
