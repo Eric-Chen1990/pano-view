@@ -803,6 +803,7 @@ export function PanoVideo({
     if (!playbackOwner) {
       if (host.controller === controller) {
         host.controller = null;
+        host.media = null;
         host.visibleSourceKey = null;
         host.clickToTogglePlayback = false;
         host.showCenterPlayButton = false;
@@ -811,6 +812,7 @@ export function PanoVideo({
       return;
     }
     host.controller = controller;
+    host.media = video;
     host.visibleSourceKey = videoInteractionsEnabled ? sourceKey : null;
     if (videoInteractionsEnabled && host.xrRecovery?.sourceKey !== sourceKey) {
       host.xrRecovery = null;
@@ -819,6 +821,7 @@ export function PanoVideo({
     return () => {
       if (host.controller !== controller) return;
       host.controller = null;
+      host.media = null;
       host.visibleSourceKey = null;
       host.clickToTogglePlayback = false;
       host.showCenterPlayButton = false;
@@ -826,7 +829,7 @@ export function PanoVideo({
     };
   }, [
     clickToTogglePlayback, controller, controls, host, playbackOwner, screenCaptionsEnabled,
-    resolvedVariantId, showCenterPlayButton, sourceKey, variants.length, videoInteractionsEnabled, vrCaptionsEnabled, vrControls,
+    resolvedVariantId, showCenterPlayButton, sourceKey, variants.length, video, videoInteractionsEnabled, vrCaptionsEnabled, vrControls,
   ]);
 
   useLayoutEffect(() => {

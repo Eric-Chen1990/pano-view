@@ -59,6 +59,11 @@ test("lazy player menus keep unloaded placeholders and crop only loaded cubemap 
     { id: "entrance", title: "Entrance", thumbnailUrl: "https://cdn.test/entrance/cube-vertical.webp", cubeAtlasFaceIndex: 1 },
     { id: "hall", title: "Hall", thumbnailUrl: "" },
   ]);
+  loaded.set("hall", tileScene("hall", "https://cdn.test/hall/cube-vertical.webp"));
+  assert.deepEqual(playerMenuItems(project), [
+    { id: "entrance", title: "Entrance", thumbnailUrl: "https://cdn.test/entrance/cube-vertical.webp", cubeAtlasFaceIndex: 1 },
+    { id: "hall", title: "Hall", thumbnailUrl: "https://cdn.test/hall/cube-vertical.webp", cubeAtlasFaceIndex: 1 },
+  ]);
 });
 
 test("sphere previews and video posters stay uncropped player thumbnails", () => {

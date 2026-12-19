@@ -1,6 +1,7 @@
 import type { PlayerAppearance } from "./data/player-settings";
-import { useState } from "react";
-import { type LazyPanoProject, type LoadedPanoProject, type LoadedProjectScene } from "./data/project";
+import { useState, useSyncExternalStore } from "react";
+import { lazyProjectSceneRevision, subscribeLazyProjectScenes } from "./data/lazy-loader";
+import { isLazyPanoProject, type LazyPanoProject, type LoadedPanoProject, type LoadedProjectScene } from "./data/project";
 import { usePanoOverlay } from "./overlay/pano-overlay";
 import { PanoSceneMenu, type PanoSceneMenuItem } from "./pano-scene-menu";
 import { playerDeviceForSize, resolvePlayerChrome, type PanoPlayerDevice } from "./player-skin";
@@ -57,7 +58,16 @@ export function PanoPlayerChrome({
   const { size } = usePanoOverlay();
   const chrome = resolvePlayerChrome(project.skin, device ?? playerDeviceForSize(size.width, size.height));
   const [visitorExpanded, setVisitorExpanded] = useState<boolean>();
+  const lazyProject = isLazyPanoProject(project as LoadedPanoProject | LazyPanoProject)
+    ? project as LazyPanoProject
+    : null;
+  const loadedSceneRevision = useSyncExternalStore(
+    (onStoreChange) => lazyProject ? subscribeLazyProjectScenes(lazyProject, onStoreChange) : () => {},
+    () => lazyProject ? lazyProjectSceneRevision(lazyProject) : 0,
+    () => 0,
+  );
   const items = playerMenuItems(project);
+  void loadedSceneRevision;
   const anchor = avoidCover ? {
     align: chrome.menuAnchor?.align ?? "bottom",
     inset: { top: 12, right: 12, bottom: "calc(12px + var(--pne-appearance-cover, 0px))", left: 12 },

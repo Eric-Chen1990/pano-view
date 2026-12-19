@@ -15,6 +15,39 @@ const LAZY_CACHE_LIMIT = 16;
 const LAZY_MAX_TOTAL = 4;
 const LAZY_MAX_BACKGROUND = 2;
 
+type LazySceneStore = {
+  revision: number;
+  listeners: Set<() => void>;
+};
+
+const lazySceneStores = new WeakMap<object, LazySceneStore>();
+
+function lazySceneStore(project: object): LazySceneStore | undefined {
+  return lazySceneStores.get(project);
+}
+
+function notifyLazyScenes(project: object) {
+  const store = lazySceneStore(project);
+  if (!store) return;
+  store.revision += 1;
+  for (const listener of store.listeners) listener();
+}
+
+/** Subscribe to successful lazy cache writes and evictions. Cache reads do not notify. */
+export function subscribeLazyProjectScenes(project: object, listener: () => void): () => void {
+  const store = lazySceneStore(project);
+  if (!store) return () => {};
+  store.listeners.add(listener);
+  return () => {
+    store.listeners.delete(listener);
+  };
+}
+
+/** Monotonic lazy cache revision for `useSyncExternalStore`. */
+export function lazyProjectSceneRevision(project: object): number {
+  return lazySceneStore(project)?.revision ?? 0;
+}
+
 type LoadPriority = "foreground" | "background";
 
 export type LazyDeferredScene = {
@@ -78,14 +111,19 @@ export function mountLazyProject(
   let clock = 0;
   let links: Map<string, readonly string[]> | undefined;
 
-  const touch = (id: string, scene: LoadedProjectScene) => {
+  let project: LazyPanoProject;
+  const remember = (id: string, scene: LoadedProjectScene, notify: boolean) => {
+    const previous = cache.get(id);
     cache.delete(id);
     cache.set(id, { scene, used: ++clock });
+    let evicted = false;
     while (cache.size > LAZY_CACHE_LIMIT) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
       cache.delete(oldest);
+      evicted = true;
     }
+    if (notify && (previous?.scene !== scene || evicted)) notifyLazyScenes(project);
   };
 
   const rank = (priority: LoadPriority) => (priority === "foreground" ? 1 : 0);
@@ -181,7 +219,7 @@ export function mountLazyProject(
           aborted(external);
           const loaded = await loadDeferred(entry, job.controller.signal);
           aborted(job.controller.signal);
-          touch(id, loaded);
+          remember(id, loaded, true);
           const waiters = [...job.waiters];
           job.waiters.clear();
           for (const waiter of waiters) {
@@ -232,7 +270,7 @@ export function mountLazyProject(
     }
     const cached = cache.get(id);
     if (cached) {
-      touch(id, cached.scene);
+      remember(id, cached.scene, false);
       return Promise.resolve(cached.scene);
     }
     const entry = index.deferred.get(id);
@@ -269,14 +307,14 @@ export function mountLazyProject(
     });
   };
 
-  return {
+  project = {
     ...shared,
     sceneIndex: index.sceneIndex,
     loadScene,
     getLoadedScene(id) {
       const cached = cache.get(id);
       if (!cached) return undefined;
-      touch(id, cached.scene);
+      remember(id, cached.scene, false);
       return cached.scene;
     },
     cachedSceneCount() {
@@ -297,4 +335,6 @@ export function mountLazyProject(
       );
     },
   };
+  lazySceneStores.set(project, { revision: 0, listeners: new Set() });
+  return project;
 }

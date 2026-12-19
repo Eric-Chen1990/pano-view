@@ -25,7 +25,7 @@ import {
   type GuidedTourRecovery,
   type GuidedTourSnapshot,
 } from "../scenes-host";
-import { PanoVideoHostContext } from "../video/host";
+import { PanoVideoHostContext, readPanoVideoMediaTime } from "../video/host";
 import { WebVRRuntimeContext, subscribeWebVRHost } from "../webvr/host";
 import { createStepClock } from "./clock";
 import {
@@ -34,7 +34,7 @@ import {
   type GuidedTourEvent,
   type GuidedTourState,
 } from "./machine";
-import { hotspotActiveAt, sampleSceneKeyframes, tourHotspotRange, type PanoHotspotTimeRange, type PanoTourStep, type PanoTourStepTransition } from "./timeline";
+import { hotspotActiveAt, sampleSceneKeyframes, tourHotspotRange, tourStepStartView, type PanoHotspotTimeRange, type PanoTourStep, type PanoTourStepTransition } from "./timeline";
 
 const EMPTY_SNAPSHOT: GuidedTourSnapshot = {
   status: "idle",
@@ -194,8 +194,7 @@ export function GuidedTourDriver({
     const structural = next.status !== current.status || next.stepIndex !== current.stepIndex ||
       next.pendingSceneId !== current.pendingSceneId || next.generation !== current.generation ||
       next.error !== current.error;
-    publish(next, structural || next.time !== current.time && next.status !== "playing");
-    if (!structural && next.status === "playing") publish(next, false);
+    publish(next, structural || (next.time !== current.time && next.status !== "playing"));
   };
 
   const navigateRef = useRef(navigate);
@@ -242,9 +241,12 @@ export function GuidedTourDriver({
       video.seek(current.time);
     }
     expectingPlay.current = true;
+    const generation = current.generation;
     void video.play().then(() => {
+      if (stateRef.current.generation !== generation) return;
       expectingPlay.current = false;
     }, (error: unknown) => {
+      if (stateRef.current.generation !== generation) return;
       expectingPlay.current = false;
       if (isAutoplayPolicyError(error)) dispatch({ type: "blocked" });
     });
@@ -293,6 +295,8 @@ export function GuidedTourDriver({
     return () => {
       if (scenesHost.tour === api) {
         scenesHost.tour = null;
+        scenesHost.tourView = null;
+        scenesHost.tourCamera = null;
         notifyScenesHost(scenesHost);
       }
     };
@@ -314,6 +318,35 @@ export function GuidedTourDriver({
     settleIfReady(state.generation, pending);
   }, [desiredSceneId, onPrefetch, readySceneId, state.generation, state.pendingSceneId, state.status, steps]);
 
+  useLayoutEffect(() => {
+    if (!scenesHost) return;
+    const current = stateRef.current;
+    if (current.status === "idle" || current.status === "ended") {
+      scenesHost.tourView = null;
+      scenesHost.tourCamera = null;
+      return;
+    }
+    const step = stepsRef.current[current.stepIndex];
+    if (!step) {
+      scenesHost.tourView = null;
+      scenesHost.tourCamera = null;
+      return;
+    }
+    const sceneKeyframes = sceneRef.current?.id === step.sceneId ? sceneRef.current.timeline?.keyframes : undefined;
+    scenesHost.tourCamera = { sceneId: step.sceneId, keyframes: step.camera };
+    scenesHost.tourView = tourStepStartView(step, sceneKeyframes) ?? null;
+  }, [scene?.id, scenesHost, state.generation, state.pendingSceneId, state.status, state.stepIndex]);
+
+  useLayoutEffect(() => {
+    const current = stateRef.current;
+    if (!current.pendingSceneId || readySceneId !== current.pendingSceneId || vrMode === "webxr") return;
+    const step = stepsRef.current[current.stepIndex];
+    const active = sceneRef.current;
+    if (!step || !active || active.id !== step.sceneId) return;
+    const sample = tourStepStartView(step, active.timeline?.keyframes);
+    if (sample) controls?.current?.setView(sample, { immediate: true });
+  }, [controls, readySceneId, scene?.id, state.generation, state.pendingSceneId, vrMode]);
+
   useEffect(() => {
     const active = state.status === "playing" && state.pendingSceneId === null;
     if (active && scene?.type !== "video") {
@@ -326,7 +359,13 @@ export function GuidedTourDriver({
     if (state.status === "idle" && state.generation === 0) return;
     const video = scene?.type === "video" ? videoHost?.controller : null;
     if (!video) return;
-    if (state.status === "playing" && state.pendingSceneId === null) {
+    if (state.pendingSceneId) {
+      expectingPlay.current = false;
+      video.pause();
+      video.seek(0);
+      return;
+    }
+    if (state.status === "playing") {
       playOwnedVideo();
       return;
     }
@@ -334,7 +373,7 @@ export function GuidedTourDriver({
       expectingPlay.current = false;
       video.pause();
     }
-  }, [invalidate, scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, state.time, videoHost]);
+  }, [invalidate, scene?.id, scene?.type, state.generation, state.pendingSceneId, state.status, videoHost]);
 
   usePanoEvents({
     onViewInteractionStart: () => dispatch({ type: "pause" }),
@@ -365,7 +404,7 @@ export function GuidedTourDriver({
         return;
       }
       if (!snapshot.playing && !snapshot.ended) return;
-      time = snapshot.currentTime;
+      time = readPanoVideoMediaTime(videoHost) ?? snapshot.currentTime;
       ended = snapshot.ended;
     } else {
       time = clock.current.read();
@@ -387,7 +426,7 @@ export function GuidedTourDriver({
     },
     getTime: () => {
       const active = sceneRef.current;
-      if (active?.type === "video") return videoHost?.controller?.getSnapshot().currentTime ?? timeRef.current;
+      if (active?.type === "video") return readPanoVideoMediaTime(videoHost) ?? timeRef.current;
       const current = stateRef.current;
       return current.pendingSceneId || current.status === "idle" || current.status === "ended" ? 0 : timeRef.current;
     },

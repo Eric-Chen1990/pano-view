@@ -19,6 +19,8 @@ type VideoRecovery = {
 
 export type PanoVideoHost = {
   controller: PanoVideoController | null;
+  /** Current playback element. Tour sampling reads this instead of the event snapshot. */
+  media: HTMLVideoElement | null;
   visibleSourceKey: string | null;
   xrRecovery: VideoRecovery | null;
   controls: boolean | PanoVideoControlsOptions;
@@ -40,6 +42,7 @@ export const DefaultPanoVideoControlsContext = createContext(false);
 export function createPanoVideoHost(): PanoVideoHost {
   return {
     controller: null,
+    media: null,
     visibleSourceKey: null,
     xrRecovery: null,
     controls: true,
@@ -56,6 +59,7 @@ export function createPanoVideoHost(): PanoVideoHost {
 
 export function resetPanoVideoHost(host: PanoVideoHost): void {
   host.controller = null;
+  host.media = null;
   host.visibleSourceKey = null;
   host.xrRecovery = null;
   host.controls = true;
@@ -124,6 +128,14 @@ export function subscribePanoVideoStore(
 
 export function getPanoVideoHostRevision(host: PanoVideoHost): number {
   return host.revision;
+}
+
+/** Prefer the live media clock so camera sampling is not limited to `timeupdate`. */
+export function readPanoVideoMediaTime(host: PanoVideoHost | null | undefined): number | undefined {
+  const mediaTime = host?.media?.currentTime;
+  if (typeof mediaTime === "number" && Number.isFinite(mediaTime)) return mediaTime;
+  const snapshotTime = host?.controller?.getSnapshot().currentTime;
+  return typeof snapshotTime === "number" && Number.isFinite(snapshotTime) ? snapshotTime : undefined;
 }
 
 function isProduction(): boolean {

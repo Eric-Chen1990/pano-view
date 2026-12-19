@@ -46,6 +46,10 @@ export type ScenesHost = {
   recovery: { id: string; project: object | null } | null;
   tour: GuidedTourController | null;
   tourRecovery: GuidedTourRecovery | null;
+  /** Camera for the current tour visit. Scene landing uses this while a tour is active. */
+  tourView: { yaw: number; pitch: number; fov?: number } | null;
+  /** Step camera override for the current visit. Empty means the scene timeline is suppressed. */
+  tourCamera: { sceneId: string; keyframes: readonly { time: number; yaw: number; pitch: number; fov?: number }[] | undefined } | null;
   /** Saves the displayed scene and camera before an in-place WebGL restore. */
   prepareRecovery: (() => void) | null;
   /** When false, successful scene display does not count as a visitor arrival. */
@@ -66,6 +70,8 @@ export function createScenesHost(): ScenesHost {
     recovery: null,
     tour: null,
     tourRecovery: null,
+    tourView: null,
+    tourCamera: null,
     prepareRecovery: null,
     recordVisits: true,
     visitedSceneIds: new Set(),

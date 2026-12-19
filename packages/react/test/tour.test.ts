@@ -14,7 +14,9 @@ import {
   parseSceneTimeline,
   sampleSceneKeyframes,
   shortestTourYawDelta,
+  tourStepStartView,
 } from "../src/tour/timeline";
+import { createPanoVideoHost, readPanoVideoMediaTime } from "../src/video/host";
 
 const steps = [
   { sceneId: "still", duration: 2 },
@@ -126,6 +128,41 @@ test("project tour rules reject a static step with no duration", () => {
     [{ sceneId: "clip" }, { sceneId: "still", duration: 2 }],
   );
   assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 1, yaw: 0, pitch: 0 }, { time: 1, yaw: 1, pitch: 0 }] }), /after the previous/);
+});
+
+test("tour cameras start from the step override or the scene timeline", () => {
+  const scene = [{ time: 0, yaw: 20, pitch: 0, fov: 90 }, { time: 4, yaw: -30, pitch: -8, fov: 70 }];
+  assert.deepEqual(tourStepStartView({ sceneId: "arrival" }, scene), { yaw: 20, pitch: 0, fov: 90 });
+  assert.deepEqual(
+    tourStepStartView({ sceneId: "arrival", camera: [{ time: 0, yaw: 90, pitch: 4, fov: 80 }] }, scene),
+    { yaw: 90, pitch: 4, fov: 80 },
+  );
+  assert.equal(tourStepStartView({ sceneId: "arrival", camera: [] }, scene), undefined);
+});
+
+test("tour video sampling prefers the live media clock over a stale snapshot", () => {
+  const host = createPanoVideoHost();
+  host.controller = {
+    subscribe: () => () => {},
+    getSnapshot: () => ({ currentTime: 0.25 } as ReturnType<NonNullable<typeof host.controller>["getSnapshot"]>),
+    play: async () => {},
+    pause: () => {},
+    togglePlay: () => {},
+    seek: () => {},
+    setVolume: () => {},
+    setMuted: () => {},
+    toggleMuted: () => {},
+    setPlaybackRate: () => {},
+    setVariantId: () => {},
+    setTrackId: () => {},
+    setCaptionAppearance: () => {},
+  };
+  host.media = { currentTime: 1.5 } as HTMLVideoElement;
+  assert.equal(readPanoVideoMediaTime(host), 1.5);
+  host.media = { currentTime: Number.NaN } as HTMLVideoElement;
+  assert.equal(readPanoVideoMediaTime(host), 0.25);
+  host.media = null;
+  assert.equal(readPanoVideoMediaTime(host), 0.25);
 });
 
 test("a tour step is ready only when that scene is already loaded", () => {

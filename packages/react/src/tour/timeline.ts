@@ -100,6 +100,14 @@ export function sampleSceneKeyframes(
   return { yaw, pitch, ...(fov === undefined ? {} : { fov }) };
 }
 
+/** First sampled camera for a tour visit, using step overrides when present. */
+export function tourStepStartView(
+  step: PanoTourStep | undefined,
+  sceneKeyframes: readonly PanoSceneKeyframe[] | undefined,
+): SampledSceneView | undefined {
+  return sampleSceneKeyframes(step?.camera ?? sceneKeyframes ?? [], 0);
+}
+
 /** Hotspots without a range stay available. The end time is exclusive. */
 export function hotspotActiveAt(
   range: PanoHotspotTimeRange | undefined,
