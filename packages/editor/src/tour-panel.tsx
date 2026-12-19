@@ -1,7 +1,11 @@
 import type { PanoViewerState } from "@ericchen1990/pano-view";
-import type {
-  PanoProjectDefinition,
-  PanoSceneKeyframe,
+import {
+  TOUR_STEP_TRANSITIONS,
+  tourHotspotRange,
+  type PanoTourStep,
+  type PanoProjectSceneDefinition,
+  type PanoProjectDefinition,
+  type PanoSceneKeyframe,
 } from "@ericchen1990/pano-view/data";
 import { ConceptHelp } from "./field-help";
 import type { Translate } from "./i18n";
@@ -55,7 +59,7 @@ export function TimelineInspector({
     return (
       <section className="pne-timeline-fields" aria-label={t("Tour step")}>
         <h3>{stepScene.title ?? stepScene.id}</h3>
-        {shared ? <p className="pne-hint">{t("This scene is shared by multiple steps. Camera and hotspot times apply to every step.")} <ConceptHelp label={t("Shared")} help={t("Shared scenes use one camera and one hotspot timeline. Each step keeps its own stay.")} action={t("Field help")} /></p> : null}
+        {shared ? <p className="pne-hint">{t("This scene appears in multiple steps. Choose a setting below to override the scene for this step.")} <ConceptHelp label={t("Shared")} help={t("Shared scenes use one camera and one hotspot timeline. Each step keeps its own stay.")} action={t("Field help")} /></p> : null}
         <label>
           {t("Stay (seconds)")}
           <input
@@ -74,6 +78,11 @@ export function TimelineInspector({
             }}
           />
         </label>
+        <TourStepOverrides step={step} scene={stepScene} t={t} getView={getView}
+          onBegin={onBegin} onEnd={onEnd} onChange={(next) => {
+            if (!project.tour) return;
+            onChange({ ...project, tour: { ...project.tour, steps: project.tour.steps.map((item, index) => index === selection.index ? next : item) } });
+          }} />
         <button type="button" onClick={() => onChange(removeTourStep(project, selection.index))}>{t("Remove from tour")}</button>
         <p className="pne-hint">{t("Remove from tour keeps the scene.")}</p>
       </section>
@@ -171,4 +180,99 @@ export function TimelineInspector({
     );
   }
   return null;
+}
+
+function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }: {
+  step: PanoTourStep;
+  scene: PanoProjectSceneDefinition;
+  onChange: (step: PanoTourStep) => void;
+  onBegin: () => void;
+  onEnd: () => void;
+  getView: () => PanoViewerState | undefined;
+  t: Translate;
+}) {
+  function changeFrame(index: number, patch: Partial<PanoSceneKeyframe>) {
+    const frames = step.camera;
+    if (!frames) return;
+    const camera = frames.map((frame, i) => i === index ? { ...frame, ...patch } : frame)
+      .sort((a, b) => a.time - b.time);
+    if (new Set(camera.map(({ time }) => time)).size === camera.length) onChange({ ...step, camera });
+  }
+  return (
+    <fieldset>
+      <legend>{t("This step only")}</legend>
+      <label>{t("Transition")}
+        <select value={step.transition ?? ""} onChange={(event) => onChange({
+          ...step, transition: TOUR_STEP_TRANSITIONS.find((preset) => preset === event.currentTarget.value),
+        })}>
+          <option value="">{t("Follow project")}</option>
+          {TOUR_STEP_TRANSITIONS.map((preset) => <option key={preset} value={preset}>{t(preset)}</option>)}
+        </select>
+      </label>
+      <label className="pne-check">
+        <input type="checkbox" checked={step.camera !== undefined} onChange={(event) => onChange({
+          ...step, camera: event.currentTarget.checked ? scene.timeline?.keyframes ?? [] : undefined,
+        })} />
+        {t("Override camera keyframes")}
+      </label>
+      {step.camera?.map((frame, index) => (
+        <fieldset key={index}>
+          <legend>{t("Camera keyframes")} {index + 1}</legend>
+          {(["time", "yaw", "pitch", "fov"] as const).map((key) => (
+            <label key={key}>
+              {t(key === "time" ? "Time (seconds)" : key === "yaw" ? "Horizontal angle (°)" : key === "pitch" ? "Vertical angle (°)" : "Field of view (°)")}
+              <input type="number" step={0.1} value={frame[key] ?? ""} onFocus={onBegin} onBlur={onEnd}
+                onChange={(event) => {
+                  const value = event.currentTarget.valueAsNumber;
+                  if (key === "fov" && event.currentTarget.value === "") { changeFrame(index, { fov: undefined }); return; }
+                  if (!Number.isFinite(value) || key === "time" && value < 0 ||
+                      key === "pitch" && Math.abs(value) > 90 || key === "fov" && (value <= 0 || value >= 180)) return;
+                  changeFrame(index, { [key]: value });
+                }} />
+            </label>
+          ))}
+          <button type="button" onClick={() => onChange({ ...step, camera: step.camera?.filter((_, i) => i !== index) })}>{t("Remove keyframe")}</button>
+        </fieldset>
+      ))}
+      {step.camera ? <button type="button" onClick={() => {
+        const view = getView();
+        if (!view) return;
+        const time = step.camera?.length ? roundTime(step.camera.at(-1)!.time + 1) : 0;
+        onChange({ ...step, camera: [...(step.camera ?? []), { ...view, time }] });
+      }}>{t("Add keyframe from current view")}</button> : null}
+      {(scene.hotspots ?? []).map((hotspot) => {
+        const override = step.hotspotTimes?.find(({ hotspotId }) => hotspotId === hotspot.id);
+        const range = tourHotspotRange(step, hotspot.id, hotspot.timeRange);
+        const setRange = (next: { start: number; end: number } | null | undefined) => {
+          const hotspotTimes = (step.hotspotTimes ?? []).filter(({ hotspotId }) => hotspotId !== hotspot.id);
+          if (next !== undefined) hotspotTimes.push({ hotspotId: hotspot.id, range: next });
+          onChange({ ...step, hotspotTimes });
+        };
+        return (
+          <details key={hotspot.id}>
+            <summary>{hotspot.label || hotspot.id}</summary>
+            <label>{t("Hotspot timing")}<select value={override ? override.range ? "range" : "whole" : ""} onChange={(event) => {
+              const mode = event.currentTarget.value;
+              setRange(mode === "range" ? range ?? { start: 0, end: Math.min(step.duration ?? 3, 3) } : mode === "whole" ? null : undefined);
+            }}>
+              <option value="">{t("Follow scene")}</option>
+              <option value="whole">{t("Whole step")}</option>
+              <option value="range">{t("Time range")}</option>
+            </select></label>
+            {override?.range && (["start", "end"] as const).map((key) => <label key={key}>
+              {t(key === "start" ? "Start (seconds)" : "End (seconds)")}
+              <input type="number" min={0} step={0.1} value={override.range?.[key]} onFocus={onBegin} onBlur={onEnd}
+                onChange={(event) => {
+                  const value = event.currentTarget.valueAsNumber;
+                  if (!override.range || !Number.isFinite(value)) return;
+                  const next = { ...override.range, [key]: value };
+                  if (next.start < 0 || next.end <= next.start) return;
+                  setRange(next);
+                }} />
+            </label>)}
+          </details>
+        );
+      })}
+    </fieldset>
+  );
 }

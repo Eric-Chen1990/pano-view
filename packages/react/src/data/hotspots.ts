@@ -1,3 +1,4 @@
+import { parseStyleBinding, type ContentStyleBinding } from "./content-styles";
 import { parseHotspotChromaKey } from "../../../../shared/chroma-key";
 import { mapCursorAssets } from "../../../../shared/cursor-assets";
 import type { HotspotSizing, HotspotSizingOptions } from "../../../../shared/hotspot-rendering";
@@ -224,12 +225,14 @@ export function actionCopyIssue(
   return undefined;
 }
 
-export type ProjectHotspotDefinition = HotspotDefinition & {
+export type ProjectHotspotDefinition = HotspotDefinition & ContentStyleBinding & {
   /** Legacy click fallback. events.click takes precedence. */
   action?: ProjectHotspotAction;
   events?: Partial<Record<ProjectHotspotTrigger, ProjectHotspotAction>>;
   /** Inclusive start and exclusive end, in seconds. Omitted hotspots stay available. */
   timeRange?: PanoHotspotTimeRange;
+  /** Protect the object from direct editing. Playback is unaffected. */
+  locked?: boolean;
 };
 
 const tooltipCommon = [
@@ -857,7 +860,8 @@ export function parseHotspot(
     }
     const timeRange = parseHotspotTimeRange(value.timeRange);
     if (timeRange) result.timeRange = timeRange;
-    return result as ProjectHotspotDefinition;
+    if (value.locked !== undefined && typeof value.locked !== "boolean") throw new Error("locked: expected a boolean");
+    return { ...result, ...(value.locked ? { locked: true } : {}), ...parseStyleBinding(value, kind, field) } as ProjectHotspotDefinition;
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : "Invalid hotspot";
     throw new PanoDataError("INVALID_PROJECT", `${field}.${detail}`, {

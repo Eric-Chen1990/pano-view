@@ -22,3 +22,5 @@ export { ChromaKeyColorSampler } from "./ui/chroma-key-color-sampler";
 export type { ChromaKeyColorSamplerProps } from "./ui/chroma-key-color-sampler";
 export { PanoFilterControls, PanoFilterPreviewModes } from "./ui/pano-filter-controls";
 export type { PanoFilterControlsProps, PanoFilterPreviewModesProps } from "./ui/pano-filter-controls";
+
+export { PanoPlayer, PanoPlayerControlSample, type PanoPlayerProps } from "./ui/pano-player";

@@ -399,8 +399,9 @@ test("authoring schemas reject structural errors and leave project semantics to 
   const scene = project().scenes[0]!;
   const single = (input: unknown) => ({ schemaVersion: 1, scenes: [input] });
   const portal = { type: "portal", id: "portal", position };
+  assert.ok(validateProjectSchema({ ...project(), schemaVersion: 2 }));
   for (const input of [
-    { ...project(), schemaVersion: 2 },
+    { ...project(), schemaVersion: 3 },
     { ...project(), scenes: [] },
     single({ ...scene, source: { viewerUrl: "viewer.json", viewerConfig: cube } }),
     single({ ...scene, source: { viewerConfig: { schemaVersion: 1, ...cube } } }),
@@ -898,6 +899,17 @@ test("lazy subscriptions cancel only after the last caller leaves", async (t) =>
   assert.equal((await second).scene.id, "0");
   assert.equal(calls, 1);
   assert.equal(project.cachedSceneCount(), 1);
+});
+
+test("lazy loadScene rejects an aborted project signal without throwing", async () => {
+  const controller = new AbortController();
+  const project = await loadPanoProject({
+    schemaVersion: 1,
+    scenes: [{ id: "entrance", source: { viewerConfig: cube } }],
+  }, { baseUrl: "https://localhost/map", mode: "lazy", requestInit: { signal: controller.signal } }) as LazyPanoProject;
+  controller.abort();
+  const pending = project.loadScene("entrance");
+  await assert.rejects(pending, errorCode("ABORTED"));
 });
 
 test("cancelling the only caller lets an immediate retry load the same scene", async () => {

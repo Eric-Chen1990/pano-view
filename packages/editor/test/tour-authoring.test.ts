@@ -143,7 +143,7 @@ test("keyframes, skin, and branches survive one undo gesture and a JSON reopen",
   );
   assert.equal(cleared.scenes[0]?.timeline, undefined);
   const saved = JSON.parse(exportDocument(project())) as PanoProjectDefinition;
-  assert.equal(saved.schemaVersion, 1);
+  assert.equal(saved.schemaVersion, 2);
   assert.deepEqual(readDocument(saved).skin, project().skin);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).skin, undefined);
   assert.equal(readDocument({ schemaVersion: 1, scenes: [{ id: "entrance", source }] }).tour, undefined);

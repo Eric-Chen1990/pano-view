@@ -1,7 +1,7 @@
 import { demoContent } from "../../public-content";
 import { message, type LocalizedMessage } from "../../i18n/locale";
 import { usePlaygroundLanguage } from "../../i18n/language";
-import { ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
+import { PanoPlayer, ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
 import "@ericchen1990/pano-view/ui/styles.css";
 import { useEffect, useState } from "react";
 import {
@@ -10,6 +10,7 @@ import {
   ProjectScenes,
   PanoDataError,
   loadPanoProject,
+  type LazyPanoProject,
   type LoadedPanoProject,
   type ProjectPopupDefinition,
 } from "@ericchen1990/pano-view";
@@ -26,8 +27,31 @@ import {
 } from "../../ui";
 import { cn } from "../../cn";
 import { ExamplePageHeading } from "../ExamplePageHeading";
+import { playgroundRenderMode } from "../../viewer-mode";
 
 const projectUrl = "/fixtures/projects/tour/project-v2.json";
+
+const PLAYER_SNIPPET = `import { useEffect, useState } from "react";
+import { loadPanoProject, type LazyPanoProject } from "@ericchen1990/pano-view/data";
+import { PanoPlayer } from "@ericchen1990/pano-view/ui";
+import "@ericchen1990/pano-view/styles.css";
+import "@ericchen1990/pano-view/ui/styles.css";
+
+export function Tour() {
+  const [project, setProject] = useState<LazyPanoProject>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPanoProject(${JSON.stringify(projectUrl)}, { mode: "lazy", requestInit: { signal: controller.signal } })
+      .then((loaded) => { if (!controller.signal.aborted) setProject(loaded); })
+      .catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p role="alert">{error}</p>;
+  if (!project) return <p role="status">Loading tour…</p>;
+  return <PanoPlayer project={project} style={{ height: ${JSON.stringify(playgroundViewerHeight)} }} />;
+}`;
 
 const PROJECT_SNIPPET = `import { useEffect, useState } from "react";
 import {
@@ -92,12 +116,34 @@ export function Tour() {
 }`;
 
 export function ProjectPage() {
-  const { t } = usePlaygroundLanguage();
+  const { locale, t } = usePlaygroundLanguage();
+  const [showFullPlayer, setShowFullPlayer] = useState(false);
+  const [player, setPlayer] = useState<LazyPanoProject>();
+  const [playerError, setPlayerError] = useState<string>();
   const [popup, setPopup] = useState<ProjectPopupDefinition | null>(null);
   const [project, setProject] = useState<LoadedPanoProject>();
   const [error, setError] = useState<string>();
   const [activeSceneId, setActiveSceneId] = useState<string>();
   const [status, setStatus] = useState<LocalizedMessage>("Loading project.json…");
+  useEffect(() => {
+    if (!showFullPlayer || player) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    let loaded = false;
+    loadPanoProject(projectUrl, { mode: "lazy", requestInit: { signal: controller.signal } })
+      .then((result) => {
+        loaded = true;
+        if (!cancelled) setPlayer(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled && !controller.signal.aborted) setPlayerError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      cancelled = true;
+      // Lazy scene loads keep using this signal after the project index arrives.
+      if (!loaded) controller.abort();
+    };
+  }, [player, showFullPlayer]);
   useEffect(() => {
     const controller = new AbortController();
     loadPanoProject(projectUrl, {
@@ -137,7 +183,16 @@ export function ProjectPage() {
         >
           {t(error ?? status)}
         </p>
-        {project ? (
+        <div className="my-3 flex flex-wrap gap-1.5" role="group" aria-label={locale === "en" ? "React API" : "React 接入方式"}>
+          {([false, true] as const).map((full) => <button type="button" key={String(full)}
+            className={cn(segmentedButtonClassName, full === showFullPlayer && segmentedButtonActiveClassName)}
+            aria-pressed={full === showFullPlayer} onClick={() => { setPlayerError(undefined); setShowFullPlayer(full); }}>
+            {full ? "PanoPlayer" : "ProjectScenes"}
+          </button>)}
+        </div>
+        {showFullPlayer ? player ? (
+          <PanoPlayer project={player} renderer={playgroundRenderMode().renderer} style={{ height: playgroundViewerHeight }} />
+        ) : <p role={playerError ? "alert" : "status"}>{playerError ?? t("Loading project.json…")}</p> : project ? (
           <>
             <div className={cn(controlLabelClassName, "mb-4")}>{t("Scene")}<div
                 className="flex flex-wrap gap-1.5"
@@ -194,9 +249,11 @@ export function ProjectPage() {
             url: projectUrl,
           }] }}
           react={{
-            blurb: t("loadPanoProject resolves viewer.json and hotspot assets. ProjectScenes drives navigation; onPopupRequest hands shared content to ProjectPopupDialog."),
-            code: PROJECT_SNIPPET,
-            label: "loadPanoProject + ProjectScenes",
+            blurb: showFullPlayer
+              ? (locale === "en" ? "PanoPlayer presents the authored tour with on-demand scene loading." : "PanoPlayer 按需加载场景，并按工程配置呈现访客界面。")
+              : t("loadPanoProject resolves viewer.json and hotspot assets. ProjectScenes drives navigation; onPopupRequest hands shared content to ProjectPopupDialog."),
+            code: showFullPlayer ? PLAYER_SNIPPET : PROJECT_SNIPPET,
+            label: showFullPlayer ? "loadPanoProject + PanoPlayer" : "loadPanoProject + ProjectScenes",
           }}
         />
       </section>

@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  PanoMapOverlay,
-  PanoOverlay,
-  PanoSceneLoadProgress,
-  PanoViewer,
-  ProjectScenes,
   loadPanoProject,
-  type LoadedPanoProject,
-  type ProjectPopupDefinition,
+  type LazyPanoProject,
+  type PanoGeoMapSource,
 } from "@ericchen1990/pano-view";
-import { PlayerChrome, playerChromeStyle } from "../src/player-chrome";
-import { ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
+import { PanoPlayer } from "@ericchen1990/pano-view/ui";
 import "@ericchen1990/pano-view/styles.css";
 import "@ericchen1990/pano-view/ui/styles.css";
 import "./styles.css";
+import { parseMapSources } from "./map-sources";
 
 const PROJECT_URL = new URL("./project.json", document.baseURI).href;
+const MAP_SOURCES_URL = new URL("./map-sources.json", document.baseURI).href;
 
 function errorText(cause: unknown): string {
   if (cause instanceof Error) return cause.message || cause.name;
@@ -32,12 +28,11 @@ function errorText(cause: unknown): string {
 }
 
 export function App() {
-  const [project, setProject] = useState<LoadedPanoProject>();
-  const [activeSceneId, setActiveSceneId] = useState<string>();
-  const [popup, setPopup] = useState<ProjectPopupDefinition | null>(null);
+  const [project, setProject] = useState<LazyPanoProject>();
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState("Loading tour…");
   const [notice, setNotice] = useState<string>();
+  const [mapSources, setMapSources] = useState<PanoGeoMapSource[]>();
   const [reloadToken, setReloadToken] = useState(0);
 
   const load = useCallback(() => {
@@ -45,23 +40,35 @@ export function App() {
     setError(undefined);
     setStatus("Loading tour…");
     setProject(undefined);
-    setPopup(null);
+    setMapSources(undefined);
+    setNotice(undefined);
     loadPanoProject(PROJECT_URL, {
+      mode: "lazy",
       requestInit: { signal: controller.signal },
     })
       .then((loaded) => {
         if (controller.signal.aborted) return;
         setProject(loaded);
-        setActiveSceneId(loaded.initialSceneId);
         setStatus("");
         const title = loaded.title?.trim();
         document.title = title || "Panorama tour";
         if (loaded.geoMap) {
-          setNotice(
-            "This tour includes an online map, but basemap providers are not bundled with the standalone site. Floor plans and other tour features still work.",
-          );
-        } else {
-          setNotice(undefined);
+          void fetch(MAP_SOURCES_URL, { signal: controller.signal })
+            .then((response) => {
+              if (!response.ok) throw new Error("Map sources unavailable");
+              return response.json();
+            })
+            .then((value: unknown) => {
+              if (controller.signal.aborted) return;
+              const sources = parseMapSources(value);
+              if (!sources.length) throw new Error("No map source configured");
+              setMapSources(sources);
+            })
+            .catch(() => {
+              if (!controller.signal.aborted) {
+                setNotice("Online map unavailable. Configure map-sources.json on the site to enable it.");
+              }
+            });
         }
       })
       .catch((cause: unknown) => {
@@ -87,7 +94,7 @@ export function App() {
     );
   }
 
-  if (!project || !activeSceneId) {
+  if (!project) {
     return (
       <div className="tour-player">
         <p className="tour-player__status" role="status">
@@ -99,51 +106,12 @@ export function App() {
 
   return (
     <div className="tour-player">
-      <PanoViewer className="tour-player__viewer" style={playerChromeStyle(project.skin)} aria-label={project.title ?? "Panorama tour"}>
-        <ProjectScenes
-          project={project}
-          activeSceneId={activeSceneId}
-          onActiveSceneIdChange={(id) => {
-            setActiveSceneId(id);
-            setPopup(null);
-          }}
-          transition="dissolve"
-          onPopupRequest={({ popup: next }) => setPopup(next)}
-          onCustomAction={(event) => {
-            setNotice(
-              `Custom action "${event.action.actionId}" needs a host application and is unavailable in this standalone site.`,
-            );
-          }}
-          onTransitionError={({ error: cause }) => setError(errorText(cause))}
-        />
-        <PanoOverlay>
-          <PanoSceneLoadProgress />
-          <PlayerChrome
-            project={project}
-            activeSceneId={activeSceneId}
-            onSelectScene={(id) => {
-              setActiveSceneId(id);
-              setPopup(null);
-            }}
-          />
-          {project.map ? (
-            <PanoMapOverlay
-              map={project.map}
-              activeSceneId={activeSceneId}
-              onSelectScene={(sceneId) => {
-                setActiveSceneId(sceneId);
-                setPopup(null);
-              }}
-            />
-          ) : null}
-          <ProjectPopupDialog
-            popup={popup}
-            onOpenChange={(open) => {
-              if (!open) setPopup(null);
-            }}
-          />
-        </PanoOverlay>
-      </PanoViewer>
+      <PanoPlayer project={project} className="tour-player__viewer" geoMapSources={mapSources}
+        onCustomAction={(event) => {
+          setNotice(`Custom action "${event.action.actionId}" needs a host application and is unavailable in this standalone site.`);
+        }}
+        onTransitionError={({ error: cause }) => setError(errorText(cause))}
+      />
       {notice ? (
         <div className="tour-player__notice" role="status">
           <p>{notice}</p>

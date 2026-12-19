@@ -8,6 +8,7 @@ import {
 import { guidedTourSceneReady } from "../src/tour/driver";
 import {
   hotspotActiveAt,
+  tourHotspotRange,
   parseHotspotTimeRange,
   parsePanoTour,
   parseSceneTimeline,
@@ -134,4 +135,27 @@ test("a tour step is ready only when that scene is already loaded", () => {
   const lazy = { sceneIndex: [{ id: "hall" }], loadScene: async () => undefined } as Parameters<typeof guidedTourSceneReady>[0];
   assert.equal(guidedTourSceneReady(lazy, "hall"), true);
   assert.equal(guidedTourSceneReady(lazy, "entrance"), false);
+});
+
+test("repeated scenes can have separate camera, hotspot, duration and transition settings", () => {
+  const content = {
+    steps: [
+      { sceneId: "hall", duration: 8 },
+      { sceneId: "gallery", duration: 5 },
+      {
+        sceneId: "hall", duration: 4, transition: "none",
+        camera: [{ time: 0, yaw: 90, pitch: 0 }, { time: 4, yaw: 110, pitch: 0 }],
+        hotspotTimes: [{ hotspotId: "intro", range: null }, { hotspotId: "exit", range: { start: 2, end: 4 } }],
+      },
+    ],
+  };
+  const parsed = parsePanoTour(content, [{ id: "hall", video: false }, { id: "gallery", video: false }]);
+  assert.deepEqual(parsed, content);
+  assert.deepEqual(tourHotspotRange(parsed?.steps[0], "intro", { start: 0, end: 2 }), { start: 0, end: 2 });
+  assert.equal(tourHotspotRange(parsed?.steps[2], "intro", { start: 0, end: 2 }), undefined);
+  const exit = tourHotspotRange(parsed?.steps[2], "exit", undefined);
+  assert.equal(hotspotActiveAt(exit, 1), false);
+  assert.equal(hotspotActiveAt(exit, 2), true);
+  assert.equal(hotspotActiveAt(exit, 4), false);
+  assert.equal(sampleSceneKeyframes(parsed?.steps[2]?.camera ?? [], 2)?.yaw, 100);
 });

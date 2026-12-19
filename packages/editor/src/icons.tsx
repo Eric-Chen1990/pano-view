@@ -207,7 +207,8 @@ export function IconAppearance(props: IconProps) {
 export function IconFocus(props: IconProps) {
   return (
     <svg {...icon(props)}>
-      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21" />
     </svg>
   );
 }

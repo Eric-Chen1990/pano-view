@@ -1,3 +1,6 @@
+import { useThree } from "@react-three/fiber";
+import { resolveContentHotspot } from "./data/content-styles";
+import { playerDeviceForSize, type PanoPlayerDevice } from "./player-skin";
 import { ScenesHostContext, type ScenesHost } from "./scenes-host";
 import { hotspotAction, isLazyPanoProject, resolveHotspotAction, type HotspotActionContext } from "./data";
 import type {
@@ -37,6 +40,7 @@ import { PolylineHotspot } from "./hotspot/polyline-hotspot";
 import { PortalHotspot } from "./hotspot/portal-hotspot";
 import { PortalHostContext } from "./hotspot/portal-host";
 import { HotspotSizingProvider } from "./hotspot/sizing-context";
+import type { PanoTourStepTransition } from "./tour/timeline";
 import { GuidedTourDriver, TimedHotspot } from "./tour/driver";
 
 export type ProjectHotspotClickEvent = {
@@ -73,6 +77,9 @@ export type ProjectScenesProps = Omit<
   "scenes" | "defaultActiveSceneId" | "renderHotspots" | "navigationSceneIds"
 > & {
   project: LoadedPanoProject | LazyPanoProject;
+  device?: PanoPlayerDevice;
+  /** Apply authored transition and view defaults in the full player. */
+  useProjectPlayback?: boolean;
   onHotspotEvent?: (event: ProjectHotspotEvent) => void;
   onCustomAction?: (event: ProjectCustomActionEvent) => void | Promise<void>;
   onHotspotClick?: (event: ProjectHotspotClickEvent) => void;
@@ -387,6 +394,8 @@ function ProjectHotspot({
 
 export function ProjectScenes({
   project,
+  device,
+  useProjectPlayback,
   activeSceneId,
   onActiveSceneIdChange,
   onSceneReady,
@@ -405,6 +414,8 @@ export function ProjectScenes({
   const controls = useContext(PanoramaViewContext);
   if (!controls)
     throw new Error("<ProjectScenes> must be rendered inside <PanoViewer>.");
+  const measuredDevice = useThree((state) => playerDeviceForSize(state.size.width, state.size.height));
+  const layoutDevice = device ?? measuredDevice;
   const host = useContext(ScenesHostContext);
   const loadStore = useContext(SceneLoadProgressContext);
   const lazy = isLazyPanoProject(project);
@@ -434,6 +445,7 @@ export function ProjectScenes({
   const prefetchIdsRef = useRef<readonly string[]>([]);
   const tourOwned = useRef(false);
   const tourBridge = useRef({ settled: (_sceneId: string) => {}, failed: (_message: string) => {} });
+  const [stepTransition, setStepTransition] = useState<{ id: string; preset: PanoTourStepTransition }>();
   const [tourPrefetch, setTourPrefetch] = useState<readonly string[]>([]);
   const [readySceneId, setReadySceneId] = useState<string | null>(null);
   const desiredId =
@@ -497,15 +509,17 @@ export function ProjectScenes({
 
   const scenes = useMemo(
     () =>
-      Array.from(entries.values()).map(({ scene, initialView }) => ({
-        ...scene,
-        initialView: initialView ?? scene.initialView,
-      })),
-    [entries],
+      Array.from(entries.values()).map(({ scene, initialView, playback }) => {
+        const view = initialView ?? scene.initialView;
+        const fov = useProjectPlayback ? playback?.defaultFov ?? project.player?.defaultFov : undefined;
+        return { ...scene, initialView: fov === undefined ? view : { yaw: 0, pitch: 0, ...view, fov: view?.fov ?? fov } };
+      }),
+    [entries, project.player?.defaultFov, useProjectPlayback],
   );
 
-  const navigate = (id: string) => {
+  const navigate = (id: string, transition?: PanoTourStepTransition) => {
     if (!projectHasScene(project, id)) return;
+    setStepTransition(transition ? { id, preset: transition } : undefined);
     const tour = host?.tour?.getSnapshot();
     if (!tourOwned.current && tour && tour.status !== "idle" && tour.status !== "ended") {
       host?.tour?.stop();
@@ -557,8 +571,8 @@ export function ProjectScenes({
       desiredRef.current,
       controller.signal.aborted || requestToken.current !== token,
     );
-    void lazyProject
-      .loadScene(requestId, { signal: controller.signal, priority: "foreground" })
+    void Promise.resolve()
+      .then(() => lazyProject.loadScene(requestId, { signal: controller.signal, priority: "foreground" }))
       .then((entry) => {
         if (!currentRequest()) return;
         failedRef.current = null;
@@ -646,6 +660,12 @@ export function ProjectScenes({
     })
     : { sceneId: desiredId, unknown: false };
 
+  const authoredPlayback = useProjectPlayback ? {
+    ...project.player, ...entries.get(presentation.sceneId ?? "")?.playback,
+  } : undefined;
+  const transition = stepTransition?.id === presentation.sceneId ? stepTransition.preset
+    : authoredPlayback?.transition ? { preset: authoredPlayback.transition, duration: authoredPlayback.transitionDuration }
+      : options.transition;
   return (
     <HotspotSizingProvider project={project.hotspotSizing}>
       <GuidedTourDriver
@@ -655,11 +675,13 @@ export function ProjectScenes({
         scene={entries.get(presentation.sceneId ?? "")?.scene}
         navigate={navigate}
         owned={tourOwned}
-        onPrefetch={setTourPrefetch}
+        onPrefetch={(ids) => setTourPrefetch((current) =>
+          current.length === ids.length && current.every((id, index) => id === ids[index]) ? current : ids)}
         bridgeRef={tourBridge}
       >
       {presentation.sceneId ? <Scenes
         {...options}
+        transition={transition}
         scenes={scenes}
         navigationSceneIds={catalogIds}
         activeSceneId={presentation.sceneId}
@@ -681,8 +703,8 @@ export function ProjectScenes({
         renderHotspots={(scene) =>
           entries
             .get(scene.id)
-            ?.hotspots.map((hotspot) => (
-              <TimedHotspot key={`${scene.id}:${hotspot.id}`} range={hotspot.timeRange}>
+            ?.hotspots.map((hotspot) => resolveContentHotspot(hotspot, project.contentStyles, layoutDevice)).map((hotspot) => (
+              <TimedHotspot key={`${scene.id}:${hotspot.id}`} sceneId={scene.id} hotspotId={hotspot.id} range={hotspot.timeRange}>
               <ProjectHotspot
                 hotspot={hotspot}
                 sceneId={scene.id}

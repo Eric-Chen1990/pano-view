@@ -13,6 +13,9 @@ import {
 import { mapCursorAssets } from "../../../shared/cursor-assets";
 import {
   parsePanoProject,
+  isPopupMediaBlock,
+  PLAYER_ASSET_FIELDS,
+  PANO_PROJECT_SCHEMA_VERSION,
   type PanoProjectDefinition,
   type PanoProjectSceneDefinition,
   type ProjectHotspotDefinition,
@@ -29,7 +32,7 @@ import {
 import { translator, type Translate } from "./i18n";
 
 export const emptyProject = (): PanoProjectDefinition => ({
-  schemaVersion: 1,
+  schemaVersion: PANO_PROJECT_SCHEMA_VERSION,
   scenes: [],
 });
 export const newId = () => crypto.randomUUID();
@@ -43,14 +46,10 @@ export function readDocument(value: unknown): PanoProjectDefinition {
   const empty = value && typeof value === "object" && "scenes" in value && Array.isArray(value.scenes) && value.scenes.length === 0;
   const input = empty ? { ...value, title: "title" in value && typeof value.title === "string" && value.title.trim() ? value.title : undefined } : value;
   const parsed = parsePanoProject(input, { draft: true });
-  return empty ? {
-    schemaVersion: 1,
-    scenes: [],
-    ...(parsed.title ? { title: parsed.title } : {}),
-    ...(parsed.popups === undefined ? {} : { popups: parsed.popups }),
-    ...(parsed.map === undefined ? {} : { map: parsed.map }),
-    ...(parsed.skin === undefined ? {} : { skin: parsed.skin }),
-  } : parsed;
+  parsed.schemaVersion = PANO_PROJECT_SCHEMA_VERSION;
+  if (parsed.title === undefined) delete parsed.title;
+  if (parsed.initialSceneId === undefined) delete parsed.initialSceneId;
+  return parsed;
 }
 
 export type HotspotGeometryPatch = {
@@ -73,8 +72,11 @@ export function geometryIssue(
     return validatePolylineVertices(hotspot.vertices)[0]?.message;
 }
 
-export function exportDocument(project: PanoProjectDefinition): string {
-  const parsed = parsePanoProject(project);
+export function exportDocument(
+  project: PanoProjectDefinition,
+  options: { allowEmptyScenes?: boolean } = {},
+): string {
+  const parsed = parsePanoProject(project, options);
   function check(value: unknown, field: string) {
     if (
       typeof value === "string" &&
@@ -93,7 +95,9 @@ export function exportDocument(project: PanoProjectDefinition): string {
       );
   }
   // Text and labels can contain arbitrary prose; only resource fields are checked.
+  for (const field of PLAYER_ASSET_FIELDS) check(parsed.player?.[field], `player.${field}`);
   for (const scene of parsed.scenes) {
+    check(scene.playback?.audio, `scenes.${scene.id}.playback.audio`);
     check(scene.source, `scenes.${scene.id}.source`);
     for (const hotspot of scene.hotspots ?? []) {
       const issue = geometryIssue(hotspot);
@@ -115,22 +119,28 @@ export function exportDocument(project: PanoProjectDefinition): string {
         check(hotspot.tooltip.image, `${hotspot.id}.tooltip.image`);
     }
   }
+  for (const asset of parsed.assetLibrary ?? []) check(asset.path, `assetLibrary.${asset.id}.path`);
   for (const popup of parsed.popups ?? []) {
     for (const block of popup.blocks) {
-      if (block.type !== "text") check(block.src, `popups.${popup.id}.${block.id}.src`);
+      if (isPopupMediaBlock(block)) check(block.src, `popups.${popup.id}.${block.id}.src`);
       if (block.type === "video" && block.poster) check(block.poster, `popups.${popup.id}.${block.id}.poster`);
+      if (block.type === "gallery") block.images.forEach((image, index) => check(image.src, `popups.${popup.id}.${block.id}.images[${index}]`));
     }
   }
-  if (parsed.map) {
-    check(parsed.map.image, "map.image");
-    for (const spot of parsed.map.spots) {
-      if (spot.icon) check(spot.icon, `map.spots.${spot.id}.icon`);
+  for (const [path, map] of [
+    ["map", parsed.map] as const,
+    ...(parsed.floors ?? []).map((floor) => [`floors.${floor.id}.map`, floor.map] as const),
+  ]) {
+    if (!map) continue;
+    check(map.image, `${path}.image`);
+    for (const spot of map.spots) {
+      if (spot.icon) check(spot.icon, `${path}.spots.${spot.id}.icon`);
     }
   }
   for (const spot of parsed.geoMap?.spots ?? []) {
     if (spot.icon) check(spot.icon, `geoMap.spots.${spot.id}.icon`);
   }
-  return JSON.stringify(parsed, null, 2) + "\n";
+  return JSON.stringify({ ...parsed, schemaVersion: PANO_PROJECT_SCHEMA_VERSION }, null, 2) + "\n";
 }
 
 export function removeScene(
@@ -152,9 +162,15 @@ export function removeScene(
   const next: PanoProjectDefinition = {
     ...project,
     scenes,
+    ...(project.popups ? { popups: project.popups.map((popup) => ({
+      ...popup, blocks: popup.blocks.filter((block) => block.type !== "button" || block.target.kind !== "scene" || block.target.sceneId !== id),
+    })) } : {}),
     initialSceneId:
       project.initialSceneId === id ? scenes[0]?.id : project.initialSceneId,
     ...(map === undefined ? {} : { map }),
+    ...(project.floors === undefined ? {} : { floors: project.floors.map((floor) => floor.map ? {
+      ...floor, map: { ...floor.map, spots: floor.map.spots.filter((spot) => spot.sceneId !== id) },
+    } : floor) }),
     ...(project.geoMap === undefined ? {} : {
       geoMap: { ...project.geoMap, spots: project.geoMap.spots.filter((spot) => spot.sceneId !== id) },
     }),
@@ -452,7 +468,7 @@ export function patchHotspots(
   const scenes = project.scenes.map((scene) => {
     if (scene.id !== sceneId || !scene.hotspots) return scene;
     const hotspots = scene.hotspots.map((hotspot) => {
-      if (!selected.has(hotspot.id)) return hotspot;
+      if (!selected.has(hotspot.id) || hotspot.locked) return hotspot;
       const next = { ...hotspot };
       if (patch.visible !== undefined && effectiveFlag(hotspot.visible) !== patch.visible) {
         next.visible = patch.visible;

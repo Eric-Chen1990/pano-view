@@ -38,6 +38,7 @@ export type TourLocation = {
 export type RehearsalFrame = {
   enabled: boolean;
   sceneId?: string;
+  stepIndex?: number;
   localTime: number;
   /** Keep applying the camera while scrubbing or playing. */
   applyView: boolean;

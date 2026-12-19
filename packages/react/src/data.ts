@@ -1,3 +1,13 @@
+export {
+  PLAYER_BUTTONS, PLAYER_EDGES, PLAYER_CORNERS, PLAYER_TRANSITIONS, PLAYER_LOAD_STYLES, PLAYER_FONTS, PLAYER_ASSET_FIELDS, resolvePlayerAppearance,
+  resolvePlayerAssets, type PlayerButton, type PlayerAppearance, type PanoPlaybackSettings, type PanoPlayerSettings,
+} from "./data/player-settings";
+export {
+  CONTENT_STYLE_FIELDS, CONTENT_STYLE_TARGETS, contentStyleRange, inheritedContentStyle,
+  applyHotspotStyleFields, hotspotStyleFields, resolveContentHotspot, resolveContentPopup, resolveContentMarker,
+  type ContentStyleTarget, type ContentStyleValues, type ContentStyleBinding, type ContentStyleDevices, type ProjectContentStyle,
+} from "./data/content-styles";
+export { PROJECT_ASSET_KINDS, type ProjectAsset, type ProjectAssetKind } from "./data/project-assets";
 export type { HotspotChromaKey } from "../../../shared/chroma-key";
 export { PanoDataError } from "./data/errors";
 export type { PanoDataErrorCode } from "./data/errors";
@@ -11,6 +21,7 @@ export type {
 } from "./data/viewer";
 export {
   parsePanoProject,
+  PANO_PROJECT_SCHEMA_VERSION,
   loadPanoProject,
   isLazyPanoProject,
   projectNeighborSceneIds,
@@ -33,9 +44,12 @@ export type {
   PanoHotspotTimeRange,
   PanoTourDefinition,
   PanoTourStep,
+  PanoTourStepTransition,
 } from "./tour/timeline";
 export {
   hotspotActiveAt,
+  tourHotspotRange,
+  TOUR_STEP_TRANSITIONS,
   normalizeTourYaw,
   sampleSceneKeyframes,
   shortestTourYawDelta,
@@ -71,7 +85,10 @@ export {
 } from "../../../shared/equirect-coverage";
 
 export { resolveProjectPopupAssets } from "./data/popups";
-export type { ProjectPopupDefinition, ProjectPopupBlock, PopupAssetUrlContext, PopupAssetUrlResolver } from "./data/popups";
+export { POPUP_LAYOUTS, POPUP_PRESENTATIONS } from "./data/popup-layout";
+export type { PopupAppearance, PopupAppearanceDevices } from "./data/popup-layout";
+export { isPopupMediaBlock } from "./data/popups";
+export type { PopupGalleryImage, ProjectPopupDefinition, ProjectPopupBlock, PopupAssetUrlContext, PopupAssetUrlResolver } from "./data/popups";
 
 export { parsePanoMap, resolvePanoMapAssets } from "./data/map";
 export type {
@@ -106,8 +123,8 @@ export {
   retargetActionScenes,
   setHotspotAction,
 } from "./data/hotspots";
-export type { PanoPlayerSkin, PanoPlayerSkinOverrides, PanoPlayerSkinTemplateId, PanoPlayerMenuEdge, ResolvedPlayerChrome } from "./player-skin";
-export { parsePlayerSkin, resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES } from "./player-skin";
+export type { PanoPlayerSkin, PanoPlayerDevice, PanoPlayerMenuSettings, PanoPlayerSkinOverrides, PanoPlayerSkinTemplateId, PanoPlayerMenuEdge, ResolvedPlayerChrome } from "./player-skin";
+export { parsePlayerSkin, resolvePlayerChrome, PANO_PLAYER_MENU_EDGES, PANO_PLAYER_SKIN_TEMPLATES, PANO_PLAYER_DEVICES, playerDeviceForSize } from "./player-skin";
 
 export { parsePanoGeoMap, resolvePanoGeoMapAssets, PANO_GEO_COORDINATE_SYSTEMS } from "./data/geo-map";
 export type { PanoGeoMapDefinition, PanoGeoMapSpot, PanoGeoPosition, PanoGeoCoordinateSystem } from "./data/geo-map";

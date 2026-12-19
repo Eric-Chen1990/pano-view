@@ -115,7 +115,7 @@ const tooltipFields = ref("HotspotTooltip");
 const pointFields = ref("PointPlacement");
 
 function hotspot(type, properties, required, fieldSchemas = [tooltipFields, pointFields]) {
-  return { allOf: [...fieldSchemas, open(tagged(type, properties, required))] };
+  return { allOf: [...fieldSchemas, open(tagged(type, { ...properties, locked: boolean, styleId: nonblank, styleDevices: ref("ContentStyleDevices") }, required))] };
 }
 
 const paint = { fill: nonblank, stroke: nonblank, strokeWidth: number };

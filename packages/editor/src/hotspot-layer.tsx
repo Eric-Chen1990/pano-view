@@ -1,5 +1,6 @@
+import { tourHotspotRange, resolveContentHotspot, playerDeviceForSize, type PanoPlayerDevice, type ProjectContentStyle, type PanoTourStep } from "@ericchen1990/pano-view/data";
 import { memo, useRef, useState, type RefObject } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { hotspotAction } from "@ericchen1990/pano-view/data";
 import {
   ImageHotspot,
@@ -43,12 +44,18 @@ type Props = {
   onError: (message: string) => void;
   t: Translate;
   sceneId?: string;
+  tourSteps?: readonly PanoTourStep[];
+  contentStyles?: readonly ProjectContentStyle[];
+  device?: PanoPlayerDevice;
   rehearsalRef?: RefObject<RehearsalFrame | null>;
 };
 
 function renderProps<T extends ProjectHotspotDefinition>({
   type: _type,
   action: _action,
+  locked: _locked,
+  styleId: _styleId,
+  styleDevices: _styleDevices,
   label: _label,
   ...props
 }: T) {
@@ -71,7 +78,11 @@ export const HotspotLayer = memo(function HotspotLayer({
   t,
   sceneId,
   rehearsalRef,
+  tourSteps,
+  contentStyles,
+  device,
 }: Props) {
+  const measuredDevice = useThree((state) => playerDeviceForSize(state.size.width, state.size.height));
   const [timedIds, setTimedIds] = useState<ReadonlySet<string>>();
   const signature = useRef("");
   useFrame(() => {
@@ -84,8 +95,9 @@ export const HotspotLayer = memo(function HotspotLayer({
       }
       return;
     }
+    const step = frame.stepIndex === undefined ? undefined : tourSteps?.[frame.stepIndex];
     const visible = hotspots.filter((hotspot) => rehearsalHotspotVisible(
-      hotspot.timeRange,
+      tourHotspotRange(step, hotspot.id, hotspot.timeRange),
       frame.localTime,
       hotspot.id === selectedId,
       true,
@@ -94,9 +106,11 @@ export const HotspotLayer = memo(function HotspotLayer({
     signature.current = visible;
     setTimedIds(new Set(visible ? visible.split("\0") : []));
   });
-  const selected = hotspots.find((hotspot) => hotspot.id === selectedId);
-  const selectedPortal = !drawing && selected?.type === "portal" ? selected : undefined;
-  const cornerHotspot = !drawing && (selected?.type === "image" || selected?.type === "video") && selected.corners
+  const styled = (hotspot: ProjectHotspotDefinition) => resolveContentHotspot(hotspot, contentStyles, device ?? measuredDevice);
+  const selectedDefinition = hotspots.find((hotspot) => hotspot.id === selectedId);
+  const selected = selectedDefinition ? styled(selectedDefinition) : undefined;
+  const selectedPortal = !drawing && !selected?.locked && selected?.type === "portal" ? selected : undefined;
+  const cornerHotspot = !drawing && !selected?.locked && (selected?.type === "image" || selected?.type === "video") && selected.corners
     ? selected
     : undefined;
   function verticesUpdate(
@@ -107,12 +121,13 @@ export const HotspotLayer = memo(function HotspotLayer({
       ...hotspot,
       vertices,
     } as ProjectHotspotDefinition);
-    if (!issue) onUpdate(hotspot.id, { vertices });
-    else onError(issue);
+    if (!issue && !hotspot.locked) onUpdate(hotspot.id, { vertices });
+    else if (issue) onError(issue);
   }
   return (
     <>
-      {hotspots.map((hotspot) => {
+      {hotspots.map((definition) => {
+        const hotspot = styled(definition);
         const common = {
           ariaLabel: hotspot.label || hotspot.id,
           id: hotspot.id,
@@ -121,7 +136,7 @@ export const HotspotLayer = memo(function HotspotLayer({
           ...(cornerHotspot || selectedPortal ? { tooltip: undefined } : {}),
           interactive: !drawing,
           pointerEvents: "auto" as const,
-          draggable: !drawing,
+          draggable: !drawing && !hotspot.locked,
           onClick: () => onSelect(hotspot.id),
           onContextMenu: (event: HotspotInteractionEvent) => {
             onSelect(hotspot.id);

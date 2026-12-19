@@ -44,6 +44,7 @@ try {
     assert.ok(!ui.includes("createContext("), "UI must not duplicate overlay Context");
     assert.ok(ui.includes("PanoFilterControls") && ui.includes("PanoFilterPreviewModes"), "Filter UI must be exported");
     assert.ok(ui.includes("ProjectPopupDialog"), "Shared popup UI must be exported");
+    assert.ok(ui.includes("PanoPlayer"), "The authored player must be exported from UI");
     const blurEditor = await readFile(join(destination, `dist/blur-editor.${extension}`), "utf8");
     assert.ok(blurEditor.includes(`./index.${extension}`), "Blur editor must share the core runtime");
     assert.ok(blurEditor.includes("PanoBlurEditor"), "Blur editor must be exported");
@@ -71,7 +72,8 @@ try {
   const cli = join(destination, packedManifest.bin["pano-validate"]);
   const project = { schemaVersion: 1, scenes: [{ id: "room", source: { viewerUrl: "./room/viewer.json" } }] };
   const viewer = { schemaVersion: 1, ...config };
-  for (const [kind, input] of [["project", project], ["viewer", viewer]]) {
+  const projectV2 = { ...project, schemaVersion: 2, player: { appearance: { toolbar: true, buttons: ["reset", "fullscreen"] } } };
+  for (const [kind, input] of [["project", project], ["project", projectV2], ["viewer", viewer]]) {
     const path = `${kind} case.json`;
     await writeFile(join(directory, path), JSON.stringify(input));
     assert.match(run(process.execPath, [cli, kind, path]), new RegExp(`valid ${kind} JSON`));

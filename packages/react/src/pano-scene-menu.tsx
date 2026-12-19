@@ -903,12 +903,9 @@ export function PanoSceneMenu({
                   type="button"
                 >
                   <span className="pano-scene-menu-thumb">
-                    <img
-                      alt=""
-                      decoding="async"
-                      draggable={false}
-                      src={item.thumbnailUrl}
-                    />
+                    {item.thumbnailUrl ? (
+                      <img alt="" decoding="async" draggable={false} src={item.thumbnailUrl} />
+                    ) : null}
                     <span className="pano-scene-menu-label">{name}</span>
                     {visited ? (
                       <svg

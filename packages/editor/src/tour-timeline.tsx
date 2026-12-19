@@ -222,6 +222,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     rehearsalRef.current = {
       enabled: current.open && !current.hidden && !current.suspended,
       sceneId,
+      stepIndex: follow ? location?.index : undefined,
       localTime,
       applyView,
       playing: playingNow,
@@ -646,14 +647,13 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       <section className="pne-timeline" data-open="false" aria-label={t("Timeline")}>
         <button
           type="button"
-          className="pne-timeline-restore"
+          className="pne-timeline-toggle"
           aria-expanded={false}
           aria-label={t("Show timeline")}
           data-tip={t("Show timeline")}
           onClick={() => setOpen(true)}
         >
           <IconChevron className="pne-collapse-up" />
-          {t("Show timeline")}
         </button>
       </section>
     );
@@ -685,17 +685,17 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           target.addEventListener("pointerup", end);
         }}
       /> : null}
+      <button
+        type="button"
+        className="pne-timeline-toggle"
+        aria-expanded={true}
+        aria-label={t("Hide timeline")}
+        data-tip={t("Hide timeline")}
+        onClick={() => setOpen(false)}
+      >
+        <IconChevron className="pne-collapse-down" />
+      </button>
       <header className="pne-timeline-toolbar">
-        <button
-          type="button"
-          className="pne-icon-button"
-          aria-expanded={true}
-          aria-label={t("Hide timeline")}
-          data-tip={t("Hide timeline")}
-          onClick={() => setOpen(false)}
-        >
-          <IconChevron className="pne-collapse-down" />
-        </button>
         <div className="pne-timeline-group" role="group" aria-label={t("Playback")}>
           <button
             type="button"

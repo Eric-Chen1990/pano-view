@@ -10,7 +10,15 @@ import { cursorImage, imageCursor } from "../../../shared/cursor-assets";
 import { validateCursorImage } from "./cursor-image";
 import { projectRoot } from "./sources";
 import { SceneSidebar, SceneSettings } from "./scene-panels";
-import { PlayerSkinPanel } from "./skin-panel";
+import { PlayerSkinPanel, SceneMenuSettings } from "./skin-panel";
+import { PLAYER_PANELS, PlayerSettingsPanel, ScenePlaybackFields, type PlayerPanel } from "./player-settings-panel";
+import { AssetInspector, AssetLibraryList } from "./asset-library-panel";
+import { ContentStylePicker, ObjectDeviceStyles, StyleLibraryInspector, StyleLibraryList } from "./content-style-panel";
+import { applyStyleToMarker, applyStyleToHotspot, removeContentStyle, styleReferences } from "./content-style-document";
+import type { ProjectContentStyle } from "@ericchen1990/pano-view/data";
+import { ProjectHotspotsPanel } from "./project-hotspots-panel";
+import { assetReferences, replaceAssetReferences } from "./asset-references";
+import type { ProjectAsset, ProjectAssetKind } from "@ericchen1990/pano-view/data";
 import { TimelineInspector } from "./tour-panel";
 import { TourTimeline, type TimelineHandle, type TimelineSelection } from "./tour-timeline";
 import { setHotspotTimeRange } from "./tour-document";
@@ -47,6 +55,9 @@ const LIBRARY_ITEMS = [
   { id: "popups", label: "Popup content" },
   { id: "map", label: "Map" },
   { id: "appearance", label: "Player appearance" },
+  { id: "assets", label: "Asset library" },
+  { id: "styles", label: "Style library" },
+  { id: "project", label: "Project settings" },
 ] as const;
 
 type LibraryMode = (typeof LIBRARY_ITEMS)[number]["id"];
@@ -55,12 +66,17 @@ function libraryIcon(id: LibraryMode) {
   switch (id) {
     case "scenes":
       return <IconScenes />;
+    case "assets":
+      return <IconFolder />;
     case "popups":
       return <IconPopups />;
     case "map":
       return <IconMap />;
     case "appearance":
+    case "styles":
       return <IconAppearance />;
+    case "project":
+      return <IconMore />;
     default: {
       const exhaustive: never = id;
       return exhaustive;
@@ -80,9 +96,13 @@ import {
 } from "react";
 import {
   parsePanoProject,
+  isPopupMediaBlock,
+  inheritedContentStyle,
+  hotspotStyleFields,
   toSourcePanoPosition,
   validateHotspotCorners,
   type PanoProjectDefinition,
+  type PanoMapDefinition,
   type PanoGeoMapDefinition,
   type PanoGeoMapEdit,
   type PanoGeoMapSource,
@@ -90,6 +110,7 @@ import {
   type ProjectHotspotDefinition,
   type HotspotPosition,
   type PanoViewerHandle,
+  type PanoPlayerDevice,
   type PanoViewerState,
   type ProjectPopupDefinition,
 } from "@ericchen1990/pano-view";
@@ -140,7 +161,7 @@ import {
 import { SceneSources } from "./sources";
 import { ImportTask } from "./import-task";
 import { translator } from "./i18n";
-import { getField, setField } from "./fields";
+import { Field, getField, setField } from "./fields";
 import { EditorMenu, type MenuState } from "./context-menu";
 import { FieldHelpProvider } from "./field-help";
 import { HotspotInspector } from "./inspector";
@@ -185,16 +206,34 @@ export function PanoEditor(props: PanoEditorProps) {
   const localSession = Boolean(local || directories.length);
   const localMediaEnabled = localSession || !hostManaged;
   const [preview, setPreview] = useState(false);
+  const [previewFromStart, setPreviewFromStart] = useState(false);
   const [blurSceneId, setBlurSceneId] = useState<string>();
   const [horizonSceneId, setHorizonSceneId] = useState<string>();
   const [sidebarMode, setSidebarMode] = useState<LibraryMode>("scenes");
+  const [showProjectHotspots, setShowProjectHotspots] = useState(false);
+  const [selectedStyleId, setSelectedStyleId] = useState<string>();
+  const selectedStyle = project.contentStyles?.find((style) => style.id === selectedStyleId);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>();
+  const selectedAsset = project.assetLibrary?.find((asset) => asset.id === selectedAssetId);
+  const [playerPanel, setPlayerPanel] = useState<PlayerPanel>("theme");
+  const [playerDevice, setPlayerDevice] = useState<PanoPlayerDevice>("desktop");
+  const [previewHotspotTest, setPreviewHotspotTest] = useState(false);
+  const [projectCheck, setProjectCheck] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [compact, setCompact] = useState(false);
   const [focusLayout, setFocusLayout] = useState(false);
+  const [popupPreviewId, setPopupPreviewId] = useState<string>();
   const [selectedPopupId, setSelectedPopupId] = useState<string>();
   const selectedPopup = project.popups?.find((popup) => popup.id === selectedPopupId);
   const [selectedMapSpotId, setSelectedMapSpotId] = useState<string>();
+  const [editFloorId, setEditFloorId] = useState<string>();
+  const editedFloor = project.floors?.find((floor) => floor.id === editFloorId);
+  const floorMap = editedFloor ? editedFloor.map : project.map;
+  const selectedFloorSpot = floorMap?.spots.find((spot) => spot.id === selectedMapSpotId);
+  const floorProject = editedFloor ? {
+    ...project, scenes: project.scenes.filter((scene) => !scene.floorId || scene.floorId === editedFloor.id),
+  } : project;
   const [mapKind, setMapKind] = useState<"image" | "online">("image");
   const [geoSpotId, setGeoSpotId] = useState<string>();
   const [geoPlacement, setGeoPlacement] = useState<{ sceneId: string } | { spotId: string }>();
@@ -216,7 +255,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const [testRequest, setTestRequest] = useState<HotspotTestRequest>();
   const [arrivalPreviewSlot, setArrivalPreviewSlot] = useState<HTMLDivElement | null>(null);
   const testGeneration = useRef(0);
-  const previewOrigin = useRef<{ sceneId: string; hotspotId?: string; view: PanoViewerState } | undefined>(undefined);
+  const previewOrigin = useRef<{ sceneId: string; hotspotId?: string; view: PanoViewerState; sheet?: "library" | "inspector" } | undefined>(undefined);
   const restoreView = useRef<{ sceneId: string; view: PanoViewerState } | undefined>(undefined);
   const [tool, setTool] = useState<HotspotKind>();
   const [placement, setPlacement] = useState<ProjectHotspotDefinition>();
@@ -284,7 +323,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const appearancePreview =
     !preview &&
     sidebarMode === "appearance" &&
-    (!compact || focusLayout || compactSheet === "library");
+    (!compact || focusLayout || compactSheet !== undefined);
   const focusInspectorField = () => {
     if (compactLayout()) return;
     requestAnimationFrame(() => {
@@ -409,7 +448,7 @@ export function PanoEditor(props: PanoEditorProps) {
       render();
     }
   }
-  function enterPreview(hotspotId?: string, trigger: ProjectHotspotTrigger = "click") {
+  function enterPreview(hotspotId?: string, trigger: ProjectHotspotTrigger = "click", fromStart = false) {
     end();
     if (!active) return;
     if (hotspotId) {
@@ -420,11 +459,14 @@ export function PanoEditor(props: PanoEditorProps) {
     }
     previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     timelineRef.current?.pause();
-    previewOrigin.current = { sceneId: active.id, hotspotId: selectedId, view: viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 } };
-    void viewerRef.current?.activateMedia().catch(report);
+    previewOrigin.current = { sceneId: active.id, hotspotId: selectedId, sheet: compactSheet, view: viewerRef.current?.getView() ?? { yaw: 0, pitch: 0, fov: 75 } };
+    if (hotspotId) void viewerRef.current?.activateMedia().catch(report);
     setTestRequest(hotspotId ? {
       sceneId: active.id, hotspotId, trigger, fromView: previewOrigin.current.view, token: ++testGeneration.current,
     } : undefined);
+    setPreviewFromStart(fromStart);
+    setPreviewHotspotTest(Boolean(hotspotId));
+    if (fromStart) setActiveId(project.initialSceneId ?? project.scenes[0]?.id);
     setPreview(true);
     setTool(undefined); setPlacement(undefined); setDraft([]);
     closeCompactSheet();
@@ -433,9 +475,12 @@ export function PanoEditor(props: PanoEditorProps) {
     const origin = previewOrigin.current;
     setTestRequest(undefined);
     setPreview(false);
+    setPreviewFromStart(false);
+    setPreviewHotspotTest(false);
     if (origin && history.current.scenes.some((scene) => scene.id === origin.sceneId)) {
       restoreView.current = origin;
       setActiveId(origin.sceneId); setSelectedId(origin.hotspotId);
+      setCompactSheet(origin.sheet);
     }
     previewOrigin.current = undefined;
     const focus = previewFocus.current;
@@ -448,6 +493,7 @@ export function PanoEditor(props: PanoEditorProps) {
     end();
     publish(removePopup(history.current, id));
     setSelectedPopupId((current) => current === id ? undefined : current);
+    setPopupPreviewId((current) => current === id ? undefined : current);
   }
   function createPopup(linkHotspot = false, trigger: ProjectHotspotTrigger = "click") {
     end();
@@ -466,12 +512,12 @@ export function PanoEditor(props: PanoEditorProps) {
   function setPopupResource(popupId: string, blockId: string, field: "src" | "poster", url: string) {
     const popup = history.current.popups?.find((item) => item.id === popupId);
     if (!popup) return;
-    updatePopup({ ...popup, blocks: popup.blocks.map((block) => block.id === blockId && block.type !== "text" && (field !== "poster" || block.type === "video") ? { ...block, [field]: url } : block) });
+    updatePopup({ ...popup, blocks: popup.blocks.map((block) => block.id === blockId && isPopupMediaBlock(block) && (field !== "poster" || block.type === "video") ? { ...block, [field]: url } : block) });
   }
   async function pickPopupAsset(popupId: string, blockId: string, field: "src" | "poster") {
     end();
     const block = history.current.popups?.find((popup) => popup.id === popupId)?.blocks.find((item) => item.id === blockId);
-    if (!block || block.type === "text") return;
+    if (!block || !isPopupMediaBlock(block)) return;
     const token = ++pickerOperation.current;
     const documentToken = generation.current;
     if (!localSession && props.onPickPopupAsset) {
@@ -507,6 +553,7 @@ export function PanoEditor(props: PanoEditorProps) {
       ?.hotspots?.find((hotspot) => hotspot.id === next.id);
     if (!current || next.type !== current.type)
       throw new Error("Unknown hotspot");
+    if (current.locked && next.locked !== false && next.locked !== undefined) return;
     const issue = geometryIssue(next);
     if (issue) throw new Error(issue);
     updateScene(active!.id, (scene) => ({
@@ -590,7 +637,7 @@ export function PanoEditor(props: PanoEditorProps) {
     navigate(next.initialSceneId ?? next.scenes[0]?.id ?? "");
     setPreview(false);
     setTestRequest(undefined); previewOrigin.current = undefined; restoreView.current = undefined;
-    setSidebarMode("scenes"); setSelectedPopupId(undefined);
+    setSidebarMode("scenes"); setSelectedStyleId(undefined); setSelectedPopupId(undefined); setPopupPreviewId(undefined); setEditFloorId(undefined);
     setBatchMode(undefined); setSceneSelection([]); setHotspotSelection([]); setBatchDialog(undefined);
     setError("");
     props.onChange?.(next);
@@ -609,6 +656,51 @@ export function PanoEditor(props: PanoEditorProps) {
     if (directory.prefix) setDirectories((current) => [...current, files]);
     else setLocal(files);
   };
+  function importProjectAssets(files: readonly File[]) {
+    const assets: ProjectAsset[] = [];
+    const imports: LocalFiles[] = [];
+    for (const file of files) {
+      const kind = (["image", "audio", "video"] as const).find((kind) => file.type.startsWith(`${kind}/`));
+      if (!kind) continue;
+      const id = newId();
+      const imported = LocalFiles.imported(file, `assets/library/${id}/`);
+      const path = LocalFiles.reference(imported.files.keys().next().value!);
+      assets.push({ id, name: file.name, kind, path });
+      imports.push(imported);
+    }
+    if (!assets.length) return;
+    end();
+    publish({ ...history.current, assetLibrary: [...(history.current.assetLibrary ?? []), ...assets] });
+    retainedFiles.current.push(...imports);
+    setMedia((previous) => [...previous, ...imports]);
+    setSelectedAssetId(assets[0]?.id);
+  }
+
+  function updateContentStyle(next: ProjectContentStyle) {
+    const current = history.current;
+    publish({ ...current, contentStyles: current.contentStyles?.map((style) => style.id === next.id ? next
+      : next.default && style.target === next.target ? { ...style, default: undefined } : style) });
+  }
+
+  function addProjectAssetUrl(path: string, kind: ProjectAssetKind) {
+    try {
+      const url = new URL(path);
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(t("Enter an HTTP or HTTPS asset URL."));
+      const existing = history.current.assetLibrary?.find((asset) => asset.path === url.href);
+      if (existing) { setSelectedAssetId(existing.id); return; }
+      const asset = { id: newId(), name: url.pathname.split("/").at(-1) || url.hostname, kind, path: url.href };
+      end();
+      publish({ ...history.current, assetLibrary: [...(history.current.assetLibrary ?? []), asset] });
+      setSelectedAssetId(asset.id);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  function assetPreview(path: string) {
+    try { return resolveEditorAsset(path); } catch { return undefined; }
+  }
+
   function resolveEditorAsset(path: string): string {
     const files = [local, ...directories, ...media].find((entry) => entry?.containsPath(path));
     const base = files ? LOCAL_ROOT : projectRoot(props.baseUrl);
@@ -636,7 +728,7 @@ export function PanoEditor(props: PanoEditorProps) {
     element.src = resolveEditorAsset(image);
   }
   const liveSceneSelection = sceneSelection.filter((id) => project.scenes.some((scene) => scene.id === id));
-  const liveHotspotSelection = active?.hotspots?.filter((hotspot) => hotspotSelection.includes(hotspot.id)).map((hotspot) => hotspot.id) ?? [];
+  const liveHotspotSelection = active?.hotspots?.filter((hotspot) => !hotspot.locked && hotspotSelection.includes(hotspot.id)).map((hotspot) => hotspot.id) ?? [];
   const linkCoordinateSystem: PanoGeoCoordinateSystem | undefined = editorBasemap?.kind === "amap" ? "gcj02"
     : editorBasemap?.kind === "baidu" ? "bd09"
       : editorBasemap?.kind === "google" ? editorBasemap.coordinateSystem ?? "wgs84"
@@ -909,9 +1001,14 @@ export function PanoEditor(props: PanoEditorProps) {
             timelineRef.current?.clearHotspotSelection();
           }
         } else if (dialog.target === "map") {
-          const next = { ...history.current };
-          delete next.map;
-          publish(next);
+          if (dialog.removeFloor && dialog.floorId) {
+            const current = history.current;
+            publish({ ...current,
+              floors: current.floors?.filter((floor) => floor.id !== dialog.floorId),
+              scenes: current.scenes.map((scene) => scene.floorId === dialog.floorId ? { ...scene, floorId: undefined } : scene),
+            });
+            selectFloor(undefined);
+          } else changeFloorMap(undefined, dialog.floorId);
           setSelectedMapSpotId(undefined);
         } else {
           const next = { ...history.current };
@@ -1127,27 +1224,43 @@ export function PanoEditor(props: PanoEditorProps) {
     } catch (cause) { report(cause); }
   }
 
+  function changeFloorMap(map: PanoMapDefinition | undefined, floorId = editedFloor?.id) {
+    const current = history.current;
+    if (floorId) {
+      publish({ ...current, floors: current.floors?.map((floor) => floor.id === floorId ? { ...floor, map } : floor) });
+    } else {
+      publish({ ...current, map });
+    }
+  }
+  function selectFloor(id: string | undefined) {
+    end();
+    setEditFloorId(id);
+    setSelectedMapSpotId(undefined);
+    setPlacementSceneId(undefined);
+  }
+
+  function moveFloor(id: string, direction: -1 | 1) {
+    const floors = [...(history.current.floors ?? [])];
+    const from = floors.findIndex((floor) => floor.id === id);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= floors.length) return;
+    end();
+    [floors[from], floors[to]] = [floors[to]!, floors[from]!];
+    publish({ ...history.current, floors });
+  }
+
   function applyMapAsset(path: string, field: "image" | "icon") {
-    const current = history.current.map;
+    const current = floorMap;
     if (!current) return;
     begin();
-    if (field === "image") {
-      publish({ ...history.current, map: { ...current, image: path } });
-    } else if (selectedMapSpotId) {
-      publish({
-        ...history.current,
-        map: {
-          ...current,
-          spots: current.spots.map((spot) =>
-            spot.id === selectedMapSpotId ? { ...spot, icon: path } : spot,
-          ),
-        },
-      });
+    if (field === "image") changeFloorMap({ ...current, image: path });
+    else if (selectedMapSpotId) {
+      changeFloorMap({ ...current, spots: current.spots.map((spot) => spot.id === selectedMapSpotId ? { ...spot, icon: path } : spot) });
     }
     end();
   }
   async function pickMapAsset(field: "image" | "icon") {
-    if (!history.current.map) return;
+    if (!floorMap) return;
     mapPickField.current = field;
     if (!localSession && props.onPickAsset) {
       const token = generation.current;
@@ -1159,8 +1272,8 @@ export function PanoEditor(props: PanoEditorProps) {
           field: field === "image" ? "map.image" : "map.icon",
           currentUrl:
             field === "image"
-              ? history.current.map.image
-              : history.current.map.spots.find((spot) => spot.id === selectedMapSpotId)?.icon,
+              ? floorMap.image
+              : floorMap.spots.find((spot) => spot.id === selectedMapSpotId)?.icon,
         });
         if (!url || !alive.current || generation.current !== token) return;
         applyMapAsset(url, field);
@@ -1174,7 +1287,7 @@ export function PanoEditor(props: PanoEditorProps) {
   async function importMapAsset(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file || !history.current.map) return;
+    if (!file || !floorMap) return;
     const field = mapPickField.current;
     const token = generation.current;
     try {
@@ -1393,7 +1506,7 @@ export function PanoEditor(props: PanoEditorProps) {
   }
   function requestDeleteHotspot(id = selected?.id) {
     const hotspot = active?.hotspots?.find((item) => item.id === id);
-    if (active && hotspot) {
+    if (active && hotspot && !hotspot.locked) {
       end();
       setError("");
       setDialog({
@@ -1407,15 +1520,9 @@ export function PanoEditor(props: PanoEditorProps) {
     }
   }
   function deleteMapSpot(id: string) {
-    if (!history.current.map) return;
+    if (!floorMap) return;
     begin();
-    publish({
-      ...history.current,
-      map: {
-        ...history.current.map,
-        spots: history.current.map.spots.filter((spot) => spot.id !== id),
-      },
-    });
+    changeFloorMap({ ...floorMap, spots: floorMap.spots.filter((spot) => spot.id !== id) });
     end();
     setSelectedMapSpotId((current) => (current === id ? undefined : current));
   }
@@ -1531,7 +1638,7 @@ export function PanoEditor(props: PanoEditorProps) {
     try {
       end();
       validateCustomActions(history.current, props.customActions);
-      const text = exportDocument(history.current);
+      const text = exportDocument(history.current, { allowEmptyScenes: !download });
       const snapshot = JSON.stringify(history.current);
       if (download) {
         const url = URL.createObjectURL(
@@ -1547,7 +1654,7 @@ export function PanoEditor(props: PanoEditorProps) {
         await props.onSave?.(JSON.parse(text) as PanoProjectDefinition);
       }
       if (alive.current && token === generation.current) {
-        setSaved(snapshot);
+        if (!download) setSaved(snapshot);
         if (download) setExportedSnapshot(snapshot);
         setError("");
       }
@@ -1616,7 +1723,7 @@ export function PanoEditor(props: PanoEditorProps) {
         : "panorama-project.zip";
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setSaved(snapshot);
+      if (!options.includePlayer) setSaved(snapshot);
       setExportedSnapshot(snapshot);
       if (options.includePlayer) {
         setExportNotice(
@@ -1772,13 +1879,24 @@ export function PanoEditor(props: PanoEditorProps) {
               className="pne-icon-button"
               disabled={!project.scenes.length}
               aria-pressed={preview}
-              title={t("Preview")}
-              aria-label={t("Preview")}
-              data-tip={t("Preview")}
+              title={t("Preview current view")}
+              aria-label={t("Preview current view")}
+              data-tip={t("Preview current view")}
               onClick={() => enterPreview()}
             >
               <IconEye />
             </button>
+            {project.scenes.length ? (
+              <details className="pne-preview-options">
+                <summary aria-label={t("Preview options")}><IconChevron /></summary>
+                <button type="button" onClick={(event) => {
+                  const summary = event.currentTarget.closest("details")?.querySelector("summary");
+                  summary?.focus();
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  enterPreview(undefined, "click", true);
+                }}>{t("Preview from start")}</button>
+              </details>
+            ) : null}
             <button
               type="button"
               className="pne-icon-button"
@@ -1805,7 +1923,7 @@ export function PanoEditor(props: PanoEditorProps) {
             {props.onSave && !localSession ? (
               <button
                 type="button"
-                disabled={!project.scenes.length || saving}
+                disabled={saving}
                 onClick={() => void save(false)}
               >
                 {t("Save")}
@@ -1815,7 +1933,7 @@ export function PanoEditor(props: PanoEditorProps) {
               <button
                 type="button"
                 className="pne-primary"
-                disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+                disabled={saving || Boolean(exportProgress)}
                 aria-haspopup="menu"
                 aria-expanded={exportOpen}
                 onClick={() => setExportOpen((open) => !open)}
@@ -1825,7 +1943,7 @@ export function PanoEditor(props: PanoEditorProps) {
               </button>
               {exportOpen ? (
                 <div className="pne-more-menu" role="menu">
-                  <button type="button" role="menuitem" disabled={!project.scenes.length || saving || Boolean(exportProgress)} onClick={() => { setExportOpen(false); void exportPackage(); }}>
+                  <button type="button" role="menuitem" disabled={saving || Boolean(exportProgress)} onClick={() => { setExportOpen(false); void exportPackage(); }}>
                     {t("Export project package")}
                   </button>
                   <button type="button" role="menuitem" disabled={!project.scenes.length || saving || Boolean(exportProgress)} title={t("Download a complete static site with a built-in player. Upload the unzipped folder to any HTTP(S) host.")} onClick={() => { setExportOpen(false); void exportPackage({ includePlayer: true }); }}>
@@ -1886,7 +2004,7 @@ export function PanoEditor(props: PanoEditorProps) {
                       type="button"
                       role="menuitem"
                       className="pne-compact-only"
-                      disabled={!project.scenes.length || saving}
+                      disabled={saving}
                       onClick={() => {
                         setMoreOpen(false);
                         void save(false);
@@ -1899,7 +2017,7 @@ export function PanoEditor(props: PanoEditorProps) {
                     type="button"
                     role="menuitem"
                     className="pne-compact-only"
-                    disabled={!project.scenes.length || saving || Boolean(exportProgress)}
+                    disabled={saving || Boolean(exportProgress)}
                     onClick={() => {
                       setMoreOpen(false);
                       void exportPackage();
@@ -2100,6 +2218,7 @@ export function PanoEditor(props: PanoEditorProps) {
                   setSidebarMode(item.id);
                   setLibraryOpen(true);
                   if (item.id === "map") setSelectedId(undefined);
+                  if (item.id === "project") setInspectorOpen(true);
                 }}
               >
                 {libraryIcon(item.id)}
@@ -2132,6 +2251,12 @@ export function PanoEditor(props: PanoEditorProps) {
             </button>
             </span>
           </div>
+          {sidebarMode === "scenes" && !preview ? (
+            <div className="pne-segmented" role="group" aria-label={t("Scene library view")}>
+              <button type="button" aria-pressed={!showProjectHotspots} onClick={() => setShowProjectHotspots(false)}>{t("Scene tree")}</button>
+              <button type="button" aria-pressed={showProjectHotspots} onClick={() => setShowProjectHotspots(true)}>{t("All hotspots")}</button>
+            </div>
+          ) : null}
           {sidebarMode === "map" && !preview ? (
             <div className="pne-segmented" role="group" aria-label={t("Map type")}>
               <button type="button" aria-pressed={mapKind === "image"} onClick={() => { setGeoPlacement(undefined); setMapKind("image"); }}>{t("Floor plan")}</button>
@@ -2191,19 +2316,58 @@ export function PanoEditor(props: PanoEditorProps) {
                 t={t}
               />
             ) : (
+              <>
+              <div className="pne-fields">
+                <label>{t("Floor plan")}
+                  <select value={editedFloor?.id ?? ""} onChange={(event) => selectFloor(event.currentTarget.value || undefined)}>
+                    <option value="">{t("Overview")}</option>
+                    {project.floors?.map((floor) => <option value={floor.id} key={floor.id}>{floor.title || floor.id}</option>)}
+                  </select>
+                </label>
+                <button type="button" onClick={() => {
+                  const id = newId();
+                  end();
+                  publish({ ...history.current, floors: [
+                    ...(history.current.floors ?? []), { id, title: `${t("Floor plan")} ${(history.current.floors?.length ?? 0) + 1}`, map: emptyMap() },
+                  ] });
+                  selectFloor(id);
+                  setInspectorOpen(true);
+                  if (compactLayout()) openCompactSheet("inspector");
+                }}>{t("Add floor")}</button>
+                {editedFloor ? <div className="pne-batch" role="group" aria-label={t("Floor plan")}>
+                  <button type="button" disabled={project.floors?.[0]?.id === editedFloor.id}
+                    onClick={() => moveFloor(editedFloor.id, -1)}>{t("Move up")}</button>
+                  <button type="button" disabled={project.floors?.at(-1)?.id === editedFloor.id}
+                    onClick={() => moveFloor(editedFloor.id, 1)}>{t("Move down")}</button>
+                  <button type="button" onClick={() => {
+                    end();
+                    const id = newId();
+                    publish({ ...history.current, floors: [...(history.current.floors ?? []), {
+                      ...editedFloor, id, title: `${editedFloor.title ?? t("Floor plan")} ${t("Copy")}`,
+                      map: editedFloor.map ? { ...editedFloor.map, spots: [] } : undefined,
+                    }] });
+                    selectFloor(id);
+                  }}>{t("Duplicate floor layout")}</button>
+                  <button type="button" onClick={() => {
+                    end(); setError("");
+                    setDialog({ kind: "delete", target: "map", floorId: editedFloor.id, removeFloor: true,
+                      title: editedFloor.title ?? t("Floor plan"), spotCount: editedFloor.map?.spots.length ?? 0 });
+                  }}>{t("Delete floor")}</button>
+                </div> : null}
+              </div>
               <MapLibrary
-                map={project.map}
-                project={project}
+                map={floorMap}
+                project={floorProject}
                 selectedSpotId={selectedMapSpotId}
                 onSelectMap={() => setSelectedMapSpotId(undefined)}
                 onSelectSpot={(id) => {
                   setSelectedMapSpotId(id);
-                  const spot = project.map?.spots.find((entry) => entry.id === id);
+                  const spot = floorMap?.spots.find((entry) => entry.id === id);
                   if (spot) navigate(spot.sceneId);
                 }}
                 onEditSpot={(id) => {
                   setSelectedMapSpotId(id);
-                  const spot = project.map?.spots.find((entry) => entry.id === id);
+                  const spot = floorMap?.spots.find((entry) => entry.id === id);
                   if (spot) {
                     history.end();
                     pendingMediaDrop.current?.abort();
@@ -2223,12 +2387,12 @@ export function PanoEditor(props: PanoEditorProps) {
                 onAdd={() => {
                   end();
                   closeCompactSheet();
-                  publish({ ...history.current, map: emptyMap() });
-                  setPlacementSceneId(active?.id);
+                  changeFloorMap(emptyMap());
+                  setPlacementSceneId(floorProject.scenes.find((scene) => scene.id === active?.id)?.id ?? floorProject.scenes[0]?.id);
                 }}
                 onAddSpot={() => {
                   closeCompactSheet();
-                  setPlacementSceneId(active?.id);
+                  setPlacementSceneId(floorProject.scenes.find((scene) => scene.id === active?.id)?.id ?? floorProject.scenes[0]?.id);
                 }}
                 onClear={() => {
                   end();
@@ -2237,26 +2401,75 @@ export function PanoEditor(props: PanoEditorProps) {
                     kind: "delete",
                     target: "map",
                     title: t("Floor plan"),
-                    spotCount: project.map?.spots.length ?? 0,
+                    floorId: editedFloor?.id,
+                    spotCount: floorMap?.spots.length ?? 0,
                   });
                 }}
-                onSuggestLinks={() => openSceneLinks("map")}
+                onSuggestLinks={editedFloor ? undefined : () => openSceneLinks("map")}
                 t={t}
               />
+              </>
             )
+          ) : sidebarMode === "styles" && !preview ? (
+            <StyleLibraryList styles={project.contentStyles ?? []} selectedId={selectedStyleId} t={t}
+              onSelect={(id) => {
+                end(); setSelectedStyleId(id); setInspectorOpen(true);
+                if (compactLayout()) openCompactSheet("inspector");
+              }}
+              onAdd={(target) => {
+                end();
+                const style: ProjectContentStyle = { id: newId(), name: t("New style"), target, values: {} };
+                publish({ ...history.current, contentStyles: [...(history.current.contentStyles ?? []), style] });
+                setSelectedStyleId(style.id); setInspectorOpen(true);
+                if (compactLayout()) openCompactSheet("inspector");
+              }} />
+          ) : sidebarMode === "assets" && !preview ? (
+            <AssetLibraryList assets={project.assetLibrary ?? []} selectedId={selectedAssetId}
+              onSelect={(id) => {
+                setSelectedAssetId(id);
+                setInspectorOpen(true);
+                if (compactLayout()) openCompactSheet("inspector");
+              }}
+              onImport={localMediaEnabled ? importProjectAssets : undefined} onAddUrl={addProjectAssetUrl} t={t} />
           ) : sidebarMode === "appearance" && !preview ? (
-              <PlayerSkinPanel
-                skin={project.skin}
-                onBegin={begin}
-                onEnd={end}
-                onChange={(skin: PanoPlayerSkin | undefined) => {
-                  const next = { ...history.current };
-                  if (skin) next.skin = skin;
-                  else delete next.skin;
-                  publish(next);
+              <div className="pne-fields pne-player-panel-list">
+                {PLAYER_PANELS.map(({ id, label }) => (
+                  <button key={id} type="button" aria-pressed={playerPanel === id} onClick={() => {
+                    end();
+                    setPlayerPanel(id);
+                    setInspectorOpen(true);
+                    if (compactLayout()) openCompactSheet("inspector");
+                  }}>{t(label)}</button>
+                ))}
+              </div>
+            ) : sidebarMode === "project" && !preview ? (
+              <div className="pne-fields">
+                <button type="button" onClick={() => {
+                  setInspectorOpen(true);
+                  if (compactLayout()) openCompactSheet("inspector");
+                }}>{t("Project settings")}</button>
+              </div>
+            ) : showProjectHotspots && !preview ? (
+              <ProjectHotspotsPanel key={generation.current} project={project}
+                onLocate={(sceneId, hotspotId) => {
+                  navigate(sceneId);
+                  editHotspot(hotspotId);
                 }}
-                t={t}
-              />
+                onApplyStyle={(targets, preset) => {
+                  end();
+                  publish({ ...history.current, scenes: history.current.scenes.map((scene) => {
+                    const ids = targets.get(scene.id);
+                    return ids ? { ...scene, hotspots: scene.hotspots?.map((hotspot) =>
+                      ids.includes(hotspot.id) ? applyStyleToHotspot(hotspot, preset, []) : hotspot) } : scene;
+                  }) });
+                }}
+                onPatch={(targets, patch) => {
+                  end();
+                  let next = history.current;
+                  for (const [sceneId, ids] of targets) next = patchHotspots(next, sceneId, ids, patch);
+                  if (next !== history.current) publish(next);
+                }}
+                t={t} />
             ) : (
             <SceneSidebar
               project={project}
@@ -2349,18 +2562,6 @@ export function PanoEditor(props: PanoEditorProps) {
           />
         ) : null}
         <section className="pne-center" aria-label={t("Tour editor")}>
-          {!preview && !focusLayout && !inspectorOpen ? (
-            <button
-              type="button"
-              className="pne-panel-restore pne-wide-only"
-              aria-expanded={false}
-              aria-label={t("Show properties")}
-              data-tip={t("Show properties")}
-              onClick={() => setInspectorOpen(true)}
-            >
-              <IconChevron className="pne-collapse-left" />
-            </button>
-          ) : null}
           {!preview && active ? (
             <div className="pne-tools pne-wide-only">
               <span className="pne-view-context">{active.title ?? active.id}</span>
@@ -2378,101 +2579,128 @@ export function PanoEditor(props: PanoEditorProps) {
               {tool ? <span className="pne-tool-kind">{t(tool)}</span> : null}
             </div>
           ) : null}
-          <EditorViewer
-            project={project}
-            local={local}
-            directories={directories}
-            media={media}
-            options={{ ...props, geoMapSources: editorBasemap ? [editorBasemap] : [] }}
-            activeId={active?.id}
-            selectedId={selectedId}
-            preview={preview}
-            blurEditing={blurSceneId === active?.id && (sidebarMode === "scenes" || sidebarMode === "appearance") && !selected && !dialog}
-            onBlurRegionsChange={(id, regions) => updateScene(id, (scene) => ({
-              ...scene, blurRegions: regions.length ? regions : undefined,
-            }))}
-            onCloseBlur={() => setBlurSceneId(undefined)}
-            showHorizon={Boolean(active && horizonSceneId === active.id && !preview)}
-            draft={draft}
-            draftKind={draftKind}
-            placing={Boolean(placement)}
-            viewerRef={viewerRef}
-            onActive={navigate}
-            onSelect={selectHotspot}
-            onHotspotContextMenu={(id, event) => {
-              if (preview || busy || dialog || tool || placement) return;
-              const hotspot = active?.hotspots?.find((item) => item.id === id);
-              if (!hotspot || !active) return;
-              if (!("clientX" in event.nativeEvent)) return;
-              selectHotspot(id);
-              const name = hotspot.label || hotspot.id;
-              setCanvasMenu({
-                x: event.nativeEvent.clientX,
-                y: event.nativeEvent.clientY,
-                items: [
-                  { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => editHotspot(id) },
-                  hotspot.timeRange
-                    ? { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => { end(); publish(setHotspotTimeRange(history.current, active.id, id, undefined)); } }
-                    : { id: "timing", label: `${t("Add timing")}: ${name}`, onSelect: () => timelineRef.current?.addHotspotTiming(active.id, id) },
-                  { id: "delete", label: `${t("Delete hotspot")}: ${name}`, onSelect: () => requestDeleteHotspot(id) },
-                ],
-              });
-            }}
-            onUpdate={patchHotspot}
-            onBegin={begin}
-            onEnd={end}
-            onPlace={place}
-            onDropMedia={canDropMedia && !readingMediaDrop ? addDroppedMedia : undefined}
-            onError={(message) => { setError(message); setTestRequest(undefined); }}
-            onReady={(id) => {
-              const restore = restoreView.current;
-              if (!preview && restore?.sceneId === id) {
-                viewerRef.current?.setView(restore.view, { immediate: true }); restoreView.current = undefined;
-              }
-            }}
-            appearancePreview={appearancePreview}
-            onAppearanceScene={(id) => navigate(id, { keepSheet: true })}
-            testRequest={testRequest}
-            arrivalPreviewSlot={arrivalPreviewSlot}
-            onTestConsumed={() => setTestRequest(undefined)}
-            mapEditing={sidebarMode === "map" && mapKind === "image"}
-            geoEditing={sidebarMode === "map" && mapKind === "online" && !preview}
-            geoSpotId={geoSpot?.id}
-            geoPlacement={geoPlacement}
-            onGeoSelect={selectGeoSpot}
-            onGeoEdit={editGeoSpot}
-            onGeoSourceChange={setGeoSource}
-            geoMapEmptyLabel={basemapBlockReason(appliedBasemap)}
-            selectedMapSpotId={selectedMapSpotId}
-            placementSceneId={placementSceneId}
-            onSelectedMapSpotIdChange={(id) => setSelectedMapSpotId(id ?? undefined)}
-            onMapSpotsChange={(spots, selected) => {
-              if (!history.current.map) return;
-              begin();
-              publish({
-                ...history.current,
-                map: { ...history.current.map, spots },
-              });
-              end();
-              if (selected !== undefined) setSelectedMapSpotId(selected ?? undefined);
-            }}
-            t={t}
-            rehearsalRef={rehearsalRef}
-            previewChrome={preview ? (
-              <div className="pne-preview-bar">
-                <button type="button" onClick={leavePreview}>{t("Back to editing")}</button>
-                <button
-                  type="button"
-                  className="pne-icon-button"
-                  title={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
-                  aria-label={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
-                  onClick={() => void toggleFullscreen()}
-                >
-                  <IconFullscreen />
-                </button>
-              </div>
+          <div className="pne-viewer-shell">
+            {!preview && !focusLayout ? (
+              <button
+                type="button"
+                className="pne-panel-restore pne-wide-only"
+                aria-expanded={inspectorOpen}
+                aria-label={t(inspectorOpen ? "Hide properties" : "Show properties")}
+                data-tip={t(inspectorOpen ? "Hide properties" : "Show properties")}
+                onClick={() => setInspectorOpen((open) => !open)}
+              >
+                <IconChevron className={inspectorOpen ? undefined : "pne-collapse-left"} />
+              </button>
             ) : null}
-          />
+            <EditorViewer
+              project={project}
+              local={local}
+              directories={directories}
+              media={media}
+              options={{ ...props, geoMapSources: editorBasemap ? [editorBasemap] : [] }}
+              activeId={active?.id}
+              selectedId={selectedId}
+              preview={preview}
+              previewFromStart={previewFromStart}
+              previewHotspotTest={previewHotspotTest}
+              previewOrigin={preview ? previewOrigin.current : undefined}
+              blurEditing={blurSceneId === active?.id && (sidebarMode === "scenes" || sidebarMode === "appearance") && !selected && !dialog}
+              onBlurRegionsChange={(id, regions) => updateScene(id, (scene) => ({
+                ...scene, blurRegions: regions.length ? regions : undefined,
+              }))}
+              onCloseBlur={() => setBlurSceneId(undefined)}
+              showHorizon={Boolean(active && horizonSceneId === active.id && !preview)}
+              draft={draft}
+              draftKind={draftKind}
+              placing={Boolean(placement)}
+              viewerRef={viewerRef}
+              onActive={navigate}
+              onSelect={selectHotspot}
+              onHotspotContextMenu={(id, event) => {
+                if (preview || busy || dialog || tool || placement) return;
+                const hotspot = active?.hotspots?.find((item) => item.id === id);
+                if (!hotspot || !active) return;
+                if (!("clientX" in event.nativeEvent)) return;
+                selectHotspot(id);
+                const name = hotspot.label || hotspot.id;
+                setCanvasMenu({
+                  x: event.nativeEvent.clientX,
+                  y: event.nativeEvent.clientY,
+                  items: [
+                    { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => editHotspot(id) },
+                    hotspot.timeRange
+                      ? { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => { end(); publish(setHotspotTimeRange(history.current, active.id, id, undefined)); } }
+                      : { id: "timing", label: `${t("Add timing")}: ${name}`, onSelect: () => timelineRef.current?.addHotspotTiming(active.id, id) },
+                    { id: "delete", label: `${t("Delete hotspot")}: ${name}`, onSelect: () => requestDeleteHotspot(id) },
+                  ],
+                });
+              }}
+              onUpdate={patchHotspot}
+              onBegin={begin}
+              onEnd={end}
+              onPlace={place}
+              onDropMedia={canDropMedia && !readingMediaDrop ? addDroppedMedia : undefined}
+              onDropAsset={sidebarMode === "assets" && !busy && !dialog ? (id, position) => {
+                const asset = history.current.assetLibrary?.find((item) => item.id === id);
+                if (!asset || asset.kind === "document") return;
+                end();
+                const hotspot = newHotspot(asset.kind, position, asset.path);
+                appendHotspot(hotspot);
+                editHotspot(hotspot.id);
+              } : undefined}
+              onError={(message) => { setError(message); setTestRequest(undefined); }}
+              onReady={(id) => {
+                const restore = restoreView.current;
+                if (!preview && restore?.sceneId === id) {
+                  viewerRef.current?.setView(restore.view, { immediate: true }); restoreView.current = undefined;
+                }
+              }}
+              appearancePreview={appearancePreview}
+              appearanceDevice={sidebarMode === "appearance" ? playerDevice : undefined}
+              appearancePanel={appearancePreview ? playerPanel : undefined}
+              onAppearanceScene={(id) => navigate(id, { keepSheet: true })}
+              testRequest={testRequest}
+              arrivalPreviewSlot={arrivalPreviewSlot}
+              authoringPopupId={sidebarMode === "popups" && !preview ? popupPreviewId : undefined}
+              onCloseAuthoringPopup={() => setPopupPreviewId(undefined)}
+              onTestConsumed={() => setTestRequest(undefined)}
+              mapEditing={sidebarMode === "map" && mapKind === "image"}
+              mapEditFloorId={editedFloor?.id}
+              geoEditing={sidebarMode === "map" && mapKind === "online" && !preview}
+              geoSpotId={geoSpot?.id}
+              geoPlacement={geoPlacement}
+              onGeoSelect={selectGeoSpot}
+              onGeoEdit={editGeoSpot}
+              onGeoSourceChange={setGeoSource}
+              geoMapEmptyLabel={basemapBlockReason(appliedBasemap)}
+              selectedMapSpotId={selectedMapSpotId}
+              placementSceneId={placementSceneId}
+              onSelectedMapSpotIdChange={(id) => setSelectedMapSpotId(id ?? undefined)}
+              onMapSpotsChange={(spots, selected) => {
+                if (!floorMap) return;
+                begin();
+                changeFloorMap({ ...floorMap, spots });
+                end();
+                if (selected !== undefined) setSelectedMapSpotId(selected ?? undefined);
+              }}
+              t={t}
+              rehearsalRef={rehearsalRef}
+              previewChrome={preview ? (
+                <div className="pne-preview-bar">
+                  <button type="button" onClick={leavePreview}>{t("Back to editing")}</button>
+                  <button
+                    type="button"
+                    className="pne-icon-button"
+                    title={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+                    aria-label={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+                    onClick={() => void toggleFullscreen()}
+                  >
+                    <IconFullscreen />
+                  </button>
+                </div>
+              ) : null}
+            />
+          </div>
           {readingMediaDrop || draftKind || placement || tool ? (
           <div className="pne-canvas-status" role="status">
             <span>
@@ -2557,28 +2785,23 @@ export function PanoEditor(props: PanoEditorProps) {
           <aside ref={inspectorRef} className="pne-inspector" aria-label={t("Appearance")}>
             <div className="pne-panel-title">
               <span className="pne-inspector-heading">
-                {sidebarMode === "map"
+                {sidebarMode === "styles" ? selectedStyle?.name ?? t("Style library")
+                  : sidebarMode === "assets" ? selectedAsset?.name ?? t("Asset library")
+                  : sidebarMode === "appearance" ? t(PLAYER_PANELS.find(({ id }) => id === playerPanel)!.label)
+                  : sidebarMode === "project" ? t("Project settings")
+                  : sidebarMode === "map"
                   ? t(mapKind === "online" ? "Online map" : "Floor plan")
                   : sidebarMode === "popups"
                     ? selectedPopup?.title || t("Popup content")
                     : selected
                       ? selected.label || selected.id
                       : (active?.title ?? t("Scene source"))}
+                {sidebarMode === "appearance" ? <small>{t("Entire project")}</small> : null}
                 {sidebarMode === "scenes" && selected && active ? (
                   <small>{active.title ?? active.id}</small>
                 ) : null}
               </span>
               <span className="pne-library-section-actions">
-                <button
-                  type="button"
-                  className="pne-icon-button pne-wide-only"
-                  aria-expanded={true}
-                  aria-label={t("Hide properties")}
-                  data-tip={t("Hide properties")}
-                  onClick={() => setInspectorOpen(false)}
-                >
-                  <IconChevron />
-                </button>
                 <button
                   type="button"
                   className="pne-icon-button pne-sheet-close"
@@ -2690,17 +2913,168 @@ export function PanoEditor(props: PanoEditorProps) {
                 t={t}
               />
             ) : null}
-            {sidebarMode === "map" ? mapKind === "online" ? project.geoMap ? <GeoMapInspector
+            {sidebarMode === "styles" ? selectedStyle ? (
+              <StyleLibraryInspector key={selectedStyle.id} style={selectedStyle} styles={project.contentStyles ?? []}
+                references={styleReferences(project, selectedStyle)} onBegin={begin} onEnd={end} onChange={updateContentStyle}
+                onCopy={() => {
+                  end();
+                  const duplicate = { ...selectedStyle, id: newId(), name: `${selectedStyle.name} ${t("Copy")}`, default: undefined };
+                  publish({ ...history.current, contentStyles: [...(history.current.contentStyles ?? []), duplicate] });
+                  setSelectedStyleId(duplicate.id);
+                }}
+                onRemove={(replacement) => {
+                  end(); publish(removeContentStyle(history.current, selectedStyle, replacement)); setSelectedStyleId(replacement?.id);
+                }} t={t} />
+            ) : <p className="pne-hint">{t("Select a named style.")}</p> : sidebarMode === "assets" ? selectedAsset ? (
+              <AssetInspector key={selectedAsset.id + selectedAsset.path}
+                asset={selectedAsset} url={assetPreview(selectedAsset.path)}
+                references={assetReferences(project).filter(({ path }) => path === selectedAsset.path)}
+                replacements={(project.assetLibrary ?? []).filter((asset) => asset.kind === selectedAsset.kind && asset.path !== selectedAsset.path)}
+                onLocate={(sceneId, hotspotId) => {
+                  navigate(sceneId);
+                  setSidebarMode("scenes");
+                  if (hotspotId) editHotspot(hotspotId);
+                }}
+                onReplace={(id) => {
+                  const current = history.current;
+                  const replacement = current.assetLibrary?.find((asset) => asset.id === id && asset.kind === selectedAsset.kind);
+                  if (!replacement || replacement.path === selectedAsset.path) return;
+                  end();
+                  const next = replaceAssetReferences(current, selectedAsset.path, replacement.path);
+                  publish({ ...next, assetLibrary: next.assetLibrary?.filter((asset) => asset.id !== selectedAsset.id) });
+                  setSelectedAssetId(replacement.id);
+                }}
+                onBegin={begin} onEnd={end}
+                onChange={(patch) => publish({ ...history.current, assetLibrary: history.current.assetLibrary?.map((asset) =>
+                  asset.id === selectedAsset.id ? { ...asset, ...patch } : asset) })}
+                onRemove={() => {
+                  if (assetReferences(history.current).some(({ path }) => path === selectedAsset.path)) return;
+                  end();
+                  const assets = history.current.assetLibrary?.filter((asset) => asset.id !== selectedAsset.id);
+                  publish({ ...history.current, assetLibrary: assets?.length ? assets : undefined });
+                }}
+                onPlace={active && selectedAsset.kind !== "document" ? () => {
+                  const kind = selectedAsset.kind;
+                  if (kind === "document") return;
+                  setSidebarMode("scenes");
+                  closeCompactSheet();
+                  setPlacement(newHotspot(kind, { yaw: 0, pitch: 0 }, selectedAsset.path));
+                  setTool(kind);
+                } : undefined}
+                t={t} />
+            ) : <p className="pne-hint">{t("Select a project asset.")}</p> : sidebarMode === "appearance" ? (() => {
+              const changeSkin = (skin: PanoPlayerSkin | undefined) => {
+                const next = { ...history.current };
+                if (skin) next.skin = skin;
+                else delete next.skin;
+                publish(next);
+              };
+              return playerPanel === "theme" ? (
+                <>
+                  <PlayerSkinPanel skin={project.skin} onBegin={begin} onEnd={end} onChange={changeSkin} t={t} />
+                  <PlayerSettingsPanel panel={playerPanel} settings={project.player} device={playerDevice} onDevice={setPlayerDevice}
+                    onBegin={begin} onEnd={end} t={t} onChange={(player) => publish({ ...history.current, player })} />
+                </>
+              ) : playerPanel === "menu" ? (
+                <SceneMenuSettings skin={project.skin} device={playerDevice} onDevice={setPlayerDevice}
+                  onBegin={begin} onEnd={end} onChange={changeSkin} t={t} />
+              ) : (
+                <PlayerSettingsPanel panel={playerPanel} settings={project.player} assets={project.assetLibrary}
+                  device={playerDevice} onDevice={setPlayerDevice}
+                  onBegin={begin} onEnd={end} t={t}
+                  onChange={(player) => publish({ ...history.current, player })} />
+              );
+            })() : sidebarMode === "project" ? (
+              <div className="pne-fields">
+                <Field spec={{ name: "title", label: "Project title" }} value={project.title} onBegin={begin} onEnd={end}
+                  onChange={(value) => publish({ ...history.current, title: typeof value === "string" && value ? value : undefined })} t={t} />
+                <label>{t("Initial scene")}
+                  <select disabled={!project.scenes.length} value={project.initialSceneId ?? ""}
+                    onChange={(event) => { end(); publish({ ...history.current, initialSceneId: event.currentTarget.value || undefined }); }}>
+                    <option value="">{t("First scene")}</option>
+                    {project.scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.title || scene.id}</option>)}
+                  </select>
+                </label>
+                <button type="button" onClick={() => {
+                  end(); setSidebarMode("appearance"); setPlayerPanel("viewing"); setLibraryOpen(true);
+                }}>{t("Player playback defaults")}</button>
+                <button type="button" aria-expanded={projectCheck} onClick={() => setProjectCheck((open) => !open)}>
+                  {t("Check project")}
+                </button>
+                {projectCheck ? (() => {
+                  let problem: unknown;
+                  try { exportDocument(project); } catch (error) { problem = error; }
+                  if (!problem) return <p role="status" className="pne-hint">{t("Project structure is ready. Packages check file availability during export.")}</p>;
+                  const sceneId = typeof problem === "object" && "sceneId" in problem && typeof problem.sceneId === "string"
+                    ? problem.sceneId : undefined;
+                  return <div role="status" className="pne-fields">
+                    <p>{problem instanceof Error ? t(problem.message) : String(problem)}</p>
+                    {sceneId ? <button type="button" onClick={() => {
+                      setSidebarMode("scenes"); navigate(sceneId);
+                    }}>{t("Locate scene")}</button> : null}
+                  </div>;
+                })() : null}
+              </div>
+            ) : sidebarMode === "map" ? mapKind === "online" ? project.geoMap ? <>
+              {geoSpot ? <div className="pne-fields" key={geoSpot.id}><ContentStylePicker styles={project.contentStyles} target="mapMarker"
+                styleId={geoSpot.styleId} local={geoSpot}
+                onApply={(style, keep) => {
+                  const map = history.current.geoMap;
+                  if (map) { end(); changeGeoMap({ ...map, spots: map.spots.map((spot) => spot.id === geoSpot.id ? applyStyleToMarker(spot, style, keep) : spot) }); }
+                }}
+                onClear={() => {
+                  const map = history.current.geoMap;
+                  if (map) { end(); changeGeoMap({ ...map, spots: map.spots.map((spot) => spot.id === geoSpot.id ? { ...spot, styleId: undefined } : spot) }); }
+                }} t={t} />
+                <ObjectDeviceStyles target="mapMarker" devices={geoSpot.styleDevices}
+                  inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, "mapMarker", geoSpot.styleId, device),
+                    ...(geoSpot.iconSize === undefined ? {} : { iconSize: geoSpot.iconSize }),
+                    ...(geoSpot.color === undefined ? {} : { color: geoSpot.color }),
+                  })} onBegin={begin} onEnd={end} t={t}
+                  onChange={(device, value) => {
+                    const map = history.current.geoMap;
+                    if (map) changeGeoMap({ ...map, spots: map.spots.map((spot) => spot.id === geoSpot.id ? {
+                      ...spot, styleDevices: { ...spot.styleDevices, [device]: value },
+                    } : spot) });
+                  }} />
+              </div> : null}
+              <GeoMapInspector
               map={project.geoMap} scenes={project.scenes} sources={editorBasemap ? [editorBasemap] : []}
               activeSource={geoSource} basemapSession={basemapSession} onBasemapSession={changeBasemap}
               spot={geoSpot} placement={geoPlacement} onPlacement={setGeoPlacement} onChange={changeGeoMap}
               onEdit={editGeoSpot} onIcon={() => void pickGeoIcon()} t={t}
-            /> : <p className="pne-hint">{t("Add an online map from the Map tab.")}</p> : project.map ? <MapInspector
-              map={project.map}
-              project={project}
+            /></> : <p className="pne-hint">{t("Add an online map from the Map tab.")}</p> : floorMap ? <>
+              {editedFloor ? <div className="pne-fields">
+                <Field spec={{ name: "floorName", label: "Floor name" }} value={editedFloor.title}
+                  onBegin={begin} onEnd={end} t={t} onChange={(title) => publish({ ...history.current,
+                    floors: history.current.floors?.map((floor) => floor.id === editedFloor.id ? {
+                      ...floor, title: typeof title === "string" && title.trim() ? title : undefined,
+                    } : floor),
+                  })} />
+              </div> : null}
+              {selectedFloorSpot ? <div className="pne-fields" key={selectedFloorSpot.id}><ContentStylePicker styles={project.contentStyles} target="mapMarker"
+                styleId={selectedFloorSpot.styleId} local={selectedFloorSpot}
+                onApply={(style, keep) => {
+                  end(); changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? applyStyleToMarker(spot, style, keep) : spot) });
+                }}
+                onClear={() => {
+                  end(); changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? { ...spot, styleId: undefined } : spot) });
+                }} t={t} />
+                <ObjectDeviceStyles target="mapMarker" devices={selectedFloorSpot.styleDevices}
+                  inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, "mapMarker", selectedFloorSpot.styleId, device),
+                    ...(selectedFloorSpot.iconSize === undefined ? {} : { iconSize: selectedFloorSpot.iconSize }),
+                    ...(selectedFloorSpot.color === undefined ? {} : { color: selectedFloorSpot.color }),
+                  })} onBegin={begin} onEnd={end} t={t}
+                  onChange={(device, value) => changeFloorMap({ ...floorMap, spots: floorMap.spots.map((spot) => spot.id === selectedFloorSpot.id ? {
+                    ...spot, styleDevices: { ...spot.styleDevices, [device]: value },
+                  } : spot) })} />
+              </div> : null}
+              <MapInspector
+              map={floorMap}
+              project={floorProject}
               selectedSpotId={selectedMapSpotId}
               placementSceneId={placementSceneId}
-              onChange={(next) => publish({ ...history.current, map: next })}
+              onChange={(next) => changeFloorMap(next)}
               onBegin={begin}
               onEnd={end}
               onPickImage={() => void pickMapAsset("image")}
@@ -2708,11 +3082,29 @@ export function PanoEditor(props: PanoEditorProps) {
               onSelectedSpotIdChange={setSelectedMapSpotId}
               onPlacementSceneIdChange={setPlacementSceneId}
               t={t}
-            /> : <p className="pne-hint">{t("Add a floor plan from the Map tab.")}</p> : sidebarMode === "popups" ? selectedPopup ? <PopupInspector
+            /></> : <p className="pne-hint">{t("Add a floor plan from the Map tab.")}</p> : sidebarMode === "popups" ? selectedPopup ? <PopupInspector
               key={selectedPopup.id} popup={selectedPopup} project={project} onChange={updatePopup}
+              onPreview={active ? () => { end(); closeCompactSheet(); setPopupPreviewId(selectedPopup.id); } : undefined}
               onBegin={begin} onEnd={end} onPick={(blockId, field) => void pickPopupAsset(selectedPopup.id, blockId, field)}
               onReference={(sceneId, hotspotId) => { navigate(sceneId); setSelectedId(hotspotId); setSidebarMode("scenes"); }} t={t}
             /> : <p className="pne-hint">{t("Select or create a shared popup.")}</p> : selected ? (
+              <>
+                <div className="pne-fields">
+                  <label className="pne-check"><input type="checkbox" checked={selected.locked ?? false}
+                    onChange={(event) => { end(); updateHotspot({ ...selected, locked: event.currentTarget.checked }); }} />
+                    {t("Lock hotspot")}
+                  </label>
+                </div>
+                {selected.locked ? <p className="pne-hint">{t("Unlock this hotspot to edit it.")}</p> : <>
+                  <ContentStylePicker key={`style-${selected.id}`} styles={project.contentStyles} target={selected.type}
+                    styleId={selected.styleId} local={hotspotStyleFields(selected)}
+                    onApply={(preset, keep) => { end(); updateHotspot(applyStyleToHotspot(selected, preset, keep)); }}
+                    onClear={() => { end(); updateHotspot({ ...selected, styleId: undefined }); }} t={t} />
+                  <ObjectDeviceStyles key={`device-${selected.id}`} target={selected.type} devices={selected.styleDevices}
+                    inherited={(device) => ({ ...inheritedContentStyle(project.contentStyles, selected.type, selected.styleId, device),
+                      ...hotspotStyleFields(selected) })}
+                    onBegin={begin} onEnd={end} onChange={(device, values) =>
+                      updateHotspot({ ...selected, styleDevices: { ...selected.styleDevices, [device]: values } })} t={t} />
               <HotspotInspector
                 customActions={props.customActions}
                 key={selected.id}
@@ -2754,6 +3146,8 @@ export function PanoEditor(props: PanoEditorProps) {
                 )}
                 t={t}
               />
+                </>}
+              </>
             ) : active ? (
               <>
               {props.blurRegionEditor ? (
@@ -2771,6 +3165,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 </button>
               ) : null}
               <SceneSettings
+                floors={project.floors}
                 key={active.id}
                 scene={active}
                 initialSceneId={project.initialSceneId}
@@ -2802,6 +3197,10 @@ export function PanoEditor(props: PanoEditorProps) {
                     : undefined
                 }
               />
+              <ScenePlaybackFields key={`playback-${active.id}`} playback={active.playback} defaults={project.player} assets={project.assetLibrary}
+                onBegin={begin} onEnd={end} t={t} onChange={(playback) => updateScene(active.id, (scene) => ({
+                  ...scene, playback: Object.keys(playback).length ? playback : undefined,
+                }))} />
               </>
             ) : (
               <p className="pne-hint">{t("Select a scene to begin")}</p>

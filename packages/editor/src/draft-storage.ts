@@ -1,4 +1,4 @@
-import { mapCursorAssets } from "../../../shared/cursor-assets";
+import { assetReferences } from "./asset-references";
 import type { PanoProjectDefinition } from "@ericchen1990/pano-view/data";
 import { LocalFiles } from "./local-files";
 
@@ -55,35 +55,11 @@ export async function sha256Text(text: string): Promise<string> {
 }
 
 export function referencedResourcePaths(project: PanoProjectDefinition): string[] {
-  const paths: string[] = [];
-  const add = (value: unknown) => {
-    if (typeof value === "string" && value) paths.push(value);
-  };
-  for (const scene of project.scenes) {
-    if ("viewerUrl" in scene.source) add(scene.source.viewerUrl);
-    add(scene.source.baseUrl);
-    for (const hotspot of scene.hotspots ?? []) {
-      if ("src" in hotspot) add(hotspot.src);
-      if ("poster" in hotspot) add(hotspot.poster);
-      if ("icon" in hotspot) add(hotspot.icon);
-      if ("playingIcon" in hotspot) add(hotspot.playingIcon);
-      if (hotspot.cursor) mapCursorAssets(hotspot.cursor, (path) => { add(path); return path; });
-      if (hotspot.tooltipAppearance?.background)
-        mapCursorAssets(hotspot.tooltipAppearance.background, (path) => { add(path); return path; });
-      if (hotspot.type === "graphic" && hotspot.graphic.kind === "svg") add(hotspot.graphic.src);
-      if (hotspot.type === "portal") add(hotspot.frame?.src);
-      if (typeof hotspot.tooltip === "object") add(hotspot.tooltip.image);
-    }
+  const paths = assetReferences(project).map(({ path }) => path);
+  for (const { source } of project.scenes) {
+    if ("viewerUrl" in source && source.viewerUrl) paths.push(source.viewerUrl);
+    if (source.baseUrl) paths.push(source.baseUrl);
   }
-  for (const popup of project.popups ?? []) {
-    for (const block of popup.blocks) {
-      if (block.type !== "text") add(block.src);
-      if (block.type === "video" && block.poster) add(block.poster);
-    }
-  }
-  add(project.map?.image);
-  for (const spot of project.map?.spots ?? []) add(spot.icon);
-  for (const spot of project.geoMap?.spots ?? []) add(spot.icon);
   return paths;
 }
 
@@ -126,7 +102,7 @@ export async function captureDraft(input: {
   for (const directory of input.unbound ?? []) {
     if (!live.has(directory.prefix)) directories.push(directory);
   }
-  const references = referencedResourcePaths(input.document);
+  const references = [...referencedResourcePaths(input.document), ...(input.document.assetLibrary ?? []).map((asset) => asset.path)];
   const loose = [...(input.directories ?? []), ...(input.media ?? [])].filter((files) => files.prefix.startsWith("assets/"));
   const seen = new Set<string>();
   const media: DraftMediaFile[] = [];

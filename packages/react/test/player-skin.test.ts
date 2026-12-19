@@ -53,3 +53,35 @@ test("chrome mapping stays absent without a skin and moves the tour off a top me
   assert.equal(light.style?.["--pano-tour-accent-color"], "#102018");
   assert.equal(light.style?.["--pano-dialog-radius"], "16px");
 });
+
+test("v2 project readers preserve sparse phone overrides and explicit false values", async () => {
+  const { loadPanoProject } = await import("../src/data");
+  const { playerDeviceForSize } = await import("../src/player-skin");
+  const definition = {
+    schemaVersion: 2,
+    scenes: [scene],
+    skin: {
+      template: "classic-dark",
+      overrides: { menuItemWidth: 144, menuShowArrows: true },
+      devices: { phone: { menuExpanded: false, menuItemWidth: 96, menuShowArrows: false } },
+    },
+  };
+  const parsed = parsePanoProject(definition);
+  assert.equal(parsed.schemaVersion, 2);
+  assert.deepEqual(parsed.skin, definition.skin);
+  for (const project of [
+    await loadPanoProject(definition, { baseUrl: "https://example.test/" }),
+    await loadPanoProject(definition, { baseUrl: "https://example.test/", mode: "lazy" }),
+  ]) {
+    const phone = resolvePlayerChrome(project.skin, playerDeviceForSize(844, 390));
+    assert.equal(phone.menuExpanded, false);
+    assert.equal(phone.menuShowArrows, false);
+    assert.equal(phone.menuAppearance?.itemWidth, 96);
+    const tablet = resolvePlayerChrome(project.skin, playerDeviceForSize(768, 1024));
+    assert.equal(tablet.menuExpanded, true);
+    assert.equal(tablet.menuShowArrows, true);
+    assert.equal(tablet.menuAppearance?.itemWidth, 144);
+  }
+  assert.throws(() => parsePlayerSkin({ template: "classic-dark", devices: { phone: { menuItemWidth: 999 } } }), /menuItemWidth/);
+  assert.throws(() => parsePanoProject({ ...definition, schemaVersion: 3 }), /Unsupported project schemaVersion/);
+});

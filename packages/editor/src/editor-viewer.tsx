@@ -2,9 +2,11 @@ import type { PanoBlurRegion } from "@ericchen1990/pano-view/data";
 import { RehearsalView } from "./rehearsal-view";
 import type { RehearsalFrame } from "./tour-schedule";
 import { resolveEditorHotspotAsset } from "./hotspot-asset-url";
+import { PROJECT_ASSET_DRAG_TYPE } from "./asset-library-panel";
 import { customActionIssue } from "./custom-actions";
 import { hotspotAction, type ProjectHotspotTrigger } from "@ericchen1990/pano-view/data";
-import { ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
+import { PanoPlayer, PanoPlayerControlSample, ProjectPopupDialog } from "@ericchen1990/pano-view/ui";
+import type { PlayerPanel } from "./player-settings-panel";
 import {
   Component,
   useEffect,
@@ -18,6 +20,9 @@ import {
 import { createPortal } from "react-dom";
 import {
   PanoViewer,
+  resolvePlayerChrome,
+  resolvePlayerAssets,
+  resolvePlayerAppearance,
   PanoEvents,
   getHotspotCornerCenter,
   PanoMapOverlay,
@@ -31,6 +36,7 @@ import {
   Scenes,
   ProjectScenes,
   type PanoViewerHandle,
+  type PanoPlayerDevice,
   type PanoViewerState,
   type HotspotInteractionEvent,
   type HotspotPosition,
@@ -53,7 +59,7 @@ import { SceneSources, projectRoot } from "./sources";
 import { LocalFiles, LOCAL_ROOT } from "./local-files";
 import { audioExtension } from "./local-media";
 import { sceneStartingView, type HotspotGeometryPatch } from "./document";
-import { AppearanceSample, PlayerChrome, playerChromeStyle } from "./player-chrome";
+import { AppearanceSample, PlayerChrome } from "./player-chrome";
 import { HotspotLayer } from "./hotspot-layer";
 import type { PanoEditorProps } from "./types";
 import type { Translate } from "./i18n";
@@ -137,6 +143,9 @@ export function EditorViewer({
   activeId,
   selectedId,
   preview,
+  previewFromStart = false,
+  previewHotspotTest = false,
+  previewOrigin,
   showHorizon,
   blurEditing,
   onBlurRegionsChange,
@@ -153,12 +162,16 @@ export function EditorViewer({
   onEnd,
   onPlace,
   onDropMedia,
+  onDropAsset,
   onError,
   onReady,
   testRequest,
   arrivalPreviewSlot,
+  authoringPopupId,
+  onCloseAuthoringPopup,
   onTestConsumed,
   mapEditing = false,
+  mapEditFloorId,
   geoEditing,
   geoSpotId,
   geoPlacement,
@@ -174,6 +187,8 @@ export function EditorViewer({
   rehearsalRef,
   previewChrome,
   appearancePreview = false,
+  appearanceDevice,
+  appearancePanel,
   onAppearanceScene,
 }: {
   project: PanoProjectDefinition;
@@ -184,6 +199,9 @@ export function EditorViewer({
   activeId?: string;
   selectedId?: string;
   preview: boolean;
+  previewFromStart?: boolean;
+  previewHotspotTest?: boolean;
+  previewOrigin?: { sceneId: string; view: PanoViewerState };
   showHorizon: boolean;
   blurEditing: boolean;
   onBlurRegionsChange: (sceneId: string, regions: PanoBlurRegion[]) => void;
@@ -208,12 +226,16 @@ export function EditorViewer({
     position: HotspotPosition,
     viewport: { width: number; height: number },
   ) => void;
+  onDropAsset?: (id: string, position: HotspotPosition) => void;
   onError: (message: string) => void;
   onReady?: (id: string) => void;
   testRequest?: HotspotTestRequest;
   arrivalPreviewSlot?: HTMLDivElement | null;
+  authoringPopupId?: string;
+  onCloseAuthoringPopup?: () => void;
   onTestConsumed?: () => void;
   mapEditing?: boolean;
+  mapEditFloorId?: string;
   geoEditing?: boolean;
   geoSpotId?: string;
   geoPlacement?: { sceneId: string } | { spotId: string };
@@ -231,6 +253,8 @@ export function EditorViewer({
   previewChrome?: ReactNode;
   /** Show player chrome in the editing view without visitor actions. */
   appearancePreview?: boolean;
+  appearanceDevice?: PanoPlayerDevice;
+  appearancePanel?: PlayerPanel;
   onAppearanceScene?: (sceneId: string) => void;
 }) {
   const [popupSelection, setPopupSelection] = useState<{ id?: string; sceneId?: string; preview: boolean }>({ sceneId: activeId, preview });
@@ -413,7 +437,9 @@ export function EditorViewer({
           ...(definition.timeline === undefined ? {} : { timeline: definition.timeline }),
         },
         title: definition.title,
-        initialView: sceneStartingView(definition),
+        floorId: definition.floorId,
+        zone: definition.zone,
+        initialView: { ...sceneStartingView(definition), fov: definition.initialView?.fov ?? definition.playback?.defaultFov ?? project.player?.defaultFov ?? 75 },
         hotspots,
       });
     }
@@ -427,26 +453,26 @@ export function EditorViewer({
         }));
       } catch (error) { issues.push(`${popup.title || popup.id}: ${errorMessage(error)}`); }
     }
-    let map: PanoMapDefinition | undefined;
-    if (project.map?.image) {
+    const loadMap = (definition: PanoMapDefinition | undefined, label: string) => {
+      if (!definition?.image) return undefined;
       try {
-        map = resolvePanoMapAssets(
-          project.map,
+        return resolvePanoMapAssets(
+          definition,
           local ? LOCAL_ROOT : projectRoot(options.baseUrl),
           (path, context) => {
             const files = assetFiles(path);
             return files
-              ? files.resolve(path, {
-                  ...context,
-                  defaultUrl: new URL(path, LOCAL_ROOT).href,
-                })
+              ? files.resolve(path, { ...context, defaultUrl: new URL(path, LOCAL_ROOT).href })
               : (options.resolveAssetUrl?.(path, context) ?? context.defaultUrl);
           },
         );
       } catch (error) {
-        issues.push(`map: ${errorMessage(error)}`);
+        issues.push(`${label}: ${errorMessage(error)}`);
+        return undefined;
       }
-    }
+    };
+    const map = loadMap(project.map, "map");
+    const floors = project.floors?.map((floor) => ({ ...floor, map: loadMap(floor.map, floor.title ?? floor.id) }));
     let geoMap: LoadedPanoProject["geoMap"];
     if (project.geoMap) {
       try {
@@ -460,8 +486,26 @@ export function EditorViewer({
         geoMap = { ...project.geoMap, spots: project.geoMap.spots.map((spot) => ({ ...spot, icon: undefined })) };
       }
     }
+    function loadPlayback<T extends NonNullable<typeof project.player>>(settings: T, sceneId?: string): T | undefined {
+      try {
+        const root = local ? LOCAL_ROOT : projectRoot(options.baseUrl);
+        return resolvePlayerAssets(settings, root, (path, context) => {
+          const files = assetFiles(path);
+          return files ? files.resolve(path, { ...context, defaultUrl: new URL(path, LOCAL_ROOT).href })
+            : options.resolveAssetUrl?.(path, context) ?? context.defaultUrl;
+        }, sceneId);
+      } catch (error) {
+        issues.push(`${sceneId ?? "player"}: ${errorMessage(error)}`);
+        return undefined;
+      }
+    }
+    for (const entry of scenes) {
+      const definition = project.scenes.find((definition) => definition.id === entry.scene.id);
+      if (definition?.playback) entry.playback = loadPlayback(definition.playback, definition.id);
+    }
     const loaded: LoadedPanoProject = {
       title: project.title,
+      player: project.player ? loadPlayback(project.player) : undefined,
       initialSceneId: project.initialSceneId ?? scenes[0]?.scene.id ?? "",
       scenes,
       ...(project.hotspotSizing === undefined
@@ -469,12 +513,36 @@ export function EditorViewer({
         : { hotspotSizing: project.hotspotSizing }),
       ...(project.popups === undefined ? {} : { popups }),
       ...(map === undefined ? {} : { map }),
+      ...(floors === undefined ? {} : { floors }),
       ...(geoMap === undefined ? {} : { geoMap }),
       ...(project.tour === undefined ? {} : { tour: project.tour }),
       ...(project.skin === undefined ? {} : { skin: project.skin }),
+      ...(project.contentStyles === undefined ? {} : { contentStyles: project.contentStyles }),
     };
     return { loaded, issues };
   }, [project, sources, local, directories, media, options.baseUrl, options.resolveAssetUrl, options.resolvePopupAssetUrl]);
+  const displayedMap = mapEditing && !preview
+    ? mapEditFloorId ? runtime.loaded.floors?.find((floor) => floor.id === mapEditFloorId)?.map : runtime.loaded.map
+    : runtime.loaded.floors?.find((floor) => floor.id === project.scenes.find((scene) => scene.id === activeId)?.floorId)?.map ?? runtime.loaded.map;
+  const playerAppearance = appearancePreview ? resolvePlayerAppearance(project.player, appearanceDevice ?? "desktop") : undefined;
+  const mapAppearance = appearancePanel === "mapControls" ? playerAppearance : undefined;
+  const visitorProject = useMemo(() => {
+    if (!preview || previewHotspotTest || previewFromStart || !previewOrigin) return runtime.loaded;
+    return {
+      ...runtime.loaded,
+      initialSceneId: previewOrigin.sceneId,
+      scenes: runtime.loaded.scenes.map((entry) => entry.scene.id === previewOrigin.sceneId
+        ? { ...entry, initialView: previewOrigin.view }
+        : entry),
+    };
+  }, [preview, previewHotspotTest, previewFromStart, previewOrigin, runtime.loaded]);
+  const previewCustomAction: NonNullable<React.ComponentProps<typeof ProjectScenes>["onCustomAction"]> = (event) => {
+    const issue = customActionIssue(event.action, options.customActions);
+    if (issue) throw new Error(issue);
+    if (!options.customActions?.some((item) => item.id === event.action.actionId)) throw new Error(t("Action is not registered in this environment"));
+    if (!options.onPreviewCustomAction) throw new Error(t("No custom action preview handler"));
+    return options.onPreviewCustomAction(event);
+  };
   const sceneTitles = useMemo(() => Object.fromEntries(
     project.scenes.map((scene) => [scene.id, scene.title ?? scene.id]),
   ), [project.scenes]);
@@ -498,18 +566,20 @@ export function EditorViewer({
     readyScene.preview === preview;
   const canEditScene = !preview && sceneReady;
   const acceptsMedia = Boolean(onDropMedia && active && canEditScene);
-  const showingDropHint = acceptsMedia && dragSceneId === activeId;
-  useEffect(() => setDragSceneId(undefined), [acceptsMedia, activeId, sourceKey]);
+  const acceptsAsset = Boolean(onDropAsset && active && canEditScene);
+  const showingDropHint = (acceptsMedia || acceptsAsset) && dragSceneId === activeId;
+  useEffect(() => setDragSceneId(undefined), [acceptsMedia, acceptsAsset, activeId, sourceKey]);
 
   function canDropOnCanvas() {
     const viewer = viewerRef.current;
-    if (!acceptsMedia || !viewer) return false;
+    if (!viewer) return false;
     const load = viewer.getSceneLoadProgress();
     return load.status === "ready" && load.sceneId === activeId &&
       viewer.getActiveSceneId() === activeId && !viewer.isSceneTransitioning();
   }
   function overPanorama(event: DragEvent<HTMLDivElement>) {
-    if (!hasDraggedFiles(event.dataTransfer)) return;
+    if (!(acceptsMedia && hasDraggedFiles(event.dataTransfer)) &&
+      !(acceptsAsset && event.dataTransfer.types.includes(PROJECT_ASSET_DRAG_TYPE))) return;
     const target = event.target;
     if (target instanceof HTMLCanvasElement && event.currentTarget.contains(target) &&
       target.closest("[data-pano-screenshot-canvas]") && canDropOnCanvas()) {
@@ -562,10 +632,22 @@ export function EditorViewer({
           )}
         </div>
       ) : null}
-      {!viewerSceneId ? (
+      {preview && !previewHotspotTest && runtime.loaded.scenes.some((entry) => entry.scene.id === activeId) ? (
+        <ViewerBoundary sceneId={activeId}>
+          <PanoUiTranslationProvider translate={t}>
+            <PanoPlayer project={visitorProject} className="pne-viewer" renderer={options.renderer}
+              ref={viewerRef} activeSceneId={activeId} onActiveSceneIdChange={onActive} skipOpening={!previewFromStart}
+              device={appearanceDevice} style={appearanceDevice === "phone" ? { maxWidth: 390, marginInline: "auto" }
+                : appearanceDevice === "tablet" ? { maxWidth: 820, marginInline: "auto" } : undefined}
+              geoMapSources={options.geoMapSources} onCustomAction={previewCustomAction}
+              onTransitionError={({ error }) => onError(errorMessage(error))} />
+          </PanoUiTranslationProvider>
+        </ViewerBoundary>
+      ) : !viewerSceneId ? (
         appearancePreview && !project.scenes.length ? (
           <AppearanceSample
             skin={project.skin}
+            device={appearanceDevice}
             label={t("Style sample")}
             reason={t("Add a scene from Scenes to start. Player appearance is saved with the project and does not add sample scenes.")}
             floating={false}
@@ -588,7 +670,11 @@ export function EditorViewer({
             ref={viewerRef}
             className="pne-viewer"
             renderer={options.renderer}
-            style={preview || appearancePreview ? playerChromeStyle(project.skin) : undefined}
+            style={preview || appearancePreview ? {
+              ...resolvePlayerChrome(project.skin).style,
+              ...(appearanceDevice === "phone" ? { maxWidth: 390, marginInline: "auto" }
+                : appearanceDevice === "tablet" ? { maxWidth: 820, marginInline: "auto" } : undefined),
+            } : undefined}
             aria-label={t("Tour editor")}
             hotspotSizing={project.hotspotSizing}
             controls={
@@ -600,10 +686,17 @@ export function EditorViewer({
             onPanoramaClick={({ position }) => {
               if (!preview && canEditScene) onPlace(toSourcePanoPosition(position, active?.scene.levelCorrection));
             }}
-            onPanoramaDrop={acceptsMedia ? ({ position, nativeEvent }) => {
+            onPanoramaDrop={acceptsMedia || acceptsAsset ? ({ position, nativeEvent }) => {
               const data = nativeEvent.dataTransfer;
               const canvas = nativeEvent.currentTarget;
-              if (!data || !hasDraggedFiles(data) || !(canvas instanceof HTMLCanvasElement) || !canDropOnCanvas()) return;
+              if (!data || !(canvas instanceof HTMLCanvasElement) || !canDropOnCanvas()) return;
+              const assetId = acceptsAsset ? data.getData(PROJECT_ASSET_DRAG_TYPE) : "";
+              if (assetId) {
+                nativeEvent.preventDefault();
+                onDropAsset?.(assetId, toSourcePanoPosition(position, active?.scene.levelCorrection));
+                return;
+              }
+              if (!acceptsMedia || !hasDraggedFiles(data)) return;
               nativeEvent.preventDefault();
               const { width, height } = canvas.getBoundingClientRect();
               onDropMedia?.(
@@ -626,15 +719,10 @@ export function EditorViewer({
                 activeSceneId={viewerSceneId}
                 onActiveSceneIdChange={onActive}
                 transition="none"
+                useProjectPlayback
                 onSceneReady={ready}
                 onTransitionError={({ error }) => onError(errorMessage(error))}
-                onCustomAction={event => {
-                  const issue = customActionIssue(event.action, options.customActions);
-                  if (issue) throw new Error(issue);
-                  if (!options.customActions?.some(item => item.id === event.action.actionId)) throw new Error(t("Action is not registered in this environment"));
-                  if (!options.onPreviewCustomAction) throw new Error(t("No custom action preview handler"));
-                  return options.onPreviewCustomAction(event);
-                }}
+                onCustomAction={previewCustomAction}
                 onPopupRequest={({ popup, sceneId }) => setPopupSelection({ id: popup.id, sceneId, preview: true })}
                 renderHotspot={(hotspot, context) => <PreviewHotspot hotspot={hotspot} context={context} test={(item, runtimeContext, portalReady) => {
                   if (!testRequest || testRequest.sceneId !== activeId || !sceneReady ||
@@ -696,6 +784,9 @@ export function EditorViewer({
                     t={t}
                     sceneId={active.scene.id}
                     rehearsalRef={rehearsalRef}
+                    tourSteps={project.tour?.steps}
+                    contentStyles={project.contentStyles}
+                    device={appearanceDevice}
                   />
                 ) : null}
               />
@@ -704,15 +795,24 @@ export function EditorViewer({
               <RehearsalView
                 rehearsal={rehearsalRef}
                 sceneId={activeId}
+                steps={project.tour?.steps}
                 keyframes={project.scenes.find((scene) => scene.id === activeId)?.timeline?.keyframes ?? []}
                 viewerRef={viewerRef}
               />
             ) : null}
             <PanoOverlay>
-              <PanoSceneLoadProgress
+              {appearancePanel === "loading" && project.player && playerAppearance?.loader !== false ? (
+                <PanoSceneLoadProgress label={project.player.loadLabel} variant={playerAppearance?.loaderStyle}
+                  showPercentage={playerAppearance?.loaderPercent}
+                  appearance={{ background: playerAppearance?.loaderBackground, width: playerAppearance?.loaderWidth }}
+                  progress={{ status: "loading", sceneId: viewerSceneId, percent: 62 }} />
+              ) : <PanoSceneLoadProgress
                 showDelayMs={300}
                 label={t("Loading scene…")}
-              />
+              />}
+              {appearancePreview && (appearancePanel === "brand" || appearancePanel === "toolbar" || appearancePanel === "intro" ||
+                appearancePanel === "hints" || appearancePanel === "navigation" || appearancePanel === "viewing" || appearancePanel === "audio")
+                ? <PanoPlayerControlSample project={runtime.loaded} device={appearanceDevice} panel={appearancePanel} /> : null}
               {preview && viewerSceneId ? (
                 <PlayerChrome
                   project={runtime.loaded}
@@ -726,11 +826,14 @@ export function EditorViewer({
                     project={runtime.loaded}
                     activeSceneId={viewerSceneId}
                     onSelectScene={onAppearanceScene ?? onActive}
+                    device={appearanceDevice}
+                    appearance={playerAppearance}
                     avoidCover
                   />
                 ) : (
                   <AppearanceSample
                     skin={project.skin}
+                    device={appearanceDevice}
                     label={t("Style sample")}
                     reason={t("The scene menu appears when a tour has at least two scenes. This sample shows the style only.")}
                   />
@@ -759,14 +862,22 @@ export function EditorViewer({
                   const view = viewerRef.current?.getView();
                   if (view) projectHorizon(view);
                 }} /> : null}
-              <ProjectPopupDialog
-                popup={preview && popupSelection.sceneId === activeId ? runtime.loaded.popups?.find((popup) => popup.id === popupSelection.id) ?? null : null}
-                onOpenChange={(open) => { if (!open) setPopupSelection({ sceneId: activeId, preview }); }} closeLabel={t("Close")}
+              <ProjectPopupDialog onSelectScene={onActive} contentStyles={project.contentStyles} pauseTourDefault={project.player?.pauseTourWithPopup ?? true}
+                popup={runtime.loaded.popups?.find((popup) => popup.id === (preview
+                  ? popupSelection.sceneId === activeId ? popupSelection.id : undefined
+                  : authoringPopupId)) ?? null}
+                onOpenChange={(open) => {
+                  if (open) return;
+                  if (preview) setPopupSelection({ sceneId: activeId, preview });
+                  else onCloseAuthoringPopup?.();
+                }} closeLabel={t("Close")}
                 onMediaError={(block) => onError(`${block.id}: ${t("Could not load popup media")}`)}
               />
-              {runtime.loaded.geoMap && (geoEditing || (!mapEditing || preview)) ? (
+              {runtime.loaded.geoMap && mapAppearance?.mapVisible !== false && (geoEditing || (!mapEditing || preview)) ? (
                 <PanoGeoMapOverlay
                   geoMap={runtime.loaded.geoMap}
+                  contentStyles={project.contentStyles}
+                  device={appearanceDevice}
                   sources={options.geoMapSources ?? []}
                   activeSceneId={activeId}
                   sceneTitles={sceneTitles}
@@ -777,14 +888,26 @@ export function EditorViewer({
                   onSourceChange={onGeoSourceChange}
                   emptyLabel={geoMapEmptyLabel}
                   onSelectScene={geoEditing ? undefined : onActive}
-                  editorSurface={!preview}
-                  anchor={!geoEditing && runtime.loaded.map && !runtime.loaded.geoMap.presentation?.anchor ? { align: "top-right" } : undefined}
+                  editorSurface={!preview && !appearancePreview}
+                  presentation={mapAppearance?.mapPresentation} width={mapAppearance?.mapWidth} height={mapAppearance?.mapHeight}
+                  anchor={mapAppearance?.mapAnchor ? { align: mapAppearance.mapAnchor }
+                    : !geoEditing && displayedMap && !runtime.loaded.geoMap.presentation?.anchor ? { align: "top-right" } : undefined}
                   translate={t}
                 />
               ) : null}
-              {runtime.loaded.map && !geoEditing ? (
+              {displayedMap && !geoEditing && mapAppearance?.mapVisible !== false ? (
                 <PanoMapOverlay
-                  map={runtime.loaded.map}
+                  key={mapAppearance ? `appearance-map-${mapAppearance.mapExpanded}` : undefined}
+                  map={displayedMap}
+                  contentStyles={project.contentStyles}
+                  device={appearanceDevice}
+                  presentation={mapAppearance?.mapPresentation}
+                  anchor={mapAppearance?.mapAnchor ? { align: mapAppearance.mapAnchor } : undefined}
+                  width={mapAppearance?.mapPresentation === "dialog" ? undefined : mapAppearance?.mapWidth}
+                  height={mapAppearance?.mapPresentation === "dialog" ? undefined : mapAppearance?.mapHeight}
+                  dialogWidth={mapAppearance?.mapWidth} dialogHeight={mapAppearance?.mapHeight}
+                  defaultCollapsed={mapAppearance?.mapExpanded === false}
+                  showCollapseControl={mapAppearance?.mapExpanded === undefined ? undefined : true}
                   activeSceneId={activeId}
                   openLabel={t("Map")}
                   closeLabel={t("Close")}
@@ -796,7 +919,7 @@ export function EditorViewer({
                   onSelectedSpotIdChange={(id) => {
                     onSelectedMapSpotIdChange?.(id);
                     if (id) {
-                      const spot = runtime.loaded.map?.spots.find((entry) => entry.id === id);
+                      const spot = displayedMap.spots.find((entry) => entry.id === id);
                       if (spot) onActive(spot.sceneId);
                     }
                   }}

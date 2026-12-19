@@ -2643,3 +2643,7 @@
   outline-offset: 2px;
 }
 
+.pano-tour-controls progress {
+  inline-size: clamp(34px, 12vw, 88px);
+  accent-color: var(--pano-tour-accent, #75cbd3);
+}

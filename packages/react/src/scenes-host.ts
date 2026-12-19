@@ -25,6 +25,7 @@ export type GuidedTourController = {
   getSnapshot: () => GuidedTourSnapshot;
   subscribe: (onStoreChange: () => void) => () => void;
   start: () => void;
+  selectStep?: (index: number) => void;
   pause: () => void;
   resume: () => void;
   stop: () => void;

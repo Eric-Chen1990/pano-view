@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   loadPanoProject,
+  isPopupMediaBlock,
   parsePanoProject,
   resolveProjectHotspotAssets,
   type PanoProjectDefinition,
@@ -600,7 +601,7 @@ test("shared and unused popup media are packaged once and reopen with the origin
   local.dispose();
   for (const popup of saved.popups!) {
     const loaded = resolveProjectPopupAssets(popup, "https://pano-editor.invalid/", (path, context) => reopened.resolveFrom(path, context, "https://pano-editor.invalid/"));
-    for (const block of loaded.blocks) if (block.type !== "text") assert.match(block.src, /^blob:/);
+    for (const block of loaded.blocks) if (isPopupMediaBlock(block)) assert.match(block.src, /^blob:/);
   }
   reopened.dispose();
 });
@@ -755,4 +756,30 @@ test("sphere and video project sources are not packaged as tiles", async () => {
     /Cannot package video scene/,
   );
   local.dispose();
+});
+
+test("an empty authoring project can be saved, migrated and reopened", async () => {
+  const empty: PanoProjectDefinition = {
+    schemaVersion: 1,
+    title: "Venue template",
+    scenes: [],
+    hotspotSizing: { targetSizePx: 48 },
+    skin: { template: "simple-light" },
+    assetLibrary: [{ id: "extra", name: "Notes", path: "notes.txt", kind: "document", folder: "Drafts" }],
+  };
+  const local = new LocalFiles([file("notes.txt", "unpublished notes", "text/plain")]);
+  const output = await buildProjectPackage(empty, { local, signal: signal() });
+  const archive = unzipSync(new Uint8Array(await output.arrayBuffer()));
+  const reopened = new LocalFiles(Object.entries(archive).map(([path, contents]) => file(path, contents)));
+  const restored = await reopened.project();
+  assert.ok(restored?.assetLibrary?.[0]);
+  const [asset] = restored.assetLibrary;
+  assert.equal(strFromU8(archive[asset!.path]!), "unpublished notes");
+  assert.deepEqual(restored, {
+    ...empty,
+    schemaVersion: 2,
+    initialSceneId: undefined,
+    assetLibrary: [{ ...empty.assetLibrary![0], path: asset!.path }],
+  });
+  await assert.rejects(buildProjectPackage(empty, { signal: signal(), includePlayer: true }), /nonempty/);
 });

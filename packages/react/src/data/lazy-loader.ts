@@ -224,8 +224,12 @@ export function mountLazyProject(
     loadOptions: LoadLazySceneOptions = {},
   ): Promise<LoadedProjectScene> => {
     const priority = loadOptions.priority ?? "foreground";
-    aborted(loadOptions.signal);
-    aborted(options.requestInit?.signal);
+    try {
+      aborted(loadOptions.signal);
+      aborted(options.requestInit?.signal);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const cached = cache.get(id);
     if (cached) {
       touch(id, cached.scene);

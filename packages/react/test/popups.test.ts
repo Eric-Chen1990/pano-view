@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadPanoProject, parsePanoProject, resolveProjectPopupAssets, type PanoProjectDefinition } from "../src/data";
+import { loadPanoProject, parsePanoProject, resolveContentPopup, resolvePlayerAppearance, resolveProjectPopupAssets, type PanoProjectDefinition } from "../src/data";
 import { handleProjectHotspotClick } from "../src/project-scenes";
 
 const project: PanoProjectDefinition = {
@@ -16,6 +16,44 @@ const project: PanoProjectDefinition = {
     { id: "audio", type: "audio", src: "media/audio.mp3" },
   ] }],
 };
+
+test("v2 gallery, scene links, and per-device styles load through eager and lazy projects", async () => {
+  const input: PanoProjectDefinition = {
+    ...project, schemaVersion: 2,
+    contentStyles: [{ id: "exhibit", name: "Exhibit", target: "popup", values: { width: 640 }, devices: { phone: { width: 420 } } }],
+    popups: [{
+      id: "story", title: "Exhibit", styleId: "exhibit", appearance: { width: 500 },
+      devices: { tablet: { layout: "media-left" }, phone: { presentation: "drawer" } },
+      blocks: [
+        { id: "gallery", type: "gallery", images: [{ src: "media/exhibit.jpg", alt: "Exhibit" }] },
+        { id: "learn", type: "richText", text: "**About the exhibit**" },
+        { id: "next", type: "button", label: "Return to entrance", target: { kind: "scene", sceneId: "room" } },
+      ],
+    }],
+    player: { defaultFov: 82, logo: "brand.png", appearance: { toolbar: true, panelOpacity: 0.9 },
+      devices: { phone: { toolbar: false, panelOpacity: 0, buttons: [] } } },
+    scenes: project.scenes.map((scene) => ({ ...scene, initialView: { yaw: 20 }, playback: { audio: "room.mp3", autoRotate: false } })),
+  };
+  const options = { baseUrl: "https://cdn.test/tours/museum/" } as const;
+  const eager = await loadPanoProject(input, options);
+  const lazy = await loadPanoProject(input, { ...options, mode: "lazy" });
+  assert.deepEqual(eager.popups, lazy.popups);
+  const popup = eager.popups![0]!;
+  const gallery = popup.blocks[0]!;
+  assert.equal(gallery.type === "gallery" && gallery.images[0]?.src, "https://cdn.test/tours/museum/media/exhibit.jpg");
+  assert.deepEqual(resolveContentPopup(popup, eager.contentStyles, "phone"), { width: 500, presentation: "drawer" });
+  assert.equal(resolveContentPopup(popup, eager.contentStyles, "tablet").layout, "media-left");
+  assert.equal(eager.player?.logo, "https://cdn.test/tours/museum/brand.png");
+  assert.deepEqual(resolvePlayerAppearance(eager.player, "phone"), { toolbar: false, panelOpacity: 0, buttons: [] });
+  assert.deepEqual(await lazy.loadScene("room"), eager.scenes[0]);
+  assert.equal(eager.scenes[0]?.initialView?.fov, 82);
+  assert.equal(eager.scenes[0]?.playback?.audio, "https://cdn.test/tours/museum/room.mp3");
+
+  const wrongTarget = structuredClone(input);
+  wrongTarget.popups![0]!.blocks[2] = { id: "next", type: "button", label: "Next", target: { kind: "scene", sceneId: "missing" } };
+  assert.throws(() => parsePanoProject(wrongTarget), /Popup button scene does not exist/);
+  await assert.rejects(loadPanoProject(wrongTarget, { ...options, mode: "lazy" }), /Popup button scene does not exist/);
+});
 
 test("shared popup parsing retains content, validates IDs and references, and accepts authoring drafts only explicitly", () => {
   const parsed = parsePanoProject(project);

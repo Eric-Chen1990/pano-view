@@ -33,7 +33,7 @@ export type EditorDialogState =
   | { kind: "source"; replace?: string; url: string; root: string }
   | { kind: "delete"; target: "scene"; id: string; title: string; hotspotCount: number }
   | { kind: "delete"; target: "hotspot"; id: string; sceneId: string; title: string; sceneTitle: string }
-  | { kind: "delete"; target: "map" | "geoMap"; title: string; spotCount: number }
+  | { kind: "delete"; target: "map" | "geoMap"; floorId?: string; removeFloor?: boolean; title: string; spotCount: number }
   | { kind: "exportSite"; impacts: readonly SiteExportImpact[] };
 
 export function EditorDialog({
@@ -138,7 +138,7 @@ export function EditorDialog({
                       : dialog.target === "hotspot"
                         ? "Delete hotspot?"
                         : dialog.target === "map"
-                          ? "Remove floor plan?"
+                          ? dialog.removeFloor ? "Delete floor?" : "Remove floor plan?"
                           : "Remove online map?"
                     : "Scene source",
           )}
@@ -367,14 +367,16 @@ export function EditorDialog({
                 <p>{t("This removes only this hotspot from its scene. You can undo the deletion.")}</p>
               </> : <>
                 <p>{t(dialog.target === "map"
-                  ? "This removes the floor plan and all of its spots. You can undo the deletion."
+                  ? dialog.removeFloor
+                    ? "Scenes on this floor will return to the overview. You can undo the deletion."
+                    : "This removes the floor plan and all of its spots. You can undo the deletion."
                   : "This removes the online map and all of its points. You can undo the deletion.")}</p>
                 <p>{t("spots")}: {dialog.spotCount}</p>
               </>}
             </div>
           ) : dialog.kind === "exportSite" ? (
             <div className="pne-delete-details" id={`${helpId}-export-site`}>
-              <p>{t("These host-owned features stay in the project data, but the standalone player cannot run them:")}</p>
+              <p>{t("Some features require deployment settings or a host application.")}</p>
               <ul className="pne-export-site-impacts">
                 {dialog.impacts.map((impact) => (
                   <li
@@ -386,7 +388,7 @@ export function EditorDialog({
                   >
                     {impact.kind === "geoMap"
                       ? t(
-                          "Online map points stay in the project, but basemap providers are not included. The standalone player hides the online map.",
+                          "Online map points stay in the project. Add map-sources.json at deployment to enable the online map.",
                         )
                       : `${impact.scene} / ${impact.hotspot} / ${t(
                           impact.trigger === "click"
@@ -469,7 +471,7 @@ export function EditorDialog({
                   : dialog.target === "hotspot"
                     ? "Delete hotspot"
                     : dialog.target === "map"
-                      ? "Remove floor plan"
+                      ? dialog.removeFloor ? "Delete floor" : "Remove floor plan"
                       : "Remove online map"
                 : dialog.kind === "exportSite"
                 ? "Export static site"
