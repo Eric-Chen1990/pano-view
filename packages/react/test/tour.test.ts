@@ -8,6 +8,9 @@ import {
 import { guidedTourSceneReady } from "../src/tour/driver";
 import {
   hotspotActiveAt,
+  idleHotspotTiming,
+  resolvedHotspotTransitions,
+  sampleHotspotTiming,
   tourHotspotRange,
   parseHotspotTimeRange,
   parsePanoTour,
@@ -49,6 +52,41 @@ test("timed hotspots use a half-open range and ignore reverse jumps outside it",
   assert.equal(hotspotActiveAt(range, 3), false);
   assert.equal(hotspotActiveAt(range, 0.5), false);
   assert.throws(() => parseHotspotTimeRange({ start: 3, end: 1 }), /after start/);
+});
+
+test("hotspot transitions stay inside the range and restore the same sample when time moves backward", () => {
+  const range = parseHotspotTimeRange({
+    start: 4,
+    end: 6,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "scale", duration: 0.3 },
+  });
+  assert.deepEqual(range, {
+    start: 4,
+    end: 6,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "scale", duration: 0.3 },
+  });
+  assert.equal(sampleHotspotTiming(range, 4).opacity, 0);
+  assert.equal(Math.abs(sampleHotspotTiming(range, 4.15).opacity - 0.5) < 1e-9, true);
+  assert.equal(sampleHotspotTiming(range, 4.31).opacity, 1);
+  assert.equal(sampleHotspotTiming(range, 5.69).opacity, 1);
+  assert.equal(Math.abs(sampleHotspotTiming(range, 5.85).opacity - 0.5) < 1e-9, true);
+  assert.equal(sampleHotspotTiming(range, 5.85).scale < 1, true);
+  assert.equal(sampleHotspotTiming(range, 5.85, { reducedMotion: true }).scale, 1);
+  assert.equal(sampleHotspotTiming(range, 6).active, false);
+  assert.equal(sampleHotspotTiming(range, 4.15).opacity, sampleHotspotTiming(range, 4.15).opacity);
+  const short = parseHotspotTimeRange({
+    start: 0,
+    end: 0.4,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "fade", duration: 0.3 },
+  });
+  assert.equal(resolvedHotspotTransitions(short!).shortened, true);
+  assert.equal(resolvedHotspotTransitions(short!).enter, 0.2);
+  assert.equal(idleHotspotTiming(range, 0).active, false);
+  assert.equal(idleHotspotTiming({ start: 0, end: 2, enter: { effect: "fade", duration: 0.3 } }, 0).opacity, 1);
+  assert.throws(() => parseHotspotTimeRange({ start: 1, end: 2, enter: { effect: "spin", duration: 0.3 } }), /none, fade, or scale/);
 });
 
 test("a static clock does not advance while paused", () => {

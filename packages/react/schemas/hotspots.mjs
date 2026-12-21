@@ -26,8 +26,25 @@ const base = object({
   cursor: string,
   renderOrder: number,
   timeRange: {
-    ...object({ start: nonnegative, end: positive }, ["start", "end"]),
-    description: "Show this hotspot while scene time is in [start, end). Times are seconds.",
+    ...object({
+      start: nonnegative,
+      end: positive,
+      enter: {
+        ...object({
+          effect: choice("none", "fade", "scale"),
+          duration: nonnegative,
+        }, ["effect", "duration"]),
+        description: "How the hotspot appears at the start of the range. Duration is seconds.",
+      },
+      exit: {
+        ...object({
+          effect: choice("none", "fade", "scale"),
+          duration: nonnegative,
+        }, ["effect", "duration"]),
+        description: "How the hotspot disappears before the exclusive end. Duration is seconds.",
+      },
+    }, ["start", "end"]),
+    description: "Show this hotspot while scene time is in [start, end). Times are seconds. Optional enter and exit transitions stay inside the range.",
   },
   action: { ...ref("Action"), description: "Legacy click fallback. Prefer events.click." },
   events: object({ click: ref("Action"), pointerenter: ref("Action"), pointerleave: ref("Action") }),

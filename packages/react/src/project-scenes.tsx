@@ -705,7 +705,7 @@ export function ProjectScenes({
           entries
             .get(scene.id)
             ?.hotspots.map((hotspot) => resolveContentHotspot(hotspot, project.contentStyles, layoutDevice)).map((hotspot) => (
-              <TimedHotspot key={`${scene.id}:${hotspot.id}`} sceneId={scene.id} hotspotId={hotspot.id} range={hotspot.timeRange}>
+              <TimedHotspot key={`${scene.id}:${hotspot.id}`} sceneId={scene.id} hotspotId={hotspot.id} hotspotType={hotspot.type} range={hotspot.timeRange}>
               <ProjectHotspot
                 hotspot={hotspot}
                 sceneId={scene.id}

@@ -138,7 +138,12 @@ const definitions = {
     camera: array(keyframe),
     hotspotTimes: array(object({
       hotspotId: nonblank,
-      range: { anyOf: [object({ start: nonnegative, end: positive }, ["start", "end"]), { type: "null" }] },
+      range: { anyOf: [object({
+        start: nonnegative,
+        end: positive,
+        enter: object({ effect: choice("none", "fade", "scale"), duration: nonnegative }, ["effect", "duration"]),
+        exit: object({ effect: choice("none", "fade", "scale"), duration: nonnegative }, ["effect", "duration"]),
+      }, ["start", "end"]), { type: "null" }] },
     }, ["hotspotId", "range"])),
     transition: choice("none", "crossfade", "dissolve", "blackout", "zoom"),
   }, ["sceneId"]),

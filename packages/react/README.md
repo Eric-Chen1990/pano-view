@@ -2059,7 +2059,7 @@ The incoming video prepares its poster and does not take the shared video contro
 or play audio until the transition can draw it. `project.json` can point `source` at `viewer.json`, or set
 `type` to `sphere` or `video` directly. An optional `timeline` holds `yaw`, `pitch`,
 and `fov` keyframes in seconds. A hotspot `timeRange` of `[start, end)` shows it only
-inside that interval. `tour.steps` is the explicit scene order. Static steps need a
+inside that interval. Optional `enter` and `exit` can fade, or scale and fade, inside that same interval. Missing transitions keep the previous instant show and hide. `tour.steps` is the explicit scene order. Static steps need a
 `duration`; a video step plays to the end unless `duration` ends it early. Dragging or
 zooming pauses the tour and the current video. Changing scenes manually leaves the
 tour. In VR the tour keeps moving the timeline but does not rewrite the headset pose.

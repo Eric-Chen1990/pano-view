@@ -1292,7 +1292,7 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
           type: "graphic" as const,
           position: { yaw: 0, pitch: 0 },
           graphic: { kind: "arrow" as const },
-          timeRange: { start: 1, end: 3 },
+          timeRange: { start: 1, end: 3, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.4 } },
         }],
       },
       { id: "tiles", source: { viewerConfig: cube, baseUrl: "cube/" } },
@@ -1309,6 +1309,8 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
   assert.equal(validateProjectSchema(definition), true, JSON.stringify(validateProjectSchema.errors));
   const parsed = parsePanoProject(definition);
   assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.end, 3);
+  assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.enter?.duration, 0.3);
+  assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.exit?.effect, "fade");
   assert.throws(() => parsePanoProject({
     ...definition,
     tour: { steps: [{ sceneId: "tiles" }] },

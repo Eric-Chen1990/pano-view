@@ -27,13 +27,17 @@ import {
   resetTourStep,
   sceneStepLimit,
   setHotspotTimeRange,
+  setTourHotspotTimeRange,
   setSceneKeyframe,
   setTourKeyframe,
   setTourStepDuration,
 } from "../src/tour-document";
 import {
+  dragTourTime,
   locateTourTime,
+  parseTimelineClock,
   rehearsalHotspotVisible,
+  roundTourTime,
   scheduleTour,
   snapTourTime,
   tourTimeAt,
@@ -388,4 +392,50 @@ test("a branch custom action is listed for the standalone site and the zip keeps
   assert.equal(saved.scenes[0]?.hotspots?.[0]?.events?.click?.type, "branch");
   assert.deepEqual(packed, before);
   local.dispose();
+});
+
+test("moving a timed hotspot keeps its transitions, and a repeated visit can override them", () => {
+  const original = project();
+  const faded = readDocument(setHotspotTimeRange(original, "entrance", "note", {
+    start: 2, end: 5, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.3 },
+  }));
+  const moved = readDocument(setHotspotTimeRange(faded, "entrance", "note", {
+    ...faded.scenes[0]!.hotspots![0]!.timeRange!,
+    start: 2.5,
+    end: 5.5,
+  }));
+  assert.deepEqual(moved.scenes[0]?.hotspots?.[0]?.timeRange, {
+    start: 2.5, end: 5.5, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.3 },
+  });
+  const locked = setHotspotTimeRange({
+    ...original,
+    scenes: original.scenes.map((scene) => scene.id === "entrance" ? {
+      ...scene,
+      hotspots: scene.hotspots?.map((hotspot) => hotspot.id === "note" ? { ...hotspot, locked: true } : hotspot),
+    } : scene),
+  }, "entrance", "note", { start: 0, end: 1 });
+  assert.equal(locked.scenes[0]?.hotspots?.[0]?.timeRange?.start, 2);
+  const repeated: PanoProjectDefinition = {
+    schemaVersion: 2,
+    scenes: [{ id: "hall", source, hotspots: [{ id: "note", type: "text", text: "Note", ...point, timeRange: { start: 1, end: 3, enter: { effect: "fade", duration: 0.3 } } }] }],
+    tour: { steps: [{ sceneId: "hall", duration: 8 }, { sceneId: "hall", duration: 5 }] },
+  };
+  const overridden = readDocument(setTourHotspotTimeRange(repeated, 1, "hall", "note", {
+    start: 0, end: 2, exit: { effect: "scale", duration: 0.4 },
+  }));
+  assert.equal(overridden.scenes[0]?.hotspots?.[0]?.timeRange?.start, 1);
+  assert.deepEqual(overridden.tour?.steps[1]?.hotspotTimes?.[0]?.range, {
+    start: 0, end: 2, exit: { effect: "scale", duration: 0.4 },
+  });
+  assert.equal(parseTimelineClock("0:4.0"), 4);
+  assert.equal(snapTourTime(4.04, [4], 0.08), 4);
+  assert.equal(dragTourTime(4, 5, 48), 4.1);
+  let stepped = 4;
+  for (let index = 0; index < 5; index += 1) stepped = roundTourTime(stepped + 1 / 48);
+  assert.equal(stepped, 4);
+  const history = new DocumentHistory(faded);
+  history.begin();
+  history.commit(moved);
+  history.end();
+  assert.equal(history.undo().scenes[0]?.hotspots?.[0]?.timeRange?.start, 2);
 });

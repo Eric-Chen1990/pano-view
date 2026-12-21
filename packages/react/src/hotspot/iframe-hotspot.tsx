@@ -4,6 +4,7 @@ import { DoubleSide } from "three";
 import { useCompareSplitView } from "../compare/view";
 import { PanoHtml } from "../webvr/stereo-html";
 import { HotspotAnchor } from "./hotspot-anchor";
+import { timedOpacity, useHotspotTiming } from "./timing-presentation";
 import {
   acceptsHotspotPointerEvents,
   type HotspotCommonProps,
@@ -89,17 +90,18 @@ export function IframeHotspot({
 }: IframeHotspotProps) {
   const { cssWidth, cssHeight } = iframeCssSize(width, height);
   const iframeTitle = title ?? anchorProps.ariaLabel;
+  const timing = useHotspotTiming();
   const acceptsPointer = acceptsHotspotPointerEvents(
     interactive,
     pointerEvents,
-  );
+  ) && timing.opacity > 0;
 
   const splitView = useCompareSplitView();
   const contentPointerEvents = acceptsPointer && pointerPolicy === "content" ? "auto" : "none";
   const style = {
     background: background ?? "transparent",
     height: cssHeight,
-    opacity: clampOpacity(opacity),
+    opacity: timedOpacity(clampOpacity(opacity), timing.opacity),
     overflow: "hidden",
     width: cssWidth,
   } as const;

@@ -1307,6 +1307,23 @@ const zh: Record<string, string> = {
   "Camera keyframes move the view while this scene plays.": "镜头关键帧会在该场景播放时移动视角。",
   "Context menu": "快捷菜单",
   Rehearsal: "预演",
+  "Playhead time": "播放头时间",
+  "Scene time": "场景时间",
+  Shortened: "已缩短",
+  Locked: "已锁定",
+  "Scene default": "场景默认",
+  "Set start to playhead": "将开始设为当前时间",
+  "Set end to playhead": "将结束设为当前时间",
+  "Preview this range": "预演此段",
+  Enter: "入场",
+  Exit: "退场",
+  Effect: "效果",
+  "Fade in": "淡入",
+  "Fade out": "淡出",
+  "Scale and fade in": "缩放并淡入",
+  "Scale and fade out": "缩放并淡出",
+  "Duration (seconds)": "时长（秒）",
+  "Enter and exit are longer than this range. Playback shortens them until the range is longer.": "入场和退场长于当前区间。播放时会先缩短，区间拉长后恢复原设置。",
 };
 export type Translate = (text: string) => string;
 export function translator(locale: "en" | "zh-CN"): Translate {

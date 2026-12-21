@@ -13,7 +13,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { PanoViewerHandle, PanoViewerState } from "@ericchen1990/pano-view";
-import type { PanoProjectDefinition, PanoSceneKeyframe } from "@ericchen1990/pano-view/data";
+import {
+  DEFAULT_HOTSPOT_TRANSITION_DURATION,
+  resolvedHotspotTransitions,
+  type PanoHotspotTimeRange,
+  type PanoHotspotTransition,
+  type PanoProjectDefinition,
+  type PanoSceneKeyframe,
+} from "@ericchen1990/pano-view/data";
 import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
 import { ConceptHelp, useEditorOverlay } from "./field-help";
 import { IconChevron, IconFit, IconMore, IconPause, IconPlay, IconZoomIn, IconZoomOut } from "./icons";
@@ -25,6 +32,7 @@ import {
   removeTourKeyframe,
   removeTourStep,
   reorderTourStep,
+  hotspotTimingScope,
   resolvedStepCamera,
   resolvedStepHotspotRange,
   setTourHotspotTimeRange,
@@ -33,8 +41,10 @@ import {
   stepContentEnd,
 } from "./tour-document";
 import {
+  dragTourTime,
   emptyRehearsal,
   locateTourTime,
+  parseTimelineClock,
   roundTourTime,
   scheduleTour,
   snapTourTime,
@@ -67,7 +77,7 @@ type Drag =
   | { kind: "move"; pointerId: number; index: number; originX: number; insert: number; moved: boolean }
   | { kind: "resize"; pointerId: number; index: number; originX: number; duration: number; draft: number; video: boolean }
   | { kind: "keyframe"; pointerId: number; sceneId: string; origin: number; time: number }
-  | { kind: "hotspot"; pointerId: number; sceneId: string; hotspotId: string; edge: "move" | "start" | "end"; originX: number; start: number; end: number };
+  | { kind: "hotspot"; pointerId: number; sceneId: string; hotspotId: string; edge: "move" | "start" | "end" | "enter" | "exit"; originX: number; originStart: number; originEnd: number; start: number; end: number; enter?: PanoHotspotTransition; exit?: PanoHotspotTransition; moved: boolean };
 
 type ClipView = (ScheduledClip & { pending: false }) | (UnscheduledClip & { start?: undefined });
 
@@ -103,7 +113,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   onBegin: () => void;
   onEnd: () => void;
   onActivateScene: (sceneId: string) => void;
-  onSelectHotspot: (sceneId: string, hotspotId: string) => void;
+  onSelectHotspot: (sceneId: string, hotspotId: string, options?: { revealInspector?: boolean }) => void;
   onSelectionChange: (selection: TimelineSelection | undefined) => void;
   getView: () => PanoViewerState | undefined;
   t: Translate;
@@ -116,6 +126,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   rehearsalRef,
   viewerRef,
   onChange,
+  onBegin,
   onEnd,
   onActivateScene,
   onSelectHotspot,
@@ -148,6 +159,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const [pickerBox, setPickerBox] = useState({ left: 0, top: 0, width: 220, maxHeight: 240 });
   const [menu, setMenu] = useState<MenuState>();
   const [overflowOpen, setOverflowOpen] = useState(false);
+  const [clockDraft, setClockDraft] = useState<string>();
+  const [snapAt, setSnapAt] = useState<number>();
+  const [previewStop, setPreviewStop] = useState<number>();
+  const fitted = useRef(false);
+  const userZoomed = useRef(false);
   const dragRef = useRef<Drag | undefined>(undefined);
   const keyboardRef = useRef<{ index: number; insert: number } | undefined>(undefined);
   const steps = project.tour?.steps ?? [];
@@ -204,6 +220,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     t,
     viewerRef,
     onChange,
+    onBegin,
     onEnd,
     onActivateScene,
     onSelectHotspot,
@@ -211,7 +228,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   });
   api.current = {
     time, playing, open, pps, hasTour, schedule, localSpan, detailOrigin, project, activeSceneId, suspended, hidden, t,
-    viewerRef, onChange, onEnd, onActivateScene, onSelectHotspot, onSelectionChange,
+    viewerRef, onChange, onBegin, onEnd, onActivateScene, onSelectHotspot, onSelectionChange,
   };
 
   const choose = (next: TimelineSelection | undefined) => {
@@ -255,6 +272,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const commitTime = (next: number, applyView: boolean, bump = false) => {
     const clamped = clampPlayhead(next);
     api.current.time = clamped;
+    setClockDraft(undefined);
     setTime(clamped);
     writeFrame(applyView, bump, api.current.playing);
   };
@@ -277,8 +295,9 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     const location = current.hasTour ? locateTourTime(current.schedule, current.time) : undefined;
     const sameScene = !current.hasTour || location?.sceneId === sceneId;
     const start = roundTourTime(sameScene ? (location?.localTime ?? current.time) : 0);
-    current.onEnd();
+    current.onBegin();
     current.onChange(setTourHotspotTimeRange(current.project, sameScene ? location?.index : undefined, sceneId, hotspotId, { start, end: roundTourTime(start + 2) }));
+    current.onEnd();
     current.onSelectHotspot(sceneId, hotspotId);
     setOpen(true);
     setHotspotsOpen(true);
@@ -381,8 +400,15 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       if (!current.hasTour) {
         const next = Math.min(current.localSpan, current.time + delta);
         current.time = next;
+        setClockDraft(undefined);
         setTime(next);
         writeFrame(true, false, true);
+        scrollInto(scrollRef.current, LANE + next * current.pps);
+        if (previewStop !== undefined && next >= previewStop) {
+          pause();
+          setPreviewStop(undefined);
+          return;
+        }
         if (next >= current.localSpan) pause();
         else frameId = requestAnimationFrame(tick);
         return;
@@ -437,13 +463,20 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         return;
       }
       current.time = next;
+      setClockDraft(undefined);
       setTime(next);
       writeFrame(true, false, true);
+      scrollInto(scrollRef.current, LANE + next * current.pps);
+      if (previewStop !== undefined && next >= previewStop) {
+        pause();
+        setPreviewStop(undefined);
+        return;
+      }
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [playing]);
+  }, [playing, previewStop]);
 
   useEffect(() => {
     const move = (event: PointerEvent) => {
@@ -454,8 +487,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       if (!canvas) return;
       const localX = trackLocalX(event.clientX, canvas);
       if (drag.kind === "playhead") {
-        const raw = snapTourTime(localX / current.pps, boundaries(current.schedule, current.project), Math.max(0.08, 8 / current.pps));
-        current.time = Math.min(Math.max(0, raw), current.hasTour ? current.schedule.knownDuration : current.localSpan);
+        const rawTime = localX / current.pps;
+        const snapped = event.altKey ? roundTourTime(rawTime) : snapTourTime(rawTime, playheadSnapPoints(current), Math.max(0.08, 8 / current.pps));
+        current.time = Math.min(Math.max(0, snapped), current.hasTour ? current.schedule.knownDuration : current.localSpan);
+        setSnapAt(event.altKey || snapped === roundTourTime(rawTime) ? undefined : current.time);
+        setClockDraft(undefined);
         setTime(current.time);
         writeFrame(true, false, false);
         scrollInto(scrollRef.current, LANE + current.time * current.pps);
@@ -484,19 +520,40 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         setPreview({ ...drag });
         return;
       }
-      const seconds = (event.clientX - drag.originX) / current.pps;
+      const pixelDelta = event.clientX - drag.originX;
       const minimum = 0.1;
+      const threshold = Math.max(0.08, 8 / current.pps);
+      const points = event.altKey ? [] : hotspotSnapPoints(current, drag.hotspotId);
+      const snap = (origin: number) => {
+        const next = dragTourTime(origin, pixelDelta, current.pps);
+        return event.altKey ? next : snapTourTime(next, points, threshold);
+      };
+      drag.moved = drag.moved || Math.abs(pixelDelta) >= 2;
       if (drag.edge === "move") {
-        const length = drag.end - drag.start;
-        const start = Math.max(0, roundTourTime(drag.start + seconds));
+        const length = drag.originEnd - drag.originStart;
+        const start = Math.max(0, snap(drag.originStart));
         drag.start = start;
         drag.end = roundTourTime(start + length);
+        setSnapAt(nearPoint(points, start) ? current.detailOrigin + start : undefined);
       } else if (drag.edge === "start") {
-        drag.start = roundTourTime(Math.max(0, Math.min(drag.end - minimum, drag.start + seconds)));
+        drag.start = Math.max(0, Math.min(drag.originEnd - minimum, snap(drag.originStart)));
+        drag.end = drag.originEnd;
+        setSnapAt(nearPoint(points, drag.start) ? current.detailOrigin + drag.start : undefined);
+      } else if (drag.edge === "end") {
+        drag.start = drag.originStart;
+        drag.end = Math.max(drag.originStart + minimum, snap(drag.originEnd));
+        setSnapAt(nearPoint(points, drag.end) ? current.detailOrigin + drag.end : undefined);
+      } else if (drag.edge === "enter") {
+        const duration = Math.max(0, Math.min(drag.originEnd - drag.originStart, roundTourTime(snap(drag.originStart) - drag.originStart)));
+        drag.enter = duration > 0 ? { effect: drag.enter?.effect ?? "fade", duration } : undefined;
+        drag.start = drag.originStart;
+        drag.end = drag.originEnd;
       } else {
-        drag.end = roundTourTime(Math.max(drag.start + minimum, drag.end + seconds));
+        const duration = Math.max(0, Math.min(drag.originEnd - drag.originStart, roundTourTime(drag.originEnd - snap(drag.originEnd))));
+        drag.exit = duration > 0 ? { effect: drag.exit?.effect ?? "fade", duration } : undefined;
+        drag.start = drag.originStart;
+        drag.end = drag.originEnd;
       }
-      drag.originX = event.clientX;
       setPreview({ ...drag });
     };
     const finish = (event: PointerEvent) => {
@@ -504,6 +561,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = undefined;
       setPreview(undefined);
+      setSnapAt(undefined);
       const current = api.current;
       current.onEnd();
       if (drag.kind === "playhead") {
@@ -536,15 +594,15 @@ export const TourTimeline = forwardRef<TimelineHandle, {
         current.onSelectionChange(next);
         return;
       }
-      current.onChange(setTourHotspotTimeRange(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId, drag.hotspotId, {
-        start: roundTourTime(drag.start),
-        end: roundTourTime(drag.end),
-      }));
+      if (!drag.moved) return;
+      current.onChange(setTourHotspotTimeRange(current.project, locateTourTime(current.schedule, current.time)?.index, drag.sceneId, drag.hotspotId, rangeWithTransitions(drag)));
     };
     const cancel = () => {
       if (!dragRef.current) return;
       dragRef.current = undefined;
       setPreview(undefined);
+      setSnapAt(undefined);
+      api.current.onEnd();
       setAnnouncement(api.current.t("Reordering cancelled."));
     };
     const key = (event: KeyboardEvent) => {
@@ -618,6 +676,14 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   }, [overlay, pickerOpen, hotspotQuery, filteredUntimed.length]);
 
   useLayoutEffect(() => {
+    if (!open || hidden || fitted.current || userZoomed.current) return;
+    const width = (scrollRef.current?.clientWidth ?? 0) - LANE - 16;
+    if (width <= 0) return;
+    setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
+    fitted.current = true;
+  }, [open, hidden, trackSpan]);
+
+  useLayoutEffect(() => {
     if (!revealTiming || !open || hidden || !hotspotsOpen) return;
     const scroll = scrollRef.current;
     const canvas = canvasRef.current;
@@ -667,8 +733,48 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     choose(undefined);
   };
   const clearTiming = (sceneId: string, hotspotId: string) => {
-    onEnd();
+    onBegin();
     onChange(setTourHotspotTimeRange(project, focus?.index, sceneId, hotspotId, undefined));
+    onEnd();
+  };
+  const setSelectedEdge = (edge: "start" | "end") => {
+    if (!detailScene || !selectedHotspotId) return;
+    const range = hotspotRange(selectedHotspotId);
+    if (!range) return;
+    const local = focus && located ? located.localTime : time;
+    const next = edge === "start"
+      ? { ...range, start: roundTourTime(Math.max(0, Math.min(range.end - 0.1, local))) }
+      : { ...range, end: roundTourTime(Math.max(range.start + 0.1, local)) };
+    onBegin();
+    onChange(setTourHotspotTimeRange(project, focus?.index, detailScene.id, selectedHotspotId, next));
+    onEnd();
+  };
+  const previewSelectedRange = () => {
+    if (!selectedHotspotId) return;
+    const range = hotspotRange(selectedHotspotId);
+    if (!range) return;
+    const lead = Math.max(0.2, range.enter?.duration ?? 0);
+    const startLocal = Math.max(0, range.start - lead);
+    const stopLocal = range.end + 0.15;
+    const start = hasTour && focus ? focus.start + startLocal : startLocal;
+    const stop = hasTour && focus ? Math.min(focus.start + (focus.duration ?? stopLocal), focus.start + stopLocal) : stopLocal;
+    commitTime(start, true, true);
+    setPreviewStop(stop);
+    restartIfEnded();
+    setPlaying(true);
+  };
+  const zoomAround = (factor: number, clientX?: number) => {
+    userZoomed.current = true;
+    const scroll = scrollRef.current;
+    const next = Math.max(16, Math.min(240, pps * factor));
+    const anchorTime = clientX !== undefined && canvasRef.current
+      ? Math.max(0, trackLocalX(clientX, canvasRef.current) / pps)
+      : time;
+    setPps(next);
+    if (scroll) {
+      const viewX = clientX !== undefined ? clientX - scroll.getBoundingClientRect().left : LANE + (time * pps) - scroll.scrollLeft;
+      scroll.scrollLeft = Math.max(0, LANE + anchorTime * next - viewX);
+    }
   };
 
   if (hidden) return null;
@@ -734,6 +840,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             data-tip={`${t(playing ? "Pause" : "Play")} (Space)`}
             disabled={!activeScene && !hasTour}
             onClick={() => {
+              setClockDraft(undefined);
               if (playing) pause();
               else {
                 restartIfEnded();
@@ -743,7 +850,34 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           >
             {playing ? <IconPause /> : <IconPlay />}
           </button>
-          <span className="pne-timeline-clock">{formatClock(hasTour ? time : time)} / {totalLabel}</span>
+          <label className="pne-timeline-clock">
+            <input
+              value={clockDraft ?? formatClock(time)}
+              aria-label={t("Playhead time")}
+              onFocus={() => setClockDraft(formatClock(time))}
+              onChange={(event) => setClockDraft(event.currentTarget.value)}
+              onBlur={() => {
+                const parsed = clockDraft === undefined ? undefined : parseTimelineClock(clockDraft);
+                setClockDraft(undefined);
+                if (parsed === undefined) return;
+                commitTime(parsed, true, true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const parsed = parseTimelineClock(event.currentTarget.value);
+                setClockDraft(undefined);
+                if (parsed !== undefined) commitTime(parsed, true, true);
+                event.currentTarget.blur();
+              }}
+            />
+            <span>/ {totalLabel}</span>
+          </label>
+          <span className="pne-timeline-scope">
+            {hasTour && focus
+              ? `${t("Tour step")} ${focus.index + 1}${located ? ` · ${formatClock(located.localTime)}` : ""}`
+              : t("Scene time")}
+          </span>
           <ConceptHelp
             label={t("Rehearsal")}
             help={t("Rehearsal previews the tour in the editor. It does not save or export.")}
@@ -751,10 +885,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           />
         </div>
         <div className="pne-timeline-group" role="group" aria-label={t("Timeline scale")}>
-          <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => setPps((value) => Math.max(16, value / 1.25))}><IconZoomOut /></button>
-          <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => setPps((value) => Math.min(240, value * 1.25))}><IconZoomIn /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => zoomAround(1 / 1.25)}><IconZoomOut /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => zoomAround(1.25)}><IconZoomIn /></button>
           <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={() => {
             const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
+            userZoomed.current = true;
             setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
           }}><IconFit /></button>
         </div>
@@ -803,10 +938,20 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           onWheel={(event) => {
             if (!event.ctrlKey && !event.metaKey) return;
             event.preventDefault();
-            setPps((value) => Math.max(16, Math.min(240, value * (event.deltaY > 0 ? 0.9 : 1.1))));
+            userZoomed.current = true;
+            zoomAround(event.deltaY > 0 ? 0.9 : 1.1, event.clientX);
           }}
         >
-          <div className="pne-timeline-canvas" ref={canvasRef} style={{ width: trackWidth }}>
+          <div
+            className="pne-timeline-canvas"
+            ref={canvasRef}
+            style={{ width: trackWidth }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              if ((event.target as HTMLElement).closest("button, input, .pne-timeline-range, .pne-timeline-clip, .pne-timeline-key, .pne-playhead-handle, .pne-timeline-ruler, .pne-hotspot-track-head")) return;
+              beginPlayhead(event);
+            }}
+          >
             <div
               className="pne-timeline-ruler"
               role="slider"
@@ -848,7 +993,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               style={{ left: Math.min(time, trackSpan) * pps }}
               onPointerDown={(event) => beginPlayhead(event)}
             />
-            <div className="pne-playhead" style={{ left: Math.min(time, trackSpan) * pps }} />
+              <div className="pne-playhead" style={{ left: Math.min(time, trackSpan) * pps }} />
+              {snapAt !== undefined ? <div className="pne-snap-line" style={{ left: snapAt * pps }} /> : null}
+              <div className="pne-timeline-ticks" aria-hidden="true">
+                {ticks(trackSpan, pps).map((tick) => <span key={tick} style={{ left: tick * pps }} />)}
+              </div>
             <div
               className="pne-timeline-lane"
               data-lane="clips"
@@ -857,7 +1006,16 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               onDragLeave={() => setDropIndex(undefined)}
             >
               <span className="pne-timeline-label" title={t("Clips")}>{t("Clips")}</span>
-              {!clips.length ? <p className="pne-timeline-empty">{t("Drag a scene here to start the tour.")}</p> : null}
+              {!clips.length ? (
+                <p className="pne-timeline-empty">
+                  {t("Drag a scene here to start the tour.")}
+                  {activeSceneId ? <button type="button" onClick={() => {
+                    onEnd();
+                    onChange(insertTourStep(project, activeSceneId, steps.length));
+                    setOpen(true);
+                  }}>{t("Insert current scene")}</button> : null}
+                </p>
+              ) : null}
               {clips.map((clip) => {
                 const title = project.scenes.find((scene) => scene.id === clip.sceneId)?.title ?? clip.sceneId;
                 const timed = "start" in clip && clip.start !== undefined;
@@ -884,6 +1042,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       const next: Drag = resize
                         ? { kind: "resize", pointerId: event.pointerId, index: clip.index, originX: event.clientX, duration: clip.duration ?? 8, draft: clip.duration ?? 8, video: clip.video }
                         : { kind: "move", pointerId: event.pointerId, index: clip.index, originX: event.clientX, insert: clip.index, moved: false };
+                      onBegin();
                       dragRef.current = next;
                       setPreview(next);
                     }}
@@ -930,6 +1089,9 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             {canvasDiffers ? <p className="pne-timeline-note" role="status">{t("Playhead is in another scene.")}</p> : null}
             <div className="pne-timeline-lane" data-lane="camera">
               <span className="pne-timeline-label" title={t("Camera")}>{t("Camera")}</span>
+              {detailScene && !resolvedStepCamera(project, focus?.index, detailScene.id).length ? (
+                <button type="button" className="pne-timeline-inline" onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
+              ) : null}
               {(detailScene ? resolvedStepCamera(project, focus?.index, detailScene.id) : []).map((frame) => {
                 const shown = preview?.kind === "keyframe" && preview.origin === frame.time ? preview.time : frame.time;
                 const past = detailLimit !== undefined && shown > detailLimit;
@@ -946,6 +1108,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       if (event.button !== 0 || !detailScene) return;
                       event.stopPropagation();
                       const next: Drag = { kind: "keyframe", pointerId: event.pointerId, sceneId: detailScene.id, origin: frame.time, time: frame.time };
+                      onBegin();
                       dragRef.current = next;
                       setPreview(next);
                       choose({ kind: "keyframe", sceneId: detailScene.id, time: frame.time, stepIndex: focus?.index });
@@ -1014,35 +1177,60 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                   {t("Add timing for the current hotspot")}
                 </button>
               ) : null}
+              {detailScene && selectedHotspotId && hotspotRange(selectedHotspotId) ? (
+                <div className="pne-timeline-hotspot-actions">
+                  <span>{t(hotspotTimingScope(project, focus?.index, selectedHotspotId) === "step" ? "This step only" : "Scene default")}</span>
+                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => setSelectedEdge("start")}>{t("Set start to playhead")}</button>
+                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => setSelectedEdge("end")}>{t("Set end to playhead")}</button>
+                  <button type="button" onClick={() => previewSelectedRange()}>{t("Preview this range")}</button>
+                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => clearTiming(detailScene.id, selectedHotspotId)}>{t("Clear timing")}</button>
+                </div>
+              ) : null}
               {hotspotsOpen ? timedHotspots.map((hotspot) => {
+                const stored = hotspotRange(hotspot.id);
                 const draft = preview?.kind === "hotspot" && preview.hotspotId === hotspot.id ? preview : undefined;
-                const range = draft ? { start: draft.start, end: draft.end } : hotspotRange(hotspot.id);
+                const range = draft ? rangeWithTransitions(draft) : stored;
                 if (!range) return null;
                 const name = hotspot.label || hotspot.id;
+                const selected = selectedHotspotId === hotspot.id || (selection?.kind === "hotspot" && selection.hotspotId === hotspot.id);
+                const width = Math.max(8, (range.end - range.start) * pps);
+                const transitions = resolvedHotspotTransitions(range);
+                const enterWidth = Math.max(0, transitions.enter * pps);
+                const exitWidth = Math.max(0, transitions.exit * pps);
                 return (
-                  <div className="pne-timeline-row" key={hotspot.id}>
-                    <span className="pne-timeline-name" title={name}>{name}</span>
+                  <div className="pne-timeline-row" key={hotspot.id} data-selected={selected ? "true" : "false"} data-locked={hotspot.locked ? "true" : "false"}>
+                    <span className="pne-timeline-name" title={name}>{name}{hotspot.locked ? ` · ${t("Locked")}` : ""}</span>
                     <button
                       type="button"
                       className="pne-timeline-range"
                       data-scene-id={detailScene?.id}
                       data-hotspot-id={hotspot.id}
                       data-overrun={detailLimit !== undefined && range.end > detailLimit ? "true" : "false"}
-                      data-selected={selectedHotspotId === hotspot.id || (selection?.kind === "hotspot" && selection.hotspotId === hotspot.id)}
-                      style={{ left: (detailOrigin + range.start) * pps, width: Math.max(8, (range.end - range.start) * pps) }}
+                      data-selected={selected}
+                      disabled={hotspot.locked}
+                      style={{ left: (detailOrigin + range.start) * pps, width }}
                       aria-label={`${name} ${range.start}–${range.end}`}
+                      title={selected || draft ? `${formatClock(range.start)}–${formatClock(range.end)} · ${roundTourTime(range.end - range.start)}s` : undefined}
                       onPointerDown={(event) => {
-                        if (event.button !== 0 || !detailScene) return;
+                        if (event.button !== 0 || !detailScene || hotspot.locked) return;
                         event.stopPropagation();
                         const rect = event.currentTarget.getBoundingClientRect();
-                        const edge = event.clientX <= rect.left + 8 ? "start" : event.clientX >= rect.right - 8 ? "end" : "move";
+                        const x = event.clientX - rect.left;
+                        const inner = width >= 48;
+                        const edge = x <= 8 ? "start"
+                          : x >= rect.width - 8 ? "end"
+                          : inner && enterWidth > 0 && Math.abs(x - enterWidth) <= 6 ? "enter"
+                          : inner && exitWidth > 0 && Math.abs(x - (rect.width - exitWidth)) <= 6 ? "exit"
+                          : "move";
                         const next: Drag = {
                           kind: "hotspot", pointerId: event.pointerId, sceneId: detailScene.id, hotspotId: hotspot.id,
-                          edge, originX: event.clientX, start: range.start, end: range.end,
+                          edge, originX: event.clientX, originStart: range.start, originEnd: range.end,
+                          start: range.start, end: range.end, enter: range.enter, exit: range.exit, moved: false,
                         };
+                        onBegin();
                         dragRef.current = next;
                         setPreview(next);
-                        onSelectHotspot(detailScene.id, hotspot.id);
+                        onSelectHotspot(detailScene.id, hotspot.id, { revealInspector: false });
                       }}
                       onContextMenu={(event) => {
                         if (!detailScene) return;
@@ -1058,6 +1246,19 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                           event.preventDefault();
                           event.stopPropagation();
                           clearTiming(detailScene.id, hotspot.id);
+                        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (hotspot.locked) return;
+                          const delta = event.key === "ArrowRight" ? 0.1 : -0.1;
+                          const next = event.shiftKey
+                            ? { ...range, end: roundTourTime(Math.max(range.start + 0.1, range.end + delta)) }
+                            : event.altKey
+                              ? { ...range, start: roundTourTime(Math.max(0, Math.min(range.end - 0.1, range.start + delta))) }
+                              : { ...range, start: roundTourTime(Math.max(0, range.start + delta)), end: roundTourTime(range.end + delta) };
+                          onBegin();
+                          onChange(setTourHotspotTimeRange(project, focus?.index, detailScene.id, hotspot.id, next));
+                          onEnd();
                         } else if (event.key === "F10" && event.shiftKey) {
                           event.preventDefault();
                           event.stopPropagation();
@@ -1073,7 +1274,15 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                           });
                         }
                       }}
-                    />
+                    >
+                      {enterWidth > 0 ? <span className="pne-timeline-fade" data-edge="enter" style={{ width: enterWidth }} /> : null}
+                      {exitWidth > 0 ? <span className="pne-timeline-fade" data-edge="exit" style={{ width: exitWidth }} /> : null}
+                      <span className="pne-timeline-handle" data-edge="start" />
+                      <span className="pne-timeline-handle" data-edge="end" />
+                      {selected && width >= 48 && enterWidth > 0 ? <span className="pne-timeline-handle" data-edge="enter" style={{ left: enterWidth }} /> : null}
+                      {selected && width >= 48 && exitWidth > 0 ? <span className="pne-timeline-handle" data-edge="exit" style={{ left: width - exitWidth }} /> : null}
+                    </button>
+                    {selected || draft ? <span className="pne-timeline-range-label" style={{ left: (detailOrigin + range.start) * pps }}>{rangeCaption(range, transitions.shortened, t)}</span> : null}
                   </div>
                 );
               }) : null}
@@ -1194,12 +1403,75 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   }
 });
 
-function boundaries(schedule: TourSchedule, project: PanoProjectDefinition): number[] {
-  const points = schedule.clips.flatMap((clip) => {
-    const scene = project.scenes.find((item) => item.id === clip.sceneId);
-    return [clip.start, clip.start + clip.duration, ...resolvedStepCamera(project, clip.index, clip.sceneId).map((frame) => clip.start + frame.time)];
+function rangeCaption(
+  range: PanoHotspotTimeRange,
+  shortened: boolean,
+  t: Translate,
+): string {
+  const effects = [
+    range.enter ? t(range.enter.effect === "scale" ? "Scale and fade in" : "Fade in") : undefined,
+    range.exit ? t(range.exit.effect === "scale" ? "Scale and fade out" : "Fade out") : undefined,
+  ].filter((item): item is string => Boolean(item));
+  return [
+    `${formatClock(range.start)}–${formatClock(range.end)}`,
+    `${roundTourTime(range.end - range.start)}s`,
+    ...effects,
+    shortened ? t("Shortened") : undefined,
+  ].filter((item): item is string => Boolean(item)).join(" · ");
+}
+
+function rangeWithTransitions(range: { start: number; end: number; enter?: PanoHotspotTransition; exit?: PanoHotspotTransition }): PanoHotspotTimeRange {
+  return {
+    start: roundTourTime(range.start),
+    end: roundTourTime(range.end),
+    ...(range.enter && range.enter.effect !== "none" ? { enter: range.enter } : {}),
+    ...(range.exit && range.exit.effect !== "none" ? { exit: range.exit } : {}),
+  };
+}
+
+function nearPoint(points: readonly number[], value: number): boolean {
+  return points.some((point) => Math.abs(point - value) < 0.051);
+}
+
+function playheadSnapPoints(current: {
+  schedule: TourSchedule;
+  project: PanoProjectDefinition;
+  time: number;
+  detailOrigin: number;
+  hasTour: boolean;
+}): number[] {
+  const clipPoints = current.schedule.clips.flatMap((clip) => {
+    const scene = current.project.scenes.find((item) => item.id === clip.sceneId);
+    return [clip.start, clip.start + clip.duration, ...resolvedStepCamera(current.project, clip.index, clip.sceneId).map((frame) => clip.start + frame.time)];
   });
-  return points;
+  const location = current.hasTour ? locateTourTime(current.schedule, current.time) : undefined;
+  const sceneId = location?.sceneId;
+  const scene = current.project.scenes.find((item) => item.id === sceneId);
+  const hotspots = (scene?.hotspots ?? []).flatMap((hotspot) => {
+    const range = resolvedStepHotspotRange(current.project, location?.index, scene?.id ?? "", hotspot.id);
+    return range ? [current.detailOrigin + range.start, current.detailOrigin + range.end] : [];
+  });
+  return [...clipPoints, ...hotspots];
+}
+
+function hotspotSnapPoints(current: {
+  schedule: TourSchedule;
+  project: PanoProjectDefinition;
+  time: number;
+  detailOrigin: number;
+  hasTour: boolean;
+}, ignoreHotspotId?: string): number[] {
+  const location = current.hasTour ? locateTourTime(current.schedule, current.time) : undefined;
+  const localPlayhead = current.hasTour ? (location?.localTime ?? 0) : current.time;
+  const scene = current.project.scenes.find((item) => item.id === (location?.sceneId ?? current.project.scenes.find((item) => item.hotspots?.length)?.id));
+  const frames = scene ? resolvedStepCamera(current.project, location?.index, scene.id).map((frame) => frame.time) : [];
+  const clipEdges = location ? [0, location.video ? Number.POSITIVE_INFINITY : (current.schedule.clips.find((clip) => clip.index === location.index)?.duration ?? 0)] : [0];
+  const hotspots = (scene?.hotspots ?? []).flatMap((hotspot) => {
+    if (hotspot.id === ignoreHotspotId) return [];
+    const range = resolvedStepHotspotRange(current.project, location?.index, scene?.id ?? "", hotspot.id);
+    return range ? [range.start, range.end] : [];
+  });
+  return [localPlayhead, ...frames, ...clipEdges.filter((value) => Number.isFinite(value)), ...hotspots];
 }
 
 function ticks(span: number, pps: number): number[] {

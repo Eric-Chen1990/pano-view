@@ -13,12 +13,37 @@ export type PanoSceneTimeline = {
   keyframes: readonly PanoSceneKeyframe[];
 };
 
+export const HOTSPOT_TRANSITION_EFFECTS = ["none", "fade", "scale"] as const;
+export type PanoHotspotTransitionEffect = (typeof HOTSPOT_TRANSITION_EFFECTS)[number];
+
+export type PanoHotspotTransition = {
+  effect: PanoHotspotTransitionEffect;
+  /** Seconds. Playback may shorten this when enter and exit no longer fit. */
+  duration: number;
+};
+
 export type PanoHotspotTimeRange = {
   /** Inclusive start, in seconds. */
   start: number;
   /** Exclusive end, in seconds. */
   end: number;
+  enter?: PanoHotspotTransition;
+  exit?: PanoHotspotTransition;
 };
+
+export type HotspotTimingSample = {
+  active: boolean;
+  opacity: number;
+  scale: number;
+  interactive: boolean;
+};
+
+export const DEFAULT_HOTSPOT_TRANSITION_DURATION = 0.3;
+const SCALE_TRANSITION_FROM = 0.65;
+
+export function hotspotAllowsScaleTransition(type: string | undefined): boolean {
+  return type !== "polygon" && type !== "polyline";
+}
 
 export const TOUR_STEP_TRANSITIONS = ["none", "crossfade", "dissolve", "blackout", "zoom"] as const;
 export type PanoTourStepTransition = (typeof TOUR_STEP_TRANSITIONS)[number];
@@ -117,6 +142,71 @@ export function hotspotActiveAt(
   return Number.isFinite(time) && time >= range.start && time < range.end;
 }
 
+function transitionDuration(transition: PanoHotspotTransition | undefined): number {
+  if (!transition || transition.effect === "none") return 0;
+  return Number.isFinite(transition.duration) && transition.duration > 0 ? transition.duration : 0;
+}
+
+/** Authored durations stay on the range. Playback shortens them only when they no longer fit. */
+export function resolvedHotspotTransitions(range: PanoHotspotTimeRange): {
+  enter: number;
+  exit: number;
+  shortened: boolean;
+} {
+  const span = Math.max(0, range.end - range.start);
+  const enter = transitionDuration(range.enter);
+  const exit = transitionDuration(range.exit);
+  const total = enter + exit;
+  if (total <= span || total === 0) return { enter, exit, shortened: false };
+  const factor = span / total;
+  return { enter: enter * factor, exit: exit * factor, shortened: true };
+}
+
+function transitionAmount(progress: number): number {
+  return Math.max(0, Math.min(1, progress));
+}
+
+/**
+ * Sample a hotspot at a local time. The result is a pure function of time, so
+ * scrubbing backward restores the same opacity and scale.
+ */
+export function sampleHotspotTiming(
+  range: PanoHotspotTimeRange | undefined,
+  time: number,
+  options?: { reducedMotion?: boolean; allowScale?: boolean },
+): HotspotTimingSample {
+  if (!range) return { active: true, opacity: 1, scale: 1, interactive: true };
+  if (!hotspotActiveAt(range, time)) return { active: false, opacity: 0, scale: 1, interactive: false };
+  const { enter, exit } = resolvedHotspotTransitions(range);
+  const allowScale = options?.allowScale !== false && !options?.reducedMotion;
+  let opacity = 1;
+  let scale = 1;
+  if (enter > 0 && time < range.start + enter) {
+    const amount = transitionAmount((time - range.start) / enter);
+    opacity = Math.min(opacity, amount);
+    if (allowScale && range.enter?.effect === "scale") {
+      scale = Math.min(scale, SCALE_TRANSITION_FROM + (1 - SCALE_TRANSITION_FROM) * amount);
+    }
+  }
+  if (exit > 0 && time >= range.end - exit) {
+    const amount = transitionAmount((range.end - time) / exit);
+    opacity = Math.min(opacity, amount);
+    if (allowScale && range.exit?.effect === "scale") {
+      scale = Math.min(scale, SCALE_TRANSITION_FROM + (1 - SCALE_TRANSITION_FROM) * amount);
+    }
+  }
+  return { active: true, opacity, scale, interactive: opacity > 0 };
+}
+
+/** Idle or free-browse clocks stay at 0. Keep a timed hotspot fully visible when that instant is inside its range. */
+export function idleHotspotTiming(
+  range: PanoHotspotTimeRange | undefined,
+  time: number,
+): HotspotTimingSample {
+  const active = hotspotActiveAt(range, time);
+  return { active, opacity: active ? 1 : 0, scale: 1, interactive: active };
+}
+
 export function parseSceneTimeline(value: unknown): PanoSceneTimeline | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new Error("timeline: expected an object");
@@ -151,6 +241,18 @@ export function parseSceneTimeline(value: unknown): PanoSceneTimeline | undefine
   return { ...(duration === undefined ? {} : { duration }), keyframes };
 }
 
+function parseHotspotTransition(value: unknown, field: string): PanoHotspotTransition | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error(`${field}: expected an object`);
+  const effect = HOTSPOT_TRANSITION_EFFECTS.find((item) => item === value.effect);
+  if (!effect) throw new Error(`${field}.effect: expected none, fade, or scale`);
+  const duration = value.duration === undefined
+    ? (effect === "none" ? 0 : DEFAULT_HOTSPOT_TRANSITION_DURATION)
+    : finite(value.duration, `${field}.duration`);
+  if (duration < 0) throw new Error(`${field}.duration: expected a nonnegative number`);
+  return { effect, duration: effect === "none" ? 0 : duration };
+}
+
 export function parseHotspotTimeRange(value: unknown): PanoHotspotTimeRange | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new Error("timeRange: expected an object");
@@ -158,7 +260,14 @@ export function parseHotspotTimeRange(value: unknown): PanoHotspotTimeRange | un
   const end = finite(value.end, "timeRange.end");
   if (start < 0 || end < 0) throw new Error("timeRange: expected nonnegative times");
   if (end <= start) throw new Error("timeRange.end: expected a time after start");
-  return { start, end };
+  const enter = parseHotspotTransition(value.enter, "timeRange.enter");
+  const exit = parseHotspotTransition(value.exit, "timeRange.exit");
+  return {
+    start,
+    end,
+    ...(enter && enter.effect !== "none" ? { enter } : {}),
+    ...(exit && exit.effect !== "none" ? { exit } : {}),
+  };
 }
 
 export function parsePanoTour(

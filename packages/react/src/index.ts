@@ -56,6 +56,7 @@ export type {
   PanoOverlayRenderContext,
 } from "./overlay/pano-overlay";
 export * from "./data";
+export { HotspotTimingContext } from "./hotspot/timing-presentation";
 export { ProjectScenes } from "./project-scenes";
 export type { ProjectScenesProps, ProjectHotspotEvent, ProjectCustomActionEvent, ProjectHotspotClickEvent, ProjectHotspotRenderContext, ProjectHotspotErrorEvent, ProjectPopupRequestEvent } from "./project-scenes";
 export type { PanoViewerProps } from "./pano-viewer";

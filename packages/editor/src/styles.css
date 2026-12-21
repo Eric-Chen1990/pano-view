@@ -1886,9 +1886,22 @@
   font-size: 11px;
 }
 .pne-timeline-clock {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
   min-width: 7.5rem;
   color: var(--pne-muted);
   font-variant-numeric: tabular-nums;
+}
+.pne-timeline-clock input {
+  width: 4.2rem;
+  min-height: 24px;
+  padding: 2px 4px;
+  font-variant-numeric: tabular-nums;
+}
+.pne-timeline-scope {
+  color: var(--pne-muted);
+  font-size: 11px;
 }
 .pne-timeline-scroll {
   min-height: 0;
@@ -1918,7 +1931,8 @@
   top: 4px;
   transform: translateX(-50%);
 }
-.pne-playhead {
+.pne-playhead,
+.pne-snap-line {
   position: absolute;
   z-index: 3;
   top: 0;
@@ -1927,6 +1941,25 @@
   margin-left: var(--pne-lane);
   background: var(--pne-brand);
   pointer-events: none;
+}
+.pne-snap-line {
+  background: var(--pne-accent);
+}
+.pne-timeline-ticks {
+  position: absolute;
+  z-index: 0;
+  top: 22px;
+  right: 0;
+  bottom: 0;
+  left: var(--pne-lane);
+  pointer-events: none;
+}
+.pne-timeline-ticks span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgb(39 69 77 / 55%);
 }
 .pne-playhead-hit {
   position: absolute;
@@ -2044,9 +2077,60 @@
   min-height: 18px;
   height: 18px;
   padding: 0;
+  overflow: hidden;
   border: 0;
   border-radius: 2px;
   background: #245860;
+}
+.pne-timeline-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.pne-timeline-fade[data-edge="enter"] {
+  left: 0;
+  background: linear-gradient(90deg, rgb(117 203 211 / 15%), rgb(117 203 211 / 70%));
+}
+.pne-timeline-fade[data-edge="exit"] {
+  right: 0;
+  background: linear-gradient(90deg, rgb(117 203 211 / 70%), rgb(117 203 211 / 15%));
+}
+.pne-timeline-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: rgb(231 242 245 / 55%);
+  pointer-events: none;
+}
+.pne-timeline-handle[data-edge="start"] { left: 0; }
+.pne-timeline-handle[data-edge="end"] { right: 0; }
+.pne-timeline-handle[data-edge="enter"],
+.pne-timeline-handle[data-edge="exit"] {
+  width: 4px;
+  margin-left: -2px;
+  background: var(--pne-accent);
+}
+.pne-timeline-range-label {
+  position: absolute;
+  top: 22px;
+  z-index: 4;
+  color: var(--pne-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pne-timeline-row[data-locked="true"] .pne-timeline-range {
+  opacity: 0.55;
+}
+.pne-timeline-hotspot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 8px 4px calc(var(--pne-lane) + 8px);
+  font-size: 11px;
 }
 .pne-hotspot-track-head {
   position: sticky;

@@ -1555,6 +1555,50 @@
             "end": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "enter": {
+              "type": "object",
+              "properties": {
+                "effect": {
+                  "enum": [
+                    "none",
+                    "fade",
+                    "scale"
+                  ]
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "effect",
+                "duration"
+              ],
+              "additionalProperties": false,
+              "description": "How the hotspot appears at the start of the range. Duration is seconds."
+            },
+            "exit": {
+              "type": "object",
+              "properties": {
+                "effect": {
+                  "enum": [
+                    "none",
+                    "fade",
+                    "scale"
+                  ]
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "effect",
+                "duration"
+              ],
+              "additionalProperties": false,
+              "description": "How the hotspot disappears before the exclusive end. Duration is seconds."
             }
           },
           "required": [
@@ -1562,7 +1606,7 @@
             "end"
           ],
           "additionalProperties": false,
-          "description": "Show this hotspot while scene time is in [start, end). Times are seconds."
+          "description": "Show this hotspot while scene time is in [start, end). Times are seconds. Optional enter and exit transitions stay inside the range."
         },
         "action": {
           "$ref": "#/$defs/Action",
@@ -3043,6 +3087,48 @@
                       "end": {
                         "type": "number",
                         "exclusiveMinimum": 0
+                      },
+                      "enter": {
+                        "type": "object",
+                        "properties": {
+                          "effect": {
+                            "enum": [
+                              "none",
+                              "fade",
+                              "scale"
+                            ]
+                          },
+                          "duration": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "effect",
+                          "duration"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "exit": {
+                        "type": "object",
+                        "properties": {
+                          "effect": {
+                            "enum": [
+                              "none",
+                              "fade",
+                              "scale"
+                            ]
+                          },
+                          "duration": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "effect",
+                          "duration"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [

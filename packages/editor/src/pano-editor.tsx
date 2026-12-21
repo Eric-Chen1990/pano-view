@@ -21,7 +21,7 @@ import { assetReferences, replaceAssetReferenceAt, replaceAssetReferences } from
 import type { ProjectAsset, ProjectAssetKind } from "@ericchen1990/pano-view/data";
 import { TimelineInspector } from "./tour-panel";
 import { TourTimeline, type TimelineHandle, type TimelineSelection } from "./tour-timeline";
-import { removeHotspotTourTimes, setHotspotTimeRange } from "./tour-document";
+import { removeHotspotTourTimes, resolvedStepHotspotRange, setTourHotspotTimeRange } from "./tour-document";
 import { emptyRehearsal, type RehearsalFrame } from "./tour-schedule";
 import {
   EditorDialog,
@@ -2655,8 +2655,8 @@ export function PanoEditor(props: PanoEditorProps) {
                   y: event.nativeEvent.clientY,
                   items: [
                     { id: "edit", label: `${t("Edit hotspot")}: ${name}`, onSelect: () => editHotspot(id) },
-                    hotspot.timeRange
-                      ? { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => { end(); publish(setHotspotTimeRange(history.current, active.id, id, undefined)); } }
+                    resolvedStepHotspotRange(history.current, rehearsalRef.current?.enabled ? rehearsalRef.current.stepIndex : undefined, active.id, id)
+                      ? { id: "clear", label: `${t("Clear timing")}: ${name}`, onSelect: () => { end(); publish(setTourHotspotTimeRange(history.current, rehearsalRef.current?.enabled ? rehearsalRef.current.stepIndex : undefined, active.id, id, undefined)); } }
                       : { id: "timing", label: `${t("Add timing")}: ${name}`, onSelect: () => timelineRef.current?.addHotspotTiming(active.id, id) },
                     { id: "delete", label: `${t("Delete hotspot")}: ${name}`, onSelect: () => requestDeleteHotspot(id) },
                   ],
@@ -2776,12 +2776,12 @@ export function PanoEditor(props: PanoEditorProps) {
               onBegin={begin}
               onEnd={end}
               onActivateScene={activateFromTimeline}
-              onSelectHotspot={(sceneId, hotspotId) => {
+              onSelectHotspot={(sceneId, hotspotId, options) => {
                 if (sceneId !== active?.id) activateFromTimeline(sceneId);
                 setSidebarMode("scenes");
                 setInspectorOpen(true);
                 selectHotspot(hotspotId);
-                openCompactSheet("inspector");
+                if (options?.revealInspector !== false) openCompactSheet("inspector");
               }}
               onSelectionChange={(selection) => {
                 setTimelineSelection(selection);

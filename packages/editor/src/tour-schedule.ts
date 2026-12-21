@@ -1,4 +1,4 @@
-import { hotspotActiveAt, type PanoHotspotTimeRange } from "@ericchen1990/pano-view/data";
+import { sampleHotspotTiming, type PanoHotspotTimeRange } from "@ericchen1990/pano-view/data";
 
 export type ScheduledClip = {
   index: number;
@@ -55,6 +55,12 @@ export function emptyRehearsal(): RehearsalFrame {
 
 export function roundTourTime(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+/** Convert a drag from its pointer-down origin so slow moves still accumulate. */
+export function dragTourTime(origin: number, pixelDelta: number, pps: number): number {
+  if (!Number.isFinite(origin) || !Number.isFinite(pixelDelta) || !(pps > 0)) return roundTourTime(origin);
+  return roundTourTime(origin + pixelDelta / pps);
 }
 
 export function scheduleTour(
@@ -154,5 +160,15 @@ export function rehearsalHotspotVisible(
   enabled: boolean,
 ): boolean {
   if (!enabled) return true;
-  return hotspotActiveAt(range, time);
+  return sampleHotspotTiming(range, time).active;
+}
+
+export function parseTimelineClock(value: string): number | undefined {
+  const trimmed = value.trim();
+  const match = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (!match) return undefined;
+  const minutes = match[1] ? Number(match[1]) : 0;
+  const seconds = Number(match[2]);
+  if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || seconds >= 60 && match[1]) return undefined;
+  return minutes * 60 + seconds;
 }

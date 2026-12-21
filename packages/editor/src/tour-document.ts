@@ -51,9 +51,17 @@ function ownsStepCamera(project: PanoProjectDefinition, stepIndex: number): bool
   return Boolean(step && (step.camera !== undefined || sceneVisitCount(project, step.sceneId) > 1));
 }
 
-function ownsStepHotspot(project: PanoProjectDefinition, stepIndex: number, hotspotId: string): boolean {
+export function ownsStepHotspot(project: PanoProjectDefinition, stepIndex: number, hotspotId: string): boolean {
   const step = project.tour?.steps[stepIndex];
   return Boolean(step && (step.hotspotTimes?.some((item) => item.hotspotId === hotspotId) || sceneVisitCount(project, step.sceneId) > 1));
+}
+
+export function hotspotTimingScope(
+  project: PanoProjectDefinition,
+  stepIndex: number | undefined,
+  hotspotId: string,
+): "scene" | "step" {
+  return stepIndex !== undefined && ownsStepHotspot(project, stepIndex, hotspotId) ? "step" : "scene";
 }
 
 export function addTourStep(project: PanoProjectDefinition, sceneId: string): PanoProjectDefinition {
