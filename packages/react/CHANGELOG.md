@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 6.7.1
+
+### Patch Changes
+
+- Keep sphere-tile stereo textures left-to-right so packed stereo tiles no longer appear mirrored.
+
 ## 6.7.0
 
 ### Minor Changes
