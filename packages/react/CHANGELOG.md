@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 6.7.2
+
+### Patch Changes
+
+- Keep cropped sphere textures left-to-right so partial panoramas no longer appear mirrored.
+
 ## 6.7.1
 
 ### Patch Changes
