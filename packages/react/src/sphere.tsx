@@ -31,7 +31,7 @@ import {
 import { sphereTileGeometry } from "./sphere-tile/layout";
 import type { SphereTileAddress } from "./sphere-tile/types";
 import { useRegisterCoverage, useRegisterSurface } from "./projection/host";
-import { applyEquirectStereo, stereoEyeFromRender } from "./projection/stereo-texture";
+import { applyEquirectStereo, applySphereTileStereo, stereoEyeFromRender } from "./projection/stereo-texture";
 import { resolveUrlAgainstFile } from "./asset-url";
 import { PanoBasicMaterial } from "./pano-filter/pano-basic-material";
 import { DEFAULT_PANORAMA_RADIUS } from "./panorama-radius";
@@ -85,8 +85,10 @@ function configureEquirectTexture(
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = partial ? ClampToEdgeWrapping : RepeatWrapping;
   texture.wrapT = ClampToEdgeWrapping;
-  texture.repeat.x = -1;
-  texture.offset.x = 1;
+  // Cropped meshes already run UVs left to right. Full spheres still mirror
+  // Three.js sphere UVs so image right follows positive yaw.
+  texture.repeat.x = partial ? 1 : -1;
+  texture.offset.x = partial ? 0 : 1;
   texture.anisotropy = getTextureAnisotropy(gl);
   texture.magFilter = LinearFilter;
   texture.minFilter = generateMipmaps ? LinearMipmapLinearFilter : LinearFilter;
@@ -130,12 +132,13 @@ function SphereSurface({ texture, preview, yawOffset, levelCorrection, coverage,
   );
   useEffect(() => () => geometry?.dispose(), [geometry]);
   const previewEye: StereoEye = stereoPreview === "right" ? 1 : 0;
+  const applyStereo = partial ? applySphereTileStereo : applyEquirectStereo;
   const bindStereo = (renderer: WebGLRenderer, camera: { userData?: Record<string, unknown> }) => {
-    applyEquirectStereo(texture, stereo, stereoEyeFromRender(renderer, camera, previewEye));
+    applyStereo(texture, stereo, stereoEyeFromRender(renderer, camera, previewEye));
   };
   useLayoutEffect(() => {
-    applyEquirectStereo(texture, stereo, previewEye);
-  }, [previewEye, stereo, texture]);
+    applyStereo(texture, stereo, previewEye);
+  }, [applyStereo, previewEye, stereo, texture]);
   const sphereArgs = useMemo(() => {
     // Stronger GPUs can afford a denser mesh so wide FOV views stay smoother.
     const strong = devicePerformance().strong;
