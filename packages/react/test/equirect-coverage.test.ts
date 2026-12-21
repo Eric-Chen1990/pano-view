@@ -105,10 +105,16 @@ test("a cropped viewer document is rejected by the old type and normalized for r
 
 test("projection demo crops validate as partial sphere tiles", () => {
   const crops = [
-    { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 },
-    { fullWidth: 640, fullHeight: 320, width: 320, height: 320, x: 160, y: 0 },
+    {
+      coverage: { fullWidth: 4096, fullHeight: 2048, width: 2048, height: 1024, x: 512, y: 256 },
+      previous: { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 },
+    },
+    {
+      coverage: { fullWidth: 4096, fullHeight: 2048, width: 2048, height: 2048, x: 1024, y: 0 },
+      previous: { fullWidth: 640, fullHeight: 320, width: 320, height: 320, x: 160, y: 0 },
+    },
   ];
-  for (const coverage of crops) {
+  for (const { coverage, previous } of crops) {
     const config = validateViewerConfig({
       schemaVersion: 1,
       type: "partialSphereTile",
@@ -120,6 +126,7 @@ test("projection demo crops validate as partial sphere tiles", () => {
     });
     assert.equal(config.type, "sphereTile");
     if (config.type === "sphereTile") assert.deepEqual(config.coverage, coverage);
+    assert.deepEqual(coverageAngles(coverage), coverageAngles(previous));
   }
 });
 

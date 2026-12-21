@@ -23,44 +23,89 @@ import { ExamplePageHeading } from "../ExamplePageHeading";
 import { SiteFooter } from "../SiteFooter";
 import { SiteHeader } from "../SiteHeader";
 
-const partialCoverage = { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 };
-const stereoCoverage = { fullWidth: 640, fullHeight: 320, width: 320, height: 320, x: 160, y: 0 };
+const previewPartialCoverage = { fullWidth: 1280, fullHeight: 640, width: 640, height: 320, x: 160, y: 80 };
+const previewStereoCoverage = { fullWidth: 640, fullHeight: 320, width: 320, height: 320, x: 160, y: 0 };
+const previewSize = { width: 640, height: 320 };
+const detailSize = {
+  partial: { width: 2048, height: 1024 },
+  stereo: { width: 4096, height: 2048 },
+} as const;
 const projections = ["perspective", "architectural", "fisheye"] as const;
 const eyes = ["both", "left", "right"] as const;
 type ProjectionName = (typeof projections)[number];
 type EyePreview = (typeof eyes)[number];
 type EyeSide = "left" | "right";
+type SourceKind = "partial" | "stereo";
+type Coverage = typeof previewPartialCoverage;
 
-function drawImage(stereo: boolean): string {
+function scaleCoverage(coverage: Coverage, scale: number): Coverage {
+  return {
+    fullWidth: coverage.fullWidth * scale,
+    fullHeight: coverage.fullHeight * scale,
+    width: coverage.width * scale,
+    height: coverage.height * scale,
+    x: coverage.x * scale,
+    y: coverage.y * scale,
+  };
+}
+
+function coverageFor(source: SourceKind): Coverage {
+  const preview = source === "stereo" ? previewStereoCoverage : previewPartialCoverage;
+  return scaleCoverage(preview, detailSize[source].width / previewSize.width);
+}
+
+function drawCanvas(stereo: boolean, width: number, height: number): HTMLCanvasElement | null {
   const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 320;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) return "";
-  const paint = (x: number, width: number, color: string, label: string) => {
+  if (!context) return null;
+  const scale = height / previewSize.height;
+  const paint = (x: number, paneWidth: number, color: string, label: string) => {
     context.fillStyle = color;
-    context.fillRect(x, 0, width, 320);
+    context.fillRect(x, 0, paneWidth, height);
     context.strokeStyle = "#e8fff8";
-    context.lineWidth = 2;
+    context.lineWidth = 2 * scale;
     for (let column = 1; column < 8; column += 1) {
       context.beginPath();
-      context.moveTo(x + (width * column) / 8, 0);
-      context.lineTo(x + (width * column) / 8, 320);
+      context.moveTo(x + (paneWidth * column) / 8, 0);
+      context.lineTo(x + (paneWidth * column) / 8, height);
       context.stroke();
     }
+    const mark = 36 * scale;
     context.fillStyle = "#ffb020";
-    context.fillRect(x + width / 2 - 18, 142, 36, 36);
+    context.fillRect(x + paneWidth / 2 - mark / 2, 142 * scale, mark, mark);
     context.fillStyle = "#102027";
-    context.font = "24px sans-serif";
-    context.fillText(label, x + width / 2 - 8, 168);
+    context.font = `${24 * scale}px sans-serif`;
+    context.fillText(label, x + paneWidth / 2 - 8 * scale, 168 * scale);
   };
   if (stereo) {
-    paint(0, 320, "#1b4d4a", "L");
-    paint(320, 320, "#24345c", "R");
+    paint(0, width / 2, "#1b4d4a", "L");
+    paint(width / 2, width / 2, "#24345c", "R");
   } else {
-    paint(0, 640, "#1b4d4a", "D");
+    paint(0, width, "#1b4d4a", "D");
   }
-  return canvas.toDataURL("image/png");
+  return canvas;
+}
+
+function drawPreview(stereo: boolean): string {
+  return drawCanvas(stereo, previewSize.width, previewSize.height)?.toDataURL("image/png") ?? "";
+}
+
+function encodeDetail(stereo: boolean): Promise<string> {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => {
+      const size = stereo ? detailSize.stereo : detailSize.partial;
+      const canvas = drawCanvas(stereo, size.width, size.height);
+      if (!canvas) {
+        resolve("");
+        return;
+      }
+      canvas.toBlob((blob) => {
+        resolve(blob ? URL.createObjectURL(blob) : "");
+      }, "image/png");
+    });
+  });
 }
 
 function sameView(a: PanoViewerState, b: PanoViewerState) {
@@ -77,15 +122,37 @@ export function ProjectionPage() {
   const { t } = usePlaygroundLanguage();
   const leftViewer = usePanoViewer();
   const rightViewer = usePanoViewer();
-  const [source, setSource] = useState<"partial" | "stereo">("partial");
+  const [source, setSource] = useState<SourceKind>("partial");
   const [eye, setEye] = useState<EyePreview>("both");
   const [projection, setProjection] = useState<ProjectionName>("perspective");
   const [strength, setStrength] = useState(1);
   const [containCoverage, setContainCoverage] = useState(true);
   const [renderer, setRenderer] = useState<"auto" | "webgl">("auto");
   const [backend, setBackend] = useState("…");
-  const image = useMemo(() => drawImage(source === "stereo"), [source]);
-  const coverage = source === "stereo" ? stereoCoverage : partialCoverage;
+  const preview = useMemo(() => drawPreview(source === "stereo"), [source]);
+  const [detail, setDetail] = useState<{ source: SourceKind; url: string }>();
+  const detailUrl = useRef("");
+  const coverage = coverageFor(source);
+  const image = detail?.source === source ? detail.url : preview;
+  useEffect(() => {
+    let active = true;
+    void encodeDetail(source === "stereo").then((url) => {
+      if (!url) return;
+      if (!active) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      if (detailUrl.current) URL.revokeObjectURL(detailUrl.current);
+      detailUrl.current = url;
+      setDetail({ source, url });
+    });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  useEffect(() => () => {
+    if (detailUrl.current) URL.revokeObjectURL(detailUrl.current);
+  }, []);
   const stereo = useMemo(
     () => source === "stereo" ? { packing: "sbs" as const, firstEye: "left" as const } : undefined,
     [source],
@@ -230,7 +297,7 @@ export function CroppedPanorama() {
       >
         <Sphere
           src={image}
-          previewUrl={image}
+          previewUrl={preview}
           coverage={coverage}
           stereo={stereo}
           stereoPreview={showBoth ? side : previewEye}
