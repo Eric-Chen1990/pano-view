@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   parsePanoProject,
+  tourHotspotRange,
   type PanoProjectDefinition,
   type ViewerConfig,
 } from "@ericchen1990/pano-view/data";
@@ -26,13 +27,21 @@ import {
   resetTourStep,
   sceneStepLimit,
   setHotspotTimeRange,
+  setTourHotspotTimeRange,
+  sceneContentEnd,
+  scenePlaybackEnd,
+  setSceneDuration,
   setSceneKeyframe,
   setTourKeyframe,
   setTourStepDuration,
 } from "../src/tour-document";
 import {
+  dragTourTime,
   locateTourTime,
+  parseTimelineClock,
   rehearsalHotspotVisible,
+  roundTourTime,
+  sceneEditSpan,
   scheduleTour,
   snapTourTime,
   tourTimeAt,
@@ -242,9 +251,25 @@ test("clips can be inserted and reordered without changing scene order or shared
   assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 5);
   history.redo();
   assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 6);
-  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, false, true), false);
-  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, true, true), true);
-  assert.equal(rehearsalHotspotVisible(undefined, 0, false, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 1, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 5.9, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, true), false);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 0.9, true), false);
+  assert.equal(rehearsalHotspotVisible(undefined, 0, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 3, false), true);
+  const hidden = ["note", "always"].filter((id) => rehearsalHotspotVisible(
+    id === "note" ? { start: 1, end: 6 } : undefined,
+    6,
+    true,
+  ));
+  assert.deepEqual(hidden, ["always"]);
+  assert.deepEqual(["note", "always"].filter((id) => rehearsalHotspotVisible(
+    id === "note" ? { start: 1, end: 6 } : undefined,
+    1,
+    true,
+  )), ["note", "always"]);
+  assert.equal(rehearsalHotspotVisible(tourHotspotRange({ sceneId: "entrance", hotspotTimes: [{ hotspotId: "note", range: { start: 4, end: 6 } }] }, "note", { start: 1, end: 6 }), 3, true), false);
+  assert.equal(rehearsalHotspotVisible(tourHotspotRange({ sceneId: "entrance", hotspotTimes: [{ hotspotId: "note", range: null }] }, "note", { start: 1, end: 6 }), 3, true), true);
 });
 
 test("clearing a hotspot time keeps the hotspot, while removing a step keeps the scene", () => {
@@ -371,4 +396,95 @@ test("a branch custom action is listed for the standalone site and the zip keeps
   assert.equal(saved.scenes[0]?.hotspots?.[0]?.events?.click?.type, "branch");
   assert.deepEqual(packed, before);
   local.dispose();
+});
+
+test("moving a timed hotspot keeps its transitions, and a repeated visit can override them", () => {
+  const original = project();
+  const faded = readDocument(setHotspotTimeRange(original, "entrance", "note", {
+    start: 2, end: 5, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.3 },
+  }));
+  const moved = readDocument(setHotspotTimeRange(faded, "entrance", "note", {
+    ...faded.scenes[0]!.hotspots![0]!.timeRange!,
+    start: 2.5,
+    end: 5.5,
+  }));
+  assert.deepEqual(moved.scenes[0]?.hotspots?.[0]?.timeRange, {
+    start: 2.5, end: 5.5, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.3 },
+  });
+  const locked = setHotspotTimeRange({
+    ...original,
+    scenes: original.scenes.map((scene) => scene.id === "entrance" ? {
+      ...scene,
+      hotspots: scene.hotspots?.map((hotspot) => hotspot.id === "note" ? { ...hotspot, locked: true } : hotspot),
+    } : scene),
+  }, "entrance", "note", { start: 0, end: 1 });
+  assert.equal(locked.scenes[0]?.hotspots?.[0]?.timeRange?.start, 2);
+  const repeated: PanoProjectDefinition = {
+    schemaVersion: 2,
+    scenes: [{ id: "hall", source, hotspots: [{ id: "note", type: "text", text: "Note", ...point, timeRange: { start: 1, end: 3, enter: { effect: "fade", duration: 0.3 } } }] }],
+    tour: { steps: [{ sceneId: "hall", duration: 8 }, { sceneId: "hall", duration: 5 }] },
+  };
+  const overridden = readDocument(setTourHotspotTimeRange(repeated, 1, "hall", "note", {
+    start: 0, end: 2, exit: { effect: "scale", duration: 0.4 },
+  }));
+  assert.equal(overridden.scenes[0]?.hotspots?.[0]?.timeRange?.start, 1);
+  assert.deepEqual(overridden.tour?.steps[1]?.hotspotTimes?.[0]?.range, {
+    start: 0, end: 2, exit: { effect: "scale", duration: 0.4 },
+  });
+  assert.equal(parseTimelineClock("0:4.0"), 4);
+  assert.equal(snapTourTime(4.04, [4], 0.08), 4);
+  assert.equal(dragTourTime(4, 5, 48), 4.1);
+  let stepped = 4;
+  for (let index = 0; index < 5; index += 1) stepped = roundTourTime(stepped + 1 / 48);
+  assert.equal(stepped, 4);
+  const history = new DocumentHistory(faded);
+  history.begin();
+  history.commit(moved);
+  history.end();
+  assert.equal(history.undo().scenes[0]?.hotspots?.[0]?.timeRange?.start, 2);
+});
+
+test("scene duration can be authored, restored, and kept after the last keyframe", () => {
+  const empty = readDocument({
+    schemaVersion: 2,
+    scenes: [{ id: "blank", source }],
+  });
+  assert.equal(scenePlaybackEnd(empty.scenes[0]), 0);
+  assert.equal(sceneEditSpan(0, 0, 0), 8);
+  const authored = readDocument(setSceneDuration(empty, "blank", 12));
+  assert.deepEqual(authored.scenes[0]?.timeline, { duration: 12, keyframes: [] });
+  assert.equal(scenePlaybackEnd(authored.scenes[0]), 12);
+  const keyed = readDocument(setSceneKeyframe(authored, "blank", { time: 14, yaw: 10, pitch: 0, easing: "hold" }));
+  assert.equal(keyed.scenes[0]?.timeline?.duration, 14);
+  assert.equal(keyed.scenes[0]?.timeline?.keyframes[0]?.easing, "hold");
+  assert.equal(setSceneDuration(keyed, "blank", 6), keyed);
+  const shortened = readDocument(setSceneDuration(keyed, "blank", 14));
+  const cleared = readDocument(removeSceneKeyframe(shortened, "blank", 14));
+  assert.deepEqual(cleared.scenes[0]?.timeline, { duration: 14, keyframes: [] });
+  const automatic = readDocument(setSceneDuration(cleared, "blank", undefined));
+  assert.equal(automatic.scenes[0]?.timeline, undefined);
+  const history = new DocumentHistory(empty);
+  history.begin();
+  history.commit(authored);
+  history.end();
+  assert.equal(history.undo().scenes[0]?.timeline, undefined);
+  history.redo();
+  assert.equal(history.current.scenes[0]?.timeline?.duration, 12);
+
+  const long = {
+    ...project(),
+    scenes: project().scenes.map((scene) => scene.id === "hall" ? {
+      ...scene,
+      hotspots: [{ id: "late", type: "text" as const, text: "Late", ...point, timeRange: { start: 1, end: 12 } }],
+    } : scene),
+  };
+  assert.equal(sceneContentEnd(long.scenes[1]), 12);
+  assert.equal(insertTourStep(long, "hall", 2).tour?.steps[2]?.duration, 12);
+  assert.equal(insertTourStep({
+    ...long,
+    scenes: long.scenes.map((scene) => scene.id === "hall" ? { ...scene, timeline: { duration: 6, keyframes: [{ time: 0, yaw: 0, pitch: 0 }] } } : scene),
+  }, "hall", 2).tour?.steps[2]?.duration, 12);
+  const eased = readDocument(setSceneKeyframe(project(), "entrance", { time: 0, yaw: 0, pitch: 0, easing: "easeIn" }, 0));
+  assert.equal(eased.scenes[0]?.timeline?.keyframes[0]?.easing, "easeIn");
+  assert.equal(readDocument(JSON.parse(exportDocument(eased))).scenes[0]?.timeline?.keyframes[0]?.easing, "easeIn");
 });

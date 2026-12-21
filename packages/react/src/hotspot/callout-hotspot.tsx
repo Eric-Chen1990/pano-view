@@ -35,6 +35,7 @@ import {
 } from "./callout-layout";
 import { CalloutOverlay } from "./callout-overlay";
 import { HotspotAnchor } from "./hotspot-anchor";
+import { useHotspotTiming } from "./timing-presentation";
 import { SpatialCallout } from "./spatial-callout";
 import type { HotspotCommonProps, HotspotInteractionEvent } from "./types";
 import { useCalloutReveal } from "./use-callout-reveal";
@@ -92,6 +93,7 @@ function CalloutMarkerVisual({
     () => false,
   );
   const resolved = useMemo(() => new Color(color), [color]);
+  const timing = useHotspotTiming();
 
   useFrame((_, delta) => {
     const halo = haloRef.current;
@@ -99,7 +101,7 @@ function CalloutMarkerVisual({
     if (!halo || !material) return;
     if (reducedMotion) {
       halo.scale.setScalar(HALO_SCALE_MIN);
-      material.opacity = HALO_OPACITY_MAX;
+      material.opacity = HALO_OPACITY_MAX * timing.opacity;
       return;
     }
     phase.current =
@@ -109,7 +111,7 @@ function CalloutMarkerVisual({
     const opacity =
       HALO_OPACITY_MAX - (HALO_OPACITY_MAX - HALO_OPACITY_MIN) * wave;
     halo.scale.setScalar(scale);
-    material.opacity = opacity;
+    material.opacity = opacity * timing.opacity;
     invalidate();
   });
 
@@ -149,6 +151,8 @@ function CalloutMarkerVisual({
       >
         <meshBasicMaterial
           color={resolved}
+          transparent
+          opacity={timing.opacity}
           depthTest={false}
           depthWrite={false}
           toneMapped={false}

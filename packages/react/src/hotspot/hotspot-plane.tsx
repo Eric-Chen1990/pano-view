@@ -18,6 +18,7 @@ import {
   type ContentHitBounds,
   type HotspotHitArea,
 } from "./content-hit-bounds";
+import { timedOpacity, useHotspotTiming } from "./timing-presentation";
 
 const SAMPLE_UV = new Vector2();
 const RAYCAST_HITS: Intersection[] = [];
@@ -243,6 +244,7 @@ export function HotspotPlane({
   hitArea?: HotspotHitArea;
 }) {
   const key = useMemo(() => resolveHotspotChromaKey(chromaKey), [chromaKey]);
+  const timing = useHotspotTiming();
   const raycast = useMemo(() => function (this: Mesh, raycaster: Raycaster, hits: Intersection[]) {
     hotspotPlaneRaycast.call(this, raycaster, hits, key, hitArea);
   }, [hitArea, key]);
@@ -254,7 +256,7 @@ export function HotspotPlane({
         alphaTest={HOTSPOT_ALPHA_CUTOFF}
         map={map}
         chromaKey={map ? key : undefined}
-        opacity={map ? clampOpacity(opacity) : 0}
+        opacity={map ? timedOpacity(clampOpacity(opacity), timing.opacity) : 0}
         side={DoubleSide}
         toneMapped={false}
         transparent

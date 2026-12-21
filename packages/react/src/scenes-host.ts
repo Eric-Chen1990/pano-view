@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useSyncExternalStore } from "react";
+import type { PanoSceneKeyframe } from "./tour/timeline";
 
 export type ScenesController = {
   setScene: (id: string) => boolean;
@@ -49,7 +50,7 @@ export type ScenesHost = {
   /** Camera for the current tour visit. Scene landing uses this while a tour is active. */
   tourView: { yaw: number; pitch: number; fov?: number } | null;
   /** Step camera override for the current visit. Empty means the scene timeline is suppressed. */
-  tourCamera: { sceneId: string; keyframes: readonly { time: number; yaw: number; pitch: number; fov?: number }[] | undefined } | null;
+  tourCamera: { sceneId: string; keyframes: readonly PanoSceneKeyframe[] | undefined } | null;
   /** Saves the displayed scene and camera before an in-place WebGL restore. */
   prepareRecovery: (() => void) | null;
   /** When false, successful scene display does not count as a visitor arrival. */

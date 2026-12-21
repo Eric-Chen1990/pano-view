@@ -10,6 +10,7 @@ import type {
   HotspotTooltipContent,
   HotspotTooltipPlacement,
 } from "./types";
+import { useHotspotTiming } from "./timing-presentation";
 
 
 export const DEFAULT_HOTSPOT_TOOLTIP_OFFSET = 12;
@@ -113,6 +114,7 @@ export function HotspotTooltip({
   appearance?: HotspotTooltipAppearance;
 }) {
   const inVR = Boolean(useContext(WebVRRuntimeContext)?.mode);
+  const timing = useHotspotTiming();
 
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => {
@@ -147,7 +149,7 @@ export function HotspotTooltip({
   }
 
   return (
-    <PanoHtml mode={mode} scaleMode={scaleMode} referenceFov={referenceFov} offset={placement === "top" ? [0, -resolveHotspotTooltipOffset(offset)] : placement === "bottom" ? [0, resolveHotspotTooltipOffset(offset)] : placement === "left" ? [-resolveHotspotTooltipOffset(offset), 0] : [resolveHotspotTooltipOffset(offset), 0]} pointerEvents="none" style={WRAPPER_STYLE} zIndexRange={[20, 10]}>
+    <PanoHtml mode={mode} scaleMode={scaleMode} referenceFov={referenceFov} offset={placement === "top" ? [0, -resolveHotspotTooltipOffset(offset)] : placement === "bottom" ? [0, resolveHotspotTooltipOffset(offset)] : placement === "left" ? [-resolveHotspotTooltipOffset(offset), 0] : [resolveHotspotTooltipOffset(offset), 0]} pointerEvents="none" style={{ ...WRAPPER_STYLE, opacity: timing.opacity }} zIndexRange={[20, 10]}>
       <div className="pano-hotspot-tooltip" role="tooltip" style={{ ...bubbleStyle, transform: tooltipBubbleTransform(placement, 0) }}>
         {showImage ? (
           <img

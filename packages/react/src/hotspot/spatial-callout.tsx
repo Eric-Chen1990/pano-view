@@ -25,6 +25,7 @@ import {
 } from "../renderer-capabilities";
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
 import { hotspotContentFramePriority } from "../frame-priority";
+import { useHotspotTiming } from "./timing-presentation";
 import {
   calloutAccentShiftX,
   resolveCalloutAppearance,
@@ -88,6 +89,7 @@ export function SpatialCallout({
   const gl = useThree((state) => state.gl);
   const eventsTarget = useThree((state) => state.events.connected);
   const runtime = useContext(WebVRRuntimeContext);
+  const timing = useHotspotTiming();
   const [loaded, setLoaded] = useState<{
     src: string;
     image: HTMLImageElement;
@@ -253,7 +255,7 @@ export function SpatialCallout({
       lineMesh.current.updateMatrixWorld(true);
       lineMesh.current.visible = reveal.lineProgress > 0.001;
       lineMaterial.current.color.set(resolvedLine.color);
-      lineMaterial.current.opacity = 1;
+      lineMaterial.current.opacity = timing.opacity;
       lineMaterial.current.needsUpdate = true;
     }
 
@@ -298,7 +300,7 @@ export function SpatialCallout({
       cardMesh.current.matrix.copy(scratch.local);
       cardMesh.current.updateMatrixWorld(true);
       cardMesh.current.visible = reveal.contentProgress > 0.001;
-      cardMaterial.current.opacity = reveal.contentProgress;
+      cardMaterial.current.opacity = reveal.contentProgress * timing.opacity;
       if (cardMaterial.current.map !== raster.texture) {
         cardMaterial.current.map = raster.texture;
       }

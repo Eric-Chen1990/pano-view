@@ -7,6 +7,7 @@ import {
   Vector3,
 } from "three";
 import { HotspotAnchor } from "./hotspot-anchor";
+import { timedOpacity, useHotspotTiming } from "./timing-presentation";
 import {
   HotspotStrokeLine,
   type HotspotStrokePoint,
@@ -218,7 +219,8 @@ export function PolylineHotspot({
     () => valid && center ? makeLinePositions(vertices, center) : null,
     [center, valid, vertices],
   );
-  const opacity = Math.max(0, Math.min(strokeOpacity, 1));
+  const timing = useHotspotTiming();
+  const opacity = timedOpacity(Math.max(0, Math.min(strokeOpacity, 1)), timing.opacity);
   const startVerticesRef = useRef<HotspotPosition[] | null>(null);
 
   useEffect(() => {

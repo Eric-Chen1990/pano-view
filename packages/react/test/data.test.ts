@@ -1282,8 +1282,9 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
         id: "still",
         source: { type: "sphere" as const, src: "still.webp", previewUrl: "still-preview.webp" },
         timeline: {
+          duration: 4,
           keyframes: [
-            { time: 0, yaw: 170, pitch: 0 },
+            { time: 0, yaw: 170, pitch: 0, easing: "easeInOut" },
             { time: 4, yaw: -170, pitch: 0 },
           ],
         },
@@ -1292,7 +1293,7 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
           type: "graphic" as const,
           position: { yaw: 0, pitch: 0 },
           graphic: { kind: "arrow" as const },
-          timeRange: { start: 1, end: 3 },
+          timeRange: { start: 1, end: 3, enter: { effect: "fade", duration: 0.3 }, exit: { effect: "fade", duration: 0.4 } },
         }],
       },
       { id: "tiles", source: { viewerConfig: cube, baseUrl: "cube/" } },
@@ -1309,6 +1310,8 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
   assert.equal(validateProjectSchema(definition), true, JSON.stringify(validateProjectSchema.errors));
   const parsed = parsePanoProject(definition);
   assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.end, 3);
+  assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.enter?.duration, 0.3);
+  assert.equal(parsed.scenes[0]?.hotspots?.[0]?.timeRange?.exit?.effect, "fade");
   assert.throws(() => parsePanoProject({
     ...definition,
     tour: { steps: [{ sceneId: "tiles" }] },
@@ -1323,4 +1326,17 @@ test("direct sphere and video scenes keep old viewer projects working", async ()
   }
   assert.equal(loaded.tour?.steps[2]?.sceneId, "clip");
   assert.equal(loaded.scenes[0]?.scene.timeline?.keyframes[1]?.yaw, -170);
+  assert.equal(parsed.scenes[0]?.timeline?.keyframes[0]?.easing, "easeInOut");
+  assert.equal(validateProjectSchema({
+    schemaVersion: 1,
+    scenes: [{ id: "hold", source: { type: "sphere", src: "still.webp", previewUrl: "still-preview.webp" }, timeline: { duration: 5, keyframes: [] } }],
+  }), true, JSON.stringify(validateProjectSchema.errors));
+  assert.equal(parsePanoProject({
+    schemaVersion: 1,
+    scenes: [{ id: "hold", source: { type: "sphere", src: "still.webp", previewUrl: "still-preview.webp" }, timeline: { duration: 5, keyframes: [] } }],
+  }).scenes[0]?.timeline?.duration, 5);
+  assert.equal(validateProjectSchema({
+    schemaVersion: 1,
+    scenes: [{ id: "hold", source: { type: "sphere", src: "still.webp", previewUrl: "still-preview.webp" }, timeline: { keyframes: [] } }],
+  }), false);
 });

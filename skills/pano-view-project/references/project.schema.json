@@ -1555,6 +1555,50 @@
             "end": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "enter": {
+              "type": "object",
+              "properties": {
+                "effect": {
+                  "enum": [
+                    "none",
+                    "fade",
+                    "scale"
+                  ]
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "effect",
+                "duration"
+              ],
+              "additionalProperties": false,
+              "description": "How the hotspot appears at the start of the range. Duration is seconds."
+            },
+            "exit": {
+              "type": "object",
+              "properties": {
+                "effect": {
+                  "enum": [
+                    "none",
+                    "fade",
+                    "scale"
+                  ]
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "effect",
+                "duration"
+              ],
+              "additionalProperties": false,
+              "description": "How the hotspot disappears before the exclusive end. Duration is seconds."
             }
           },
           "required": [
@@ -1562,7 +1606,7 @@
             "end"
           ],
           "additionalProperties": false,
-          "description": "Show this hotspot while scene time is in [start, end). Times are seconds."
+          "description": "Show this hotspot while scene time is in [start, end). Times are seconds. Optional enter and exit transitions stay inside the range."
         },
         "action": {
           "$ref": "#/$defs/Action",
@@ -2940,7 +2984,8 @@
       "properties": {
         "duration": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "Optional authored scene length in seconds. Empty keyframes are allowed only when this duration is set."
         },
         "keyframes": {
           "type": "array",
@@ -2963,6 +3008,16 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "exclusiveMaximum": 180
+              },
+              "easing": {
+                "enum": [
+                  "linear",
+                  "easeIn",
+                  "easeOut",
+                  "easeInOut",
+                  "hold"
+                ],
+                "description": "Transition from this keyframe to the next. Missing values stay linear. The last keyframe ignores this field."
               }
             },
             "required": [
@@ -2971,14 +3026,35 @@
               "pitch"
             ],
             "additionalProperties": false
-          },
-          "minItems": 1
+          }
         }
       },
       "required": [
         "keyframes"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "keyframes": {
+            "type": "array",
+            "maxItems": 0
+          }
+        },
+        "required": [
+          "keyframes"
+        ]
+      },
+      "then": {
+        "required": [
+          "duration"
+        ],
+        "properties": {
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
     },
     "TourStep": {
       "type": "object",
@@ -3012,6 +3088,16 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "exclusiveMaximum": 180
+              },
+              "easing": {
+                "enum": [
+                  "linear",
+                  "easeIn",
+                  "easeOut",
+                  "easeInOut",
+                  "hold"
+                ],
+                "description": "Transition from this keyframe to the next. Missing values stay linear. The last keyframe ignores this field."
               }
             },
             "required": [
@@ -3043,6 +3129,48 @@
                       "end": {
                         "type": "number",
                         "exclusiveMinimum": 0
+                      },
+                      "enter": {
+                        "type": "object",
+                        "properties": {
+                          "effect": {
+                            "enum": [
+                              "none",
+                              "fade",
+                              "scale"
+                            ]
+                          },
+                          "duration": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "effect",
+                          "duration"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "exit": {
+                        "type": "object",
+                        "properties": {
+                          "effect": {
+                            "enum": [
+                              "none",
+                              "fade",
+                              "scale"
+                            ]
+                          },
+                          "duration": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "effect",
+                          "duration"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -3565,7 +3693,7 @@
         },
         "timeline": {
           "$ref": "#/$defs/SceneTimeline",
-          "description": "Camera keyframes in seconds. A video scene samples them from the media clock."
+          "description": "Camera keyframes in seconds. A video scene samples them from the media clock. duration can stand alone with an empty keyframes array."
         },
         "blurRegions": {
           "type": "array",

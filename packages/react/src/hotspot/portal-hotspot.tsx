@@ -1,6 +1,7 @@
 import { SceneLoadSourceContext } from "../scene-load-progress";
 import { createPortal } from "@react-three/fiber";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
 import { DataTexture, DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene as ThreeScene, ShaderMaterial, Vector4, type Texture } from "three";
 import type { Node } from "three/webgpu";
 import { WebGPURuntimeContext } from "../pano-renderer";
@@ -9,6 +10,7 @@ import { HotspotLevelCorrectionContext } from "../level-rotation";
 import { SceneSource } from "../scenes";
 import type { PanoViewerState } from "../types";
 import { HotspotAnchor } from "./hotspot-anchor";
+import { useHotspotTiming } from "./timing-presentation";
 import { useHotspotImageTexture } from "./image-hotspot";
 import { DEFAULT_PORTAL_FRAME_COLOR, DEFAULT_PORTAL_FRAME_THICKNESS, portalFrameGeometry,
   type PortalHotspotFrame, type PortalHotspotShape } from "./portal-geometry";
@@ -45,15 +47,15 @@ function useWindowMaterial() {
       const clip = modelViewProjection as Node<"vec4">;
       const uv = clip.xy.div(clip.w).mul(0.5).add(0.5).sub(area.xy).div(area.zw).clamp();
       const material = new gpu.passes.modules.three.MeshBasicNodeMaterial({
-        toneMapped: false, side: DoubleSide,
+        toneMapped: false, side: DoubleSide, transparent: true,
       });
       material.colorNode = vec4(map.sample(vec2(uv.x, uv.y.oneMinus())).rgb, 1);
       return { material, bounds, setTexture: (value: Texture) => { map.value = value; } };
     }
     const source = { value: empty as Texture };
     const material = new ShaderMaterial({
-      side: DoubleSide, toneMapped: false,
-      uniforms: { source, bounds: { value: bounds } },
+      side: DoubleSide, toneMapped: false, transparent: true,
+      uniforms: { source, bounds: { value: bounds }, opacity: { value: 1 } },
       vertexShader: `
         varying vec4 clip;
         void main() {
@@ -64,9 +66,10 @@ function useWindowMaterial() {
         varying vec4 clip;
         uniform sampler2D source;
         uniform vec4 bounds;
+        uniform float opacity;
         void main() {
           vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-          gl_FragColor = vec4(texture2D(source, clamp((uv - bounds.xy) / bounds.zw, 0.0, 1.0)).rgb, 1.0);
+          gl_FragColor = vec4(texture2D(source, clamp((uv - bounds.xy) / bounds.zw, 0.0, 1.0)).rgb, opacity);
           #include <colorspace_fragment>
         }`,
     });
@@ -106,6 +109,13 @@ export function PortalHotspot({
   const preview = useMemo(() => new ThreeScene(), [targetSceneId, target?.type, previewUrl, sourceLocation]);
   const camera = useMemo(() => new PerspectiveCamera(), []);
   const visual = useWindowMaterial();
+  const timing = useHotspotTiming();
+  useFrame(() => {
+    visual.material.opacity = timing.opacity;
+    visual.material.transparent = timing.opacity < 1;
+    const shader = visual.material as ShaderMaterial;
+    if (shader.uniforms?.opacity) shader.uniforms.opacity.value = timing.opacity;
+  });
   const outerWidth = width ?? (shape === "circle" ? height ?? 10 : 10);
   const outerHeight = shape === "circle" ? outerWidth : height ?? 16;
   const thickness = frame?.thickness ?? DEFAULT_PORTAL_FRAME_THICKNESS;
@@ -188,7 +198,7 @@ export function PortalHotspot({
           index={geometry.window.index}
           attributes={geometry.window.attributes}
         />
-        <meshBasicMaterial ref={placeholder} color="#172b32" side={DoubleSide} toneMapped={false} />
+        <meshBasicMaterial ref={placeholder} color="#172b32" transparent opacity={timing.opacity} side={DoubleSide} toneMapped={false} />
       </mesh>
       {frameImage ? (
         <mesh key="frame-image" raycast={() => {}}>
@@ -200,6 +210,7 @@ export function PortalHotspot({
             map={frameImage}
             transparent
             alphaTest={0.01}
+            opacity={timing.opacity}
             depthWrite={false}
             polygonOffset
             polygonOffsetFactor={-1}
@@ -215,7 +226,7 @@ export function PortalHotspot({
             index={geometry.frame.index}
             attributes={geometry.frame.attributes}
           />
-          <meshBasicMaterial ref={border} color={frame?.color ?? DEFAULT_PORTAL_FRAME_COLOR} side={DoubleSide} toneMapped={false} />
+          <meshBasicMaterial ref={border} color={frame?.color ?? DEFAULT_PORTAL_FRAME_COLOR} transparent opacity={timing.opacity} side={DoubleSide} toneMapped={false} />
         </mesh>
       ) : null}
       {mode !== "off" && canPreview ? createPortal(

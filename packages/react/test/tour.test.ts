@@ -8,10 +8,14 @@ import {
 import { guidedTourSceneReady } from "../src/tour/driver";
 import {
   hotspotActiveAt,
+  idleHotspotTiming,
+  resolvedHotspotTransitions,
+  sampleHotspotTiming,
   tourHotspotRange,
   parseHotspotTimeRange,
   parsePanoTour,
   parseSceneTimeline,
+  cameraEase,
   sampleSceneKeyframes,
   shortestTourYawDelta,
   tourStepStartView,
@@ -41,6 +45,42 @@ test("keyframes take the short way across the antimeridian", () => {
   assert.equal(sampleSceneKeyframes([{ time: 0, yaw: 0, pitch: 0 }], -1)?.yaw, 0);
 });
 
+test("keyframe easing changes the segment progress and hold waits until the next frame", () => {
+  const frames = [
+    { time: 0, yaw: 0, pitch: 0, fov: 80, easing: "easeIn" as const },
+    { time: 2, yaw: 80, pitch: 20, fov: 40, easing: "hold" as const },
+    { time: 4, yaw: 100, pitch: 0 },
+  ];
+  assert.equal(cameraEase("linear", 0.5), 0.5);
+  assert.equal(cameraEase("easeIn", 0.5), 0.125);
+  assert.equal(cameraEase("easeOut", 0.5), 0.875);
+  assert.equal(cameraEase("easeInOut", 0), 0);
+  assert.equal(cameraEase("easeInOut", 1), 1);
+  assert.equal(cameraEase("hold", 0.99), 0);
+  assert.equal(cameraEase("hold", 1), 1);
+  assert.equal(sampleSceneKeyframes(frames, 1)?.yaw, 10);
+  assert.equal(sampleSceneKeyframes(frames, 1)?.pitch, 2.5);
+  assert.equal(sampleSceneKeyframes(frames, 3)?.yaw, 80);
+  assert.equal(sampleSceneKeyframes(frames, 4)?.yaw, 100);
+  const across = sampleSceneKeyframes([
+    { time: 0, yaw: 170, pitch: 0, easing: "easeInOut" },
+    { time: 2, yaw: -170, pitch: 0 },
+  ], 1);
+  assert.equal(across?.yaw, 180);
+  const parsed = parseSceneTimeline({
+    duration: 4,
+    keyframes: [
+      { time: 0, yaw: 0, pitch: 0, easing: "easeOut" },
+      { time: 4, yaw: 10, pitch: 0, easing: "linear" },
+    ],
+  });
+  assert.equal(parsed?.keyframes[0]?.easing, "easeOut");
+  assert.equal(parsed?.keyframes[1]?.easing, undefined);
+  assert.deepEqual(parseSceneTimeline({ duration: 6, keyframes: [] }), { duration: 6, keyframes: [] });
+  assert.throws(() => parseSceneTimeline({ keyframes: [] }), /nonempty array, or a positive duration/);
+  assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 0, yaw: 0, pitch: 0, easing: "bounce" }] }), /easing/);
+});
+
 test("timed hotspots use a half-open range and ignore reverse jumps outside it", () => {
   const range = parseHotspotTimeRange({ start: 1, end: 3 });
   assert.equal(hotspotActiveAt(undefined, 0), true);
@@ -49,6 +89,41 @@ test("timed hotspots use a half-open range and ignore reverse jumps outside it",
   assert.equal(hotspotActiveAt(range, 3), false);
   assert.equal(hotspotActiveAt(range, 0.5), false);
   assert.throws(() => parseHotspotTimeRange({ start: 3, end: 1 }), /after start/);
+});
+
+test("hotspot transitions stay inside the range and restore the same sample when time moves backward", () => {
+  const range = parseHotspotTimeRange({
+    start: 4,
+    end: 6,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "scale", duration: 0.3 },
+  });
+  assert.deepEqual(range, {
+    start: 4,
+    end: 6,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "scale", duration: 0.3 },
+  });
+  assert.equal(sampleHotspotTiming(range, 4).opacity, 0);
+  assert.equal(Math.abs(sampleHotspotTiming(range, 4.15).opacity - 0.5) < 1e-9, true);
+  assert.equal(sampleHotspotTiming(range, 4.31).opacity, 1);
+  assert.equal(sampleHotspotTiming(range, 5.69).opacity, 1);
+  assert.equal(Math.abs(sampleHotspotTiming(range, 5.85).opacity - 0.5) < 1e-9, true);
+  assert.equal(sampleHotspotTiming(range, 5.85).scale < 1, true);
+  assert.equal(sampleHotspotTiming(range, 5.85, { reducedMotion: true }).scale, 1);
+  assert.equal(sampleHotspotTiming(range, 6).active, false);
+  assert.equal(sampleHotspotTiming(range, 4.15).opacity, sampleHotspotTiming(range, 4.15).opacity);
+  const short = parseHotspotTimeRange({
+    start: 0,
+    end: 0.4,
+    enter: { effect: "fade", duration: 0.3 },
+    exit: { effect: "fade", duration: 0.3 },
+  });
+  assert.equal(resolvedHotspotTransitions(short!).shortened, true);
+  assert.equal(resolvedHotspotTransitions(short!).enter, 0.2);
+  assert.equal(idleHotspotTiming(range, 0).active, false);
+  assert.equal(idleHotspotTiming({ start: 0, end: 2, enter: { effect: "fade", duration: 0.3 } }, 0).opacity, 1);
+  assert.throws(() => parseHotspotTimeRange({ start: 1, end: 2, enter: { effect: "spin", duration: 0.3 } }), /none, fade, or scale/);
 });
 
 test("a static clock does not advance while paused", () => {

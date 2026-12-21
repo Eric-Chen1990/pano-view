@@ -12,6 +12,7 @@ import {
 import type { Line2 } from "three/addons/lines/webgpu/Line2.js";
 import { disposeLineResources, useDeferredDisposal } from "../deferred-disposal";
 import { WebGPURuntimeContext } from "../pano-renderer";
+import { timedOpacity, useHotspotTiming } from "./timing-presentation";
 
 export type HotspotStrokePoint = [number, number, number];
 
@@ -61,9 +62,11 @@ function resolveDash(
 /** Screen-space fat line shared by polygon and polyline hotspot outlines. */
 export function HotspotStrokeLine(props: HotspotStrokeLineProps) {
   const runtime = useContext(WebGPURuntimeContext);
+  const timing = useHotspotTiming();
+  const opacity = timedOpacity(props.opacity, timing.opacity);
   return runtime
-    ? <WebGPUHotspotStrokeLine {...props} Line={runtime.Line2} />
-    : <WebGLHotspotStrokeLine {...props} />;
+    ? <WebGPUHotspotStrokeLine {...props} opacity={opacity} Line={runtime.Line2} />
+    : <WebGLHotspotStrokeLine {...props} opacity={opacity} />;
 }
 
 function WebGLHotspotStrokeLine({

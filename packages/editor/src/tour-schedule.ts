@@ -1,4 +1,4 @@
-import { hotspotActiveAt, type PanoHotspotTimeRange } from "@ericchen1990/pano-view/data";
+import { sampleHotspotTiming, type PanoHotspotTimeRange } from "@ericchen1990/pano-view/data";
 
 export type ScheduledClip = {
   index: number;
@@ -55,6 +55,18 @@ export function emptyRehearsal(): RehearsalFrame {
 
 export function roundTourTime(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+/** Visible ruler length. Playback length stays separate so seeking can extend the track. */
+export function sceneEditSpan(playbackEnd: number, contentEnd: number, playhead: number, reach = 0): number {
+  const floor = playbackEnd <= 0 && contentEnd <= 0 ? 8 : 1;
+  return Math.max(floor, playbackEnd, contentEnd, playhead, reach);
+}
+
+/** Convert a drag from its pointer-down origin so slow moves still accumulate. */
+export function dragTourTime(origin: number, pixelDelta: number, pps: number): number {
+  if (!Number.isFinite(origin) || !Number.isFinite(pixelDelta) || !(pps > 0)) return roundTourTime(origin);
+  return roundTourTime(origin + pixelDelta / pps);
 }
 
 export function scheduleTour(
@@ -147,13 +159,22 @@ export function snapTourTime(time: number, points: readonly number[], threshold:
   return roundTourTime(Math.max(0, best));
 }
 
-/** Selected hotspots stay available so they can be adjusted from the timeline. */
+/** Timeline rehearsal follows the authored range, including the selected hotspot. */
 export function rehearsalHotspotVisible(
   range: PanoHotspotTimeRange | undefined,
   time: number,
-  selected: boolean,
   enabled: boolean,
 ): boolean {
-  if (!enabled || selected) return true;
-  return hotspotActiveAt(range, time);
+  if (!enabled) return true;
+  return sampleHotspotTiming(range, time).active;
+}
+
+export function parseTimelineClock(value: string): number | undefined {
+  const trimmed = value.trim();
+  const match = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (!match) return undefined;
+  const minutes = match[1] ? Number(match[1]) : 0;
+  const seconds = Number(match[2]);
+  if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || seconds >= 60 && match[1]) return undefined;
+  return minutes * 60 + seconds;
 }

@@ -1,11 +1,20 @@
 import type { PanoViewerState } from "@ericchen1990/pano-view";
 import {
+  DEFAULT_HOTSPOT_TRANSITION_DURATION,
+  HOTSPOT_TRANSITION_EFFECTS,
+  SCENE_KEYFRAME_EASINGS,
   TOUR_STEP_TRANSITIONS,
+  hotspotAllowsScaleTransition,
+  resolvedHotspotTransitions,
   tourHotspotRange,
+  type PanoHotspotTimeRange,
+  type PanoHotspotTransition,
+  type PanoHotspotTransitionEffect,
   type PanoTourStep,
   type PanoProjectSceneDefinition,
   type PanoProjectDefinition,
   type PanoSceneKeyframe,
+  type PanoSceneKeyframeEasing,
 } from "@ericchen1990/pano-view/data";
 import { ConceptHelp } from "./field-help";
 import type { Translate } from "./i18n";
@@ -15,6 +24,7 @@ import {
   removeTourKeyframe,
   removeTourStep,
   resetTourStep,
+  hotspotTimingScope,
   resolvedStepCamera,
   resolvedStepHotspotRange,
   setTourHotspotTimeRange,
@@ -25,6 +35,20 @@ import type { TimelineSelection } from "./tour-timeline";
 
 function roundTime(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function easingOption(easing: PanoSceneKeyframeEasing): string {
+  switch (easing) {
+    case "linear": return "Linear";
+    case "easeIn": return "Ease in";
+    case "easeOut": return "Ease out";
+    case "easeInOut": return "Ease in out";
+    case "hold": return "Hold then switch";
+    default: {
+      const exhaustive: never = easing;
+      return exhaustive;
+    }
+  }
 }
 
 /** Precise values for the timeline selection. Dragging the tracks commits the same fields. */
@@ -52,7 +76,7 @@ export function TimelineInspector({
   const step = selection.kind === "step" ? project.tour?.steps[selection.index] : undefined;
   const stepScene = project.scenes.find((scene) => scene.id === (step?.sceneId ?? (selection.kind === "step" ? undefined : selection.sceneId)));
   const shared = step ? (project.tour?.steps.filter((item) => item.sceneId === step.sceneId).length ?? 0) > 1 : false;
-  const keyframe = selection.kind === "keyframe"
+  const keyframe = selection.kind === "keyframe" || selection.kind === "segment"
     ? resolvedStepCamera(project, selection.stepIndex, selection.sceneId).find((frame) => frame.time === selection.time)
     : undefined;
   const hotspot = selection.kind === "hotspot"
@@ -97,8 +121,9 @@ export function TimelineInspector({
       </section>
     );
   }
-  if (selection.kind === "keyframe" && keyframe && stepScene) {
+  if ((selection.kind === "keyframe" || selection.kind === "segment") && keyframe && stepScene) {
     const frames = resolvedStepCamera(project, selection.stepIndex, stepScene.id);
+    const nextFrame = frames.find((frame) => frame.time > keyframe.time);
     return (
       <section className="pne-timeline-fields" aria-label={t("Camera keyframes")}>
         <h3>{t("Camera keyframes")} <ConceptHelp label={t("Camera keyframes")} help={t("Camera keyframes move the view while this scene plays.")} action={t("Field help")} /></h3>
@@ -120,11 +145,30 @@ export function TimelineInspector({
                 const next: PanoSceneKeyframe = { ...keyframe, ...(key === "fov" && value === undefined ? {} : { [key]: value }) };
                 if (key === "fov" && value === undefined) delete next.fov;
                 onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, next, key === "time" ? keyframe.time : undefined));
-                if (key === "time" && value !== undefined) onSelect?.({ kind: "keyframe", sceneId: stepScene.id, time: value });
+                if (key === "time" && value !== undefined) onSelect?.({ kind: selection.kind, sceneId: stepScene.id, time: value, stepIndex: selection.stepIndex });
               }}
             />
           </label>
         ))}
+        {nextFrame ? (
+          <label>
+            {t("Easing")}
+            <select
+              value={keyframe.easing ?? "linear"}
+              onFocus={onBegin}
+              onBlur={onEnd}
+              onChange={(event) => {
+                const easing = SCENE_KEYFRAME_EASINGS.find((item) => item === event.currentTarget.value);
+                const next = { ...keyframe };
+                if (!easing || easing === "linear") delete next.easing;
+                else next.easing = easing;
+                onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, next, keyframe.time));
+              }}
+            >
+              {SCENE_KEYFRAME_EASINGS.map((item) => <option key={item} value={item}>{t(easingOption(item))}</option>)}
+            </select>
+          </label>
+        ) : null}
         <button type="button" onClick={() => {
           const view = getView();
           if (!view) return;
@@ -133,6 +177,7 @@ export function TimelineInspector({
             yaw: view.yaw,
             pitch: view.pitch,
             ...(view.fov === undefined ? {} : { fov: view.fov }),
+            ...(keyframe.easing ? { easing: keyframe.easing } : {}),
           }, keyframe.time));
         }}>{t("Use current view")}</button>
         <button type="button" onClick={() => onChange(removeTourKeyframe(project, selection.stepIndex, stepScene.id, keyframe.time))}>{t("Remove keyframe")}</button>
@@ -144,6 +189,7 @@ export function TimelineInspector({
       <section className="pne-timeline-fields" aria-label={t("Hotspot timing")}>
         <h3>{hotspot.label || hotspot.id}</h3>
         <p className="pne-hint">{t("A hotspot without times stays available. The end time is not included.")} <ConceptHelp label={t("Hotspot timing")} help={t("A hotspot range includes the start and excludes the end.")} action={t("Field help")} /></p>
+        <p className="pne-hint">{t(hotspotTimingScope(project, selection.stepIndex, hotspot.id) === "step" ? "This step only" : "Scene default")}</p>
         {hotspot.locked ? <p className="pne-hint">{t("Unlock this hotspot to edit it.")}</p> : !hotspotRange ? (
           <button type="button" onClick={() => onAddTiming?.(stepScene.id, hotspot.id)}>{t("Add timing")}</button>
         ) : <>
@@ -161,7 +207,7 @@ export function TimelineInspector({
               if (!Number.isFinite(start) || start < 0) return;
               const end = hotspotRange.end;
               if (end <= start) return;
-              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { start: roundTime(start), end: roundTime(end) }));
+              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { ...hotspotRange, start: roundTime(start), end: roundTime(end) }));
             }}
           />
         </label>
@@ -178,10 +224,18 @@ export function TimelineInspector({
               const end = event.currentTarget.valueAsNumber;
               const start = hotspotRange.start;
               if (!Number.isFinite(end) || end <= start || start < 0) return;
-              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { start, end: roundTime(end) }));
+              onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, { ...hotspotRange, start, end: roundTime(end) }));
             }}
           />
         </label>
+        <HotspotTransitionFields
+          range={hotspotRange}
+          allowScale={hotspotAllowsScaleTransition(hotspot.type)}
+          t={t}
+          onBegin={onBegin}
+          onEnd={onEnd}
+          onChange={(next) => onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, next))}
+        />
         <button type="button" onClick={() => onChange(setTourHotspotTimeRange(project, selection.stepIndex, stepScene.id, hotspot.id, undefined))}>{t("Clear timing")}</button>
         <p className="pne-hint">{t("Clear timing keeps the hotspot available for the whole scene.")}</p>
         </>}
@@ -203,7 +257,12 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
   function changeFrame(index: number, patch: Partial<PanoSceneKeyframe>) {
     const frames = step.camera;
     if (!frames) return;
-    const camera = frames.map((frame, i) => i === index ? { ...frame, ...patch } : frame)
+    const camera = frames.map((frame, i) => {
+      if (i !== index) return frame;
+      const next = { ...frame, ...patch };
+      if ("easing" in patch && patch.easing === undefined) delete next.easing;
+      return next;
+    })
       .sort((a, b) => a.time - b.time);
     if (new Set(camera.map(({ time }) => time)).size === camera.length) onChange({ ...step, camera });
   }
@@ -240,6 +299,16 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
                 }} />
             </label>
           ))}
+          {step.camera && index < step.camera.length - 1 ? (
+            <label>{t("Easing")}
+              <select value={frame.easing ?? "linear"} onFocus={onBegin} onBlur={onEnd} onChange={(event) => {
+                const easing = SCENE_KEYFRAME_EASINGS.find((item) => item === event.currentTarget.value);
+                changeFrame(index, { easing: !easing || easing === "linear" ? undefined : easing });
+              }}>
+                {SCENE_KEYFRAME_EASINGS.map((item) => <option key={item} value={item}>{t(easingOption(item))}</option>)}
+              </select>
+            </label>
+          ) : null}
           <button type="button" onClick={() => onChange({ ...step, camera: step.camera?.filter((_, i) => i !== index) })}>{t("Remove keyframe")}</button>
         </fieldset>
       ))}
@@ -252,7 +321,7 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
       {(scene.hotspots ?? []).map((hotspot) => {
         const override = step.hotspotTimes?.find(({ hotspotId }) => hotspotId === hotspot.id);
         const range = tourHotspotRange(step, hotspot.id, hotspot.timeRange);
-        const setRange = (next: { start: number; end: number } | null | undefined) => {
+        const setRange = (next: PanoHotspotTimeRange | null | undefined) => {
           const hotspotTimes = (step.hotspotTimes ?? []).filter(({ hotspotId }) => hotspotId !== hotspot.id);
           if (next !== undefined) hotspotTimes.push({ hotspotId: hotspot.id, range: next });
           onChange({ ...step, hotspotTimes });
@@ -279,9 +348,91 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
                   setRange(next);
                 }} />
             </label>)}
+            {override?.range ? (
+              <HotspotTransitionFields
+                range={override.range}
+                allowScale={hotspotAllowsScaleTransition(hotspot.type)}
+                t={t}
+                onBegin={onBegin}
+                onEnd={onEnd}
+                onChange={setRange}
+              />
+            ) : null}
           </details>
         );
       })}
     </fieldset>
+  );
+}
+
+function transitionValue(effect: PanoHotspotTransitionEffect, duration: number): PanoHotspotTransition | undefined {
+  if (effect === "none") return undefined;
+  return { effect, duration: duration > 0 ? duration : DEFAULT_HOTSPOT_TRANSITION_DURATION };
+}
+
+function HotspotTransitionFields({ range, allowScale, t, onBegin, onEnd, onChange }: {
+  range: PanoHotspotTimeRange;
+  allowScale: boolean;
+  t: Translate;
+  onBegin: () => void;
+  onEnd: () => void;
+  onChange: (range: PanoHotspotTimeRange) => void;
+}) {
+  const resolved = resolvedHotspotTransitions(range);
+  const effects = HOTSPOT_TRANSITION_EFFECTS.filter((effect) => allowScale || effect !== "scale");
+  const write = (edge: "enter" | "exit", effect: PanoHotspotTransitionEffect, duration: number) => {
+    const next = { ...range };
+    const transition = transitionValue(effect, duration);
+    if (transition) next[edge] = transition;
+    else delete next[edge];
+    onChange(next);
+  };
+  return (
+    <>
+      {(["enter", "exit"] as const).map((edge) => {
+        const current = range[edge];
+        const effect = current?.effect ?? "none";
+        return (
+          <fieldset key={edge}>
+            <legend>{t(edge === "enter" ? "Enter" : "Exit")}</legend>
+            <label>
+              {t("Effect")}
+              <select
+                value={effect}
+                onChange={(event) => {
+                  const next = HOTSPOT_TRANSITION_EFFECTS.find((item) => item === event.currentTarget.value) ?? "none";
+                  write(edge, next, current?.duration ?? DEFAULT_HOTSPOT_TRANSITION_DURATION);
+                }}
+              >
+                {effects.map((item) => (
+                  <option key={item} value={item}>
+                    {t(item === "none" ? "None" : item === "fade" ? (edge === "enter" ? "Fade in" : "Fade out") : (edge === "enter" ? "Scale and fade in" : "Scale and fade out"))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {effect !== "none" ? (
+              <label>
+                {t("Duration (seconds)")}
+                <input
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={current?.duration ?? DEFAULT_HOTSPOT_TRANSITION_DURATION}
+                  onFocus={onBegin}
+                  onBlur={onEnd}
+                  onChange={(event) => {
+                    const duration = event.currentTarget.valueAsNumber;
+                    if (!Number.isFinite(duration) || duration < 0) return;
+                    write(edge, effect, roundTime(duration));
+                  }}
+                />
+              </label>
+            ) : null}
+          </fieldset>
+        );
+      })}
+      {resolved.shortened ? <p className="pne-hint">{t("Enter and exit are longer than this range. Playback shortens them until the range is longer.")}</p> : null}
+    </>
   );
 }

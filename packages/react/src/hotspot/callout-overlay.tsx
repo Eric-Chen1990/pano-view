@@ -14,6 +14,7 @@ import {
   type CalloutLine,
   type CalloutRevealProgress,
 } from "./callout-layout";
+import { useHotspotTiming } from "./timing-presentation";
 
 const WRAPPER_STYLE: CSSProperties = {
   pointerEvents: "none",
@@ -76,6 +77,7 @@ export function CalloutOverlay({
     setImageFailed(false);
   }, [content.image]);
   const showImage = Boolean(content.image) && !imageFailed;
+  const timing = useHotspotTiming();
   const lineRef = useRef<SVGLineElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const accentRef = useRef<HTMLDivElement>(null);
@@ -152,7 +154,7 @@ export function CalloutOverlay({
       mode="billboard"
       scaleMode="fixed"
       pointerEvents="none"
-      style={WRAPPER_STYLE}
+      style={{ ...WRAPPER_STYLE, opacity: timing.opacity }}
       zIndexRange={[30, 20]}
     >
       <div

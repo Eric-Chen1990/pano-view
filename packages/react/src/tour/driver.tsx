@@ -34,7 +34,8 @@ import {
   type GuidedTourEvent,
   type GuidedTourState,
 } from "./machine";
-import { hotspotActiveAt, sampleSceneKeyframes, tourHotspotRange, tourStepStartView, type PanoHotspotTimeRange, type PanoTourStep, type PanoTourStepTransition } from "./timeline";
+import { hotspotAllowsScaleTransition, idleHotspotTiming, sampleHotspotTiming, sampleSceneKeyframes, tourHotspotRange, tourStepStartView, type HotspotTimingSample, type PanoHotspotTimeRange, type PanoTourStep, type PanoTourStepTransition } from "./timeline";
+import { HotspotTimingContext } from "../hotspot/timing-presentation";
 
 const EMPTY_SNAPSHOT: GuidedTourSnapshot = {
   status: "idle",
@@ -439,27 +440,53 @@ export function useSceneClock(): { getTime: () => number } {
   return useContext(SceneClockContext);
 }
 
+function sameTiming(a: HotspotTimingSample, b: HotspotTimingSample): boolean {
+  return a.active === b.active && a.opacity === b.opacity && a.scale === b.scale && a.interactive === b.interactive;
+}
+
+function subscribeReducedMotion(onStoreChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => undefined;
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function reducedMotionSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function TimedHotspot({
-  range, sceneId, hotspotId, children,
+  range, sceneId, hotspotId, hotspotType, children,
 }: {
   range: PanoHotspotTimeRange | undefined;
   sceneId: string;
   hotspotId: string;
+  hotspotType?: string;
   children: ReactNode;
 }) {
   const clock = useContext(SceneClockContext);
-  const isActive = () => hotspotActiveAt(tourHotspotRange(clock.getStep?.(sceneId), hotspotId, range), clock.getTime());
-  const [active, setActive] = useState(isActive);
-  const latest = useRef(active);
+  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, reducedMotionSnapshot, () => false);
+  const read = () => {
+    const step = clock.getStep?.(sceneId);
+    const resolved = tourHotspotRange(step, hotspotId, range);
+    const time = clock.getTime();
+    if (!step) return idleHotspotTiming(resolved, time);
+    return sampleHotspotTiming(resolved, time, {
+      reducedMotion,
+      allowScale: hotspotAllowsScaleTransition(hotspotType),
+    });
+  };
+  const [sample, setSample] = useState(read);
+  const latest = useRef(sample);
   useFrame(() => {
-    const next = isActive();
-    if (next !== latest.current) {
-      latest.current = next;
-      setActive(next);
-    }
+    const next = read();
+    if (sameTiming(next, latest.current)) return;
+    latest.current = next;
+    setSample(next);
   });
-  if (active) return <>{children}</>;
-  return null;
+  if (!sample.active) return null;
+  return <HotspotTimingContext.Provider value={{ opacity: sample.opacity, scale: sample.scale }}>{children}</HotspotTimingContext.Provider>;
 }
 
 const EMPTY_CONTROLLER: GuidedTourController = {

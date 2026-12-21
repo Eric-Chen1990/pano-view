@@ -101,25 +101,13 @@ function buildFilterSnippet(
       ? `        ${key}=${JSON.stringify(value)}`
       : `        ${key}={${JSON.stringify(value)}}`)
     .join("\n");
-
-  return `import {
-  GraphicHotspot,
+  const hotspotImports = source === "tile"
+    ? `  GraphicHotspot,
   ImageHotspot,
-  PanoFilter,
-  PanoViewer,
-  ${component},
-} from "@ericchen1990/pano-view";
-import "@ericchen1990/pano-view/styles.css";
-
-export function PanoramaFilter() {
-  return (
-    <PanoViewer renderer="${renderer}" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
-      <PanoFilter
-${attributes(filter)}
-      />
-      <${component}
-${attributes(sourceProps)}
-      />
+`
+    : "";
+  const hotspotJsx = source === "tile"
+    ? `
       <ImageHotspot
         id="filter-image-marker"
         position={{ yaw: 18, pitch: 5 }}
@@ -137,7 +125,25 @@ ${attributes(sourceProps)}
         tooltipTrigger="hover"
         width={8}
         height={8}
+      />`
+    : "";
+
+  return `import {
+${hotspotImports}  PanoFilter,
+  PanoViewer,
+  ${component},
+} from "@ericchen1990/pano-view";
+import "@ericchen1990/pano-view/styles.css";
+
+export function PanoramaFilter() {
+  return (
+    <PanoViewer renderer="${renderer}" style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}>
+      <PanoFilter
+${attributes(filter)}
       />
+      <${component}
+${attributes(sourceProps)}
+      />${hotspotJsx}
     </PanoViewer>
   );
 }`;
@@ -201,7 +207,7 @@ export function FilterPage() {
               <WebVR />
               <PanoFilter {...filter} />
               <FilterSource source={source} />
-              <FilterHotspots />
+              {source === "tile" ? <FilterHotspots /> : null}
             </PlaygroundVRViewer>
           </div>
           <PanoFilterControls value={filter} onChange={setFilter} thumbnails={THUMBNAILS} translate={t} showPreviewModes={false}

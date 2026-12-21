@@ -1,5 +1,16 @@
 # @ericchen1990/pano-editor
 
+## 5.1.0
+
+### Minor Changes
+
+- Add optional camera keyframe `easing` (`linear`, `easeIn`, `easeOut`, `easeInOut`, or `hold`) and `timeline.duration` for an authored scene length. Missing easing stays linear. An empty `keyframes` array is valid only when that duration is positive. Older players reject a duration-only timeline. The editor can set each segment easing and type or restore the scene duration.
+- Add optional hotspot `timeRange.enter` and `timeRange.exit` transitions. Fade, or scale with fade on point hotspots, stays inside the authored interval. Missing transitions keep the previous instant show and hide. The editor can set independent enter and exit effects on a selected range.
+
+### Patch Changes
+
+- Improve tour timeline playhead, snapping, and hotspot visibility while editing, and keep the editor layout, panel widths, and timeline usable on narrower viewports.
+
 ## 5.0.0
 
 ### Major Changes

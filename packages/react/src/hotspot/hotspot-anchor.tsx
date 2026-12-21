@@ -92,6 +92,7 @@ import {
   type HotspotTooltipPlacement,
   type HotspotTooltipTrigger,
 } from "./types";
+import { useHotspotTiming } from "./timing-presentation";
 
 const PANORAMA_RADIUS = DEFAULT_PANORAMA_RADIUS;
 // Keep a stable gap from the shell; a sub-unit gap z-fights at radius 1000.
@@ -666,9 +667,12 @@ export function HotspotAnchor({
     reducedMotionSnapshot,
     () => false,
   );
+  const timing = useHotspotTiming();
+  const shown = visible && timing.opacity > 0;
+  const timingInteractive = interactive && timing.opacity > 0;
   const resolvedMotion = useMemo(
-    () => (visible ? resolveImageHotspotAnimation(animation) : null),
-    [animation, visible],
+    () => (shown ? resolveImageHotspotAnimation(animation) : null),
+    [animation, shown],
   );
   const motionActive = Boolean(resolvedMotion) && !reducedMotion;
   const animationClockRef = useRef(0);
@@ -757,7 +761,7 @@ export function HotspotAnchor({
   const resolvedScale = resolveScale(scale);
   const resolvedAnimationScale = resolveScale(animationScale);
   const sampleMotion = (elapsedMs: number) =>
-    sampleImageHotspotAnimation(animation, elapsedMs, reducedMotion || !visible);
+    sampleImageHotspotAnimation(animation, elapsedMs, reducedMotion || !shown);
   const scaledWidth = width * resolvedScale;
   const scaledHeight = height * resolvedScale;
   const floatingBillboard = orientation === "billboard" && placement === "floating" && useAngularScale;
@@ -797,7 +801,7 @@ export function HotspotAnchor({
   };
   const layoutSizingFactor = sizingFactorForViewport(size);
   const layoutMotion = sampleMotion(animationClockRef.current);
-  const layoutAnimationScale = resolvedAnimationScale * layoutMotion.animationScale;
+  const layoutAnimationScale = resolvedAnimationScale * layoutMotion.animationScale * timing.scale;
   const layoutRotation = rotation + layoutMotion.rotationOffset;
   const sizedWorldWidth = hotspotAnimatedWorldSize(
     worldWidth,
@@ -824,10 +828,10 @@ export function HotspotAnchor({
   }, []);
   const eventHovered = useRef(false);
   const hoverPointer = useRef<number | null>(null);
-  useEffect(() => { if (!visible || !interactive || pointerEvents === "none") eventHovered.current = false; }, [visible, interactive, pointerEvents]);
-  const acceptsPointer = acceptsHotspotPointerEvents(interactive, pointerEvents);
+  useEffect(() => { if (!shown || !timingInteractive || pointerEvents === "none") eventHovered.current = false; }, [shown, timingInteractive, pointerEvents]);
+  const acceptsPointer = acceptsHotspotPointerEvents(timingInteractive, pointerEvents);
   const canActivateFromKeyboard = Boolean(
-    visible && interactive && (onClick || tooltipTrigger === "click"),
+    shown && timingInteractive && (onClick || tooltipTrigger === "click"),
   );
   const focused = useHotspotAccessibility({
     id,
@@ -847,7 +851,7 @@ export function HotspotAnchor({
       : undefined,
   });
   const tooltipOpen =
-    visible &&
+    shown &&
     tooltipContent !== null &&
     isTooltipOpen(tooltipTrigger, hovered, focused && !inVR, pinned);
 
@@ -876,11 +880,11 @@ export function HotspotAnchor({
     if (!cursorApi) {
       return;
     }
-    if (acceptsPointer && visible && dragging) {
+    if (acceptsPointer && shown && dragging) {
       cursorApi.claim(cursorClaimId, "hotspotDragging");
       return;
     }
-    if (acceptsPointer && visible && hovered) {
+    if (acceptsPointer && shown && hovered) {
       cursorApi.claim(cursorClaimId, "hotspot", cursor);
       return;
     }
@@ -892,7 +896,7 @@ export function HotspotAnchor({
     cursorClaimId,
     dragging,
     hovered,
-    visible,
+    shown,
   ]);
 
   useEffect(
@@ -983,6 +987,7 @@ export function HotspotAnchor({
     sizedWorldHeight,
     sizedWorldWidth,
     surfaceQuaternion,
+    timing.scale,
     tooltipOpen,
     tooltipPlacement,
     useAngularScale,
@@ -999,12 +1004,12 @@ export function HotspotAnchor({
       invalidate();
     }
     const motion = sampleMotion(animationClockRef.current);
-    const frameAnimationScale = resolvedAnimationScale * motion.animationScale;
+    const frameAnimationScale = resolvedAnimationScale * motion.animationScale * timing.scale;
     const frameRotation = rotation + motion.rotationOffset;
     const vrView = webVRRuntime && getWebVRHotspotView(webVRRuntime, gl.xr.isPresenting);
     const presenting = inVR || gl.xr.isPresenting || Boolean(vrView);
     const readyView = vrView?.projectionScaleY ? vrView : null;
-    group.visible = visible && (!presenting || !floatingBillboard || Boolean(readyView));
+    group.visible = shown && (!presenting || !floatingBillboard || Boolean(readyView));
     if (presenting && !readyView) return;
     const view = readyView?.camera ?? state.camera;
     const viewport = pane?.rect ?? state.size;
@@ -1154,7 +1159,7 @@ export function HotspotAnchor({
       position={worldPosition}
       renderOrder={renderOrder}
       scale={[sizedWorldWidth, sizedWorldHeight, 1]}
-      visible={visible && !(floatingBillboard && inVR)}
+      visible={shown && !(floatingBillboard && inVR)}
       onClick={acceptsPointer ? (event) => {
         if (spatialHost?.mode && !isGazeHotspotClick(event.nativeEvent)) {
           if (!spatialHost.input.accept(pointerInput(event), "click")) { event.stopPropagation(); return; }
@@ -1264,7 +1269,7 @@ export function HotspotAnchor({
       } : undefined}
       onPointerOut={acceptsPointer ? (event) => {
         if (!dragStateRef.current) {
-          if (!visible || event.nativeEvent.pointerType === "touch" || !eventHovered.current) return;
+          if (!shown || event.nativeEvent.pointerType === "touch" || !eventHovered.current) return;
           if (inVR && hoverPointer.current !== event.nativeEvent.pointerId) return;
           const inside = event.intersections.some(({ object }) => {
             for (let node: typeof object | null = object; node; node = node.parent) if (node === groupRef.current) return true;
@@ -1282,7 +1287,7 @@ export function HotspotAnchor({
       } : undefined}
       onPointerOver={acceptsPointer ? (event) => {
         if (!dragStateRef.current) {
-          if (!visible || !groupRef.current?.visible || event.nativeEvent.pointerType === "touch") return;
+          if (!shown || !groupRef.current?.visible || event.nativeEvent.pointerType === "touch") return;
           if (inVR && spatialHost) {
             const inputMode = spatialHost.input.getSnapshot().mode;
             if (event.nativeEvent.pointerId === GAZE_POINTER_ID) {

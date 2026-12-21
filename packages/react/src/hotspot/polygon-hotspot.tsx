@@ -12,6 +12,7 @@ import {
 } from "three";
 import { useDeferredDisposal } from "../deferred-disposal";
 import { HotspotAnchor } from "./hotspot-anchor";
+import { timedOpacity, useHotspotTiming } from "./timing-presentation";
 import {
   HotspotStrokeLine,
   type HotspotStrokePoint,
@@ -423,7 +424,9 @@ export function PolygonHotspot({
     () => valid && center ? makeStrokePositions(vertices, center) : null,
     [center, valid, vertices],
   );
-  const resolvedStrokeOpacity = Math.max(0, Math.min(strokeOpacity, 1));
+  const timing = useHotspotTiming();
+  const resolvedStrokeOpacity = timedOpacity(Math.max(0, Math.min(strokeOpacity, 1)), timing.opacity);
+  const resolvedFillOpacity = timedOpacity(Math.max(0, Math.min(fillOpacity, 1)), timing.opacity);
   const startVerticesRef = useRef<HotspotPosition[] | null>(null);
   const issuesKey = issues.map((issue) => issue.code).join(",");
 
@@ -487,7 +490,7 @@ export function PolygonHotspot({
         <meshBasicMaterial
           color={fill}
           depthWrite={false}
-          opacity={Math.max(0, Math.min(fillOpacity, 1))}
+          opacity={resolvedFillOpacity}
           side={DoubleSide}
           toneMapped={false}
           transparent
