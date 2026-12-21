@@ -28,6 +28,9 @@ import {
   sceneStepLimit,
   setHotspotTimeRange,
   setTourHotspotTimeRange,
+  sceneContentEnd,
+  scenePlaybackEnd,
+  setSceneDuration,
   setSceneKeyframe,
   setTourKeyframe,
   setTourStepDuration,
@@ -38,6 +41,7 @@ import {
   parseTimelineClock,
   rehearsalHotspotVisible,
   roundTourTime,
+  sceneEditSpan,
   scheduleTour,
   snapTourTime,
   tourTimeAt,
@@ -438,4 +442,49 @@ test("moving a timed hotspot keeps its transitions, and a repeated visit can ove
   history.commit(moved);
   history.end();
   assert.equal(history.undo().scenes[0]?.hotspots?.[0]?.timeRange?.start, 2);
+});
+
+test("scene duration can be authored, restored, and kept after the last keyframe", () => {
+  const empty = readDocument({
+    schemaVersion: 2,
+    scenes: [{ id: "blank", source }],
+  });
+  assert.equal(scenePlaybackEnd(empty.scenes[0]), 0);
+  assert.equal(sceneEditSpan(0, 0, 0), 8);
+  const authored = readDocument(setSceneDuration(empty, "blank", 12));
+  assert.deepEqual(authored.scenes[0]?.timeline, { duration: 12, keyframes: [] });
+  assert.equal(scenePlaybackEnd(authored.scenes[0]), 12);
+  const keyed = readDocument(setSceneKeyframe(authored, "blank", { time: 14, yaw: 10, pitch: 0, easing: "hold" }));
+  assert.equal(keyed.scenes[0]?.timeline?.duration, 14);
+  assert.equal(keyed.scenes[0]?.timeline?.keyframes[0]?.easing, "hold");
+  assert.equal(setSceneDuration(keyed, "blank", 6), keyed);
+  const shortened = readDocument(setSceneDuration(keyed, "blank", 14));
+  const cleared = readDocument(removeSceneKeyframe(shortened, "blank", 14));
+  assert.deepEqual(cleared.scenes[0]?.timeline, { duration: 14, keyframes: [] });
+  const automatic = readDocument(setSceneDuration(cleared, "blank", undefined));
+  assert.equal(automatic.scenes[0]?.timeline, undefined);
+  const history = new DocumentHistory(empty);
+  history.begin();
+  history.commit(authored);
+  history.end();
+  assert.equal(history.undo().scenes[0]?.timeline, undefined);
+  history.redo();
+  assert.equal(history.current.scenes[0]?.timeline?.duration, 12);
+
+  const long = {
+    ...project(),
+    scenes: project().scenes.map((scene) => scene.id === "hall" ? {
+      ...scene,
+      hotspots: [{ id: "late", type: "text" as const, text: "Late", ...point, timeRange: { start: 1, end: 12 } }],
+    } : scene),
+  };
+  assert.equal(sceneContentEnd(long.scenes[1]), 12);
+  assert.equal(insertTourStep(long, "hall", 2).tour?.steps[2]?.duration, 12);
+  assert.equal(insertTourStep({
+    ...long,
+    scenes: long.scenes.map((scene) => scene.id === "hall" ? { ...scene, timeline: { duration: 6, keyframes: [{ time: 0, yaw: 0, pitch: 0 }] } } : scene),
+  }, "hall", 2).tour?.steps[2]?.duration, 12);
+  const eased = readDocument(setSceneKeyframe(project(), "entrance", { time: 0, yaw: 0, pitch: 0, easing: "easeIn" }, 0));
+  assert.equal(eased.scenes[0]?.timeline?.keyframes[0]?.easing, "easeIn");
+  assert.equal(readDocument(JSON.parse(exportDocument(eased))).scenes[0]?.timeline?.keyframes[0]?.easing, "easeIn");
 });

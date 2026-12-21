@@ -42,6 +42,10 @@ const keyframe = object({
   yaw: number,
   pitch: range(-90, 90),
   fov: { ...number, exclusiveMinimum: 0, exclusiveMaximum: 180 },
+  easing: {
+    ...choice("linear", "easeIn", "easeOut", "easeInOut", "hold"),
+    description: "Transition from this keyframe to the next. Missing values stay linear. The last keyframe ignores this field.",
+  },
 }, ["time", "yaw", "pitch"]);
 const videoFile = object({ src: resource, type: nonblank }, ["src"]);
 const playerMenuFields = {
@@ -128,10 +132,17 @@ const definitions = {
     kind: choice("subtitles", "captions"),
     default: boolean,
   }, ["src", "srcLang", "label"]),
-  SceneTimeline: object({
-    duration: positive,
-    keyframes: array(keyframe, { minItems: 1 }),
-  }, ["keyframes"]),
+  SceneTimeline: {
+    ...object({
+      duration: {
+        ...positive,
+        description: "Optional authored scene length in seconds. Empty keyframes are allowed only when this duration is set.",
+      },
+      keyframes: array(keyframe),
+    }, ["keyframes"]),
+    if: { properties: { keyframes: { type: "array", maxItems: 0 } }, required: ["keyframes"] },
+    then: { required: ["duration"], properties: { duration: positive } },
+  },
   TourStep: object({
     sceneId: nonblank,
     duration: positive,
@@ -214,7 +225,7 @@ const definitions = {
     hotspots: array(ref("Hotspot")),
     timeline: {
       ...ref("SceneTimeline"),
-      description: "Camera keyframes in seconds. A video scene samples them from the media clock.",
+      description: "Camera keyframes in seconds. A video scene samples them from the media clock. duration can stand alone with an empty keyframes array.",
     },
     blurRegions: array(ref("BlurRegion")),
     playback: object(playbackSettings),

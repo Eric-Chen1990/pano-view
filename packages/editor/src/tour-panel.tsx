@@ -2,6 +2,7 @@ import type { PanoViewerState } from "@ericchen1990/pano-view";
 import {
   DEFAULT_HOTSPOT_TRANSITION_DURATION,
   HOTSPOT_TRANSITION_EFFECTS,
+  SCENE_KEYFRAME_EASINGS,
   TOUR_STEP_TRANSITIONS,
   hotspotAllowsScaleTransition,
   resolvedHotspotTransitions,
@@ -13,6 +14,7 @@ import {
   type PanoProjectSceneDefinition,
   type PanoProjectDefinition,
   type PanoSceneKeyframe,
+  type PanoSceneKeyframeEasing,
 } from "@ericchen1990/pano-view/data";
 import { ConceptHelp } from "./field-help";
 import type { Translate } from "./i18n";
@@ -33,6 +35,20 @@ import type { TimelineSelection } from "./tour-timeline";
 
 function roundTime(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function easingOption(easing: PanoSceneKeyframeEasing): string {
+  switch (easing) {
+    case "linear": return "Linear";
+    case "easeIn": return "Ease in";
+    case "easeOut": return "Ease out";
+    case "easeInOut": return "Ease in out";
+    case "hold": return "Hold then switch";
+    default: {
+      const exhaustive: never = easing;
+      return exhaustive;
+    }
+  }
 }
 
 /** Precise values for the timeline selection. Dragging the tracks commits the same fields. */
@@ -60,7 +76,7 @@ export function TimelineInspector({
   const step = selection.kind === "step" ? project.tour?.steps[selection.index] : undefined;
   const stepScene = project.scenes.find((scene) => scene.id === (step?.sceneId ?? (selection.kind === "step" ? undefined : selection.sceneId)));
   const shared = step ? (project.tour?.steps.filter((item) => item.sceneId === step.sceneId).length ?? 0) > 1 : false;
-  const keyframe = selection.kind === "keyframe"
+  const keyframe = selection.kind === "keyframe" || selection.kind === "segment"
     ? resolvedStepCamera(project, selection.stepIndex, selection.sceneId).find((frame) => frame.time === selection.time)
     : undefined;
   const hotspot = selection.kind === "hotspot"
@@ -105,8 +121,9 @@ export function TimelineInspector({
       </section>
     );
   }
-  if (selection.kind === "keyframe" && keyframe && stepScene) {
+  if ((selection.kind === "keyframe" || selection.kind === "segment") && keyframe && stepScene) {
     const frames = resolvedStepCamera(project, selection.stepIndex, stepScene.id);
+    const nextFrame = frames.find((frame) => frame.time > keyframe.time);
     return (
       <section className="pne-timeline-fields" aria-label={t("Camera keyframes")}>
         <h3>{t("Camera keyframes")} <ConceptHelp label={t("Camera keyframes")} help={t("Camera keyframes move the view while this scene plays.")} action={t("Field help")} /></h3>
@@ -128,11 +145,30 @@ export function TimelineInspector({
                 const next: PanoSceneKeyframe = { ...keyframe, ...(key === "fov" && value === undefined ? {} : { [key]: value }) };
                 if (key === "fov" && value === undefined) delete next.fov;
                 onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, next, key === "time" ? keyframe.time : undefined));
-                if (key === "time" && value !== undefined) onSelect?.({ kind: "keyframe", sceneId: stepScene.id, time: value });
+                if (key === "time" && value !== undefined) onSelect?.({ kind: selection.kind, sceneId: stepScene.id, time: value, stepIndex: selection.stepIndex });
               }}
             />
           </label>
         ))}
+        {nextFrame ? (
+          <label>
+            {t("Easing")}
+            <select
+              value={keyframe.easing ?? "linear"}
+              onFocus={onBegin}
+              onBlur={onEnd}
+              onChange={(event) => {
+                const easing = SCENE_KEYFRAME_EASINGS.find((item) => item === event.currentTarget.value);
+                const next = { ...keyframe };
+                if (!easing || easing === "linear") delete next.easing;
+                else next.easing = easing;
+                onChange(setTourKeyframe(project, selection.stepIndex, stepScene.id, next, keyframe.time));
+              }}
+            >
+              {SCENE_KEYFRAME_EASINGS.map((item) => <option key={item} value={item}>{t(easingOption(item))}</option>)}
+            </select>
+          </label>
+        ) : null}
         <button type="button" onClick={() => {
           const view = getView();
           if (!view) return;
@@ -141,6 +177,7 @@ export function TimelineInspector({
             yaw: view.yaw,
             pitch: view.pitch,
             ...(view.fov === undefined ? {} : { fov: view.fov }),
+            ...(keyframe.easing ? { easing: keyframe.easing } : {}),
           }, keyframe.time));
         }}>{t("Use current view")}</button>
         <button type="button" onClick={() => onChange(removeTourKeyframe(project, selection.stepIndex, stepScene.id, keyframe.time))}>{t("Remove keyframe")}</button>
@@ -220,7 +257,12 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
   function changeFrame(index: number, patch: Partial<PanoSceneKeyframe>) {
     const frames = step.camera;
     if (!frames) return;
-    const camera = frames.map((frame, i) => i === index ? { ...frame, ...patch } : frame)
+    const camera = frames.map((frame, i) => {
+      if (i !== index) return frame;
+      const next = { ...frame, ...patch };
+      if ("easing" in patch && patch.easing === undefined) delete next.easing;
+      return next;
+    })
       .sort((a, b) => a.time - b.time);
     if (new Set(camera.map(({ time }) => time)).size === camera.length) onChange({ ...step, camera });
   }
@@ -257,6 +299,16 @@ function TourStepOverrides({ step, scene, onChange, onBegin, onEnd, getView, t }
                 }} />
             </label>
           ))}
+          {step.camera && index < step.camera.length - 1 ? (
+            <label>{t("Easing")}
+              <select value={frame.easing ?? "linear"} onFocus={onBegin} onBlur={onEnd} onChange={(event) => {
+                const easing = SCENE_KEYFRAME_EASINGS.find((item) => item === event.currentTarget.value);
+                changeFrame(index, { easing: !easing || easing === "linear" ? undefined : easing });
+              }}>
+                {SCENE_KEYFRAME_EASINGS.map((item) => <option key={item} value={item}>{t(easingOption(item))}</option>)}
+              </select>
+            </label>
+          ) : null}
           <button type="button" onClick={() => onChange({ ...step, camera: step.camera?.filter((_, i) => i !== index) })}>{t("Remove keyframe")}</button>
         </fieldset>
       ))}

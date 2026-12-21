@@ -6,13 +6,76 @@ import {
   type PanoTourStep,
 } from "@ericchen1990/pano-view/data";
 
+export const DEFAULT_STATIC_STEP_DURATION = 8;
+export const EMPTY_SCENE_RULER = 8;
+
 export function isVideoScene(scene: PanoProjectDefinition["scenes"][number] | undefined): boolean {
   return Boolean(scene && "type" in scene.source && scene.source.type === "video");
 }
 
+export function sceneContentEnd(scene: PanoProjectDefinition["scenes"][number] | undefined): number {
+  const frames = scene?.timeline?.keyframes.map((frame) => frame.time) ?? [];
+  const ends = scene?.hotspots?.flatMap((hotspot) => hotspot.timeRange ? [hotspot.timeRange.end] : []) ?? [];
+  return Math.max(0, ...frames, ...ends);
+}
+
+/** Authored or automatic playback length for a scene with no tour. Video uses media time. */
+export function scenePlaybackEnd(
+  scene: PanoProjectDefinition["scenes"][number] | undefined,
+  mediaDuration?: number,
+): number {
+  if (!scene) return 0;
+  if (isVideoScene(scene)) return mediaDuration && mediaDuration > 0 ? mediaDuration : 0;
+  return scene.timeline?.duration ?? sceneContentEnd(scene);
+}
+
 export function inheritedStepDuration(scene: PanoProjectDefinition["scenes"][number] | undefined): number | undefined {
   if (!scene || isVideoScene(scene)) return undefined;
-  return scene.timeline?.duration ?? 8;
+  const content = sceneContentEnd(scene);
+  if (scene.timeline?.duration !== undefined) return Math.max(scene.timeline.duration, content);
+  return Math.max(DEFAULT_STATIC_STEP_DURATION, content);
+}
+
+function withSceneTimeline(
+  scene: PanoProjectDefinition["scenes"][number],
+  duration: number | undefined,
+  keyframes: readonly PanoSceneKeyframe[],
+): PanoProjectDefinition["scenes"][number] {
+  if (!keyframes.length && duration === undefined) {
+    const next = { ...scene };
+    delete next.timeline;
+    return next;
+  }
+  return {
+    ...scene,
+    timeline: {
+      ...(duration === undefined ? {} : { duration }),
+      keyframes,
+    },
+  };
+}
+
+function coverDuration(duration: number | undefined, end: number): number | undefined {
+  if (duration === undefined) return undefined;
+  return end > duration ? end : duration;
+}
+
+export function setSceneDuration(
+  project: PanoProjectDefinition,
+  sceneId: string,
+  duration: number | undefined,
+): PanoProjectDefinition {
+  const scene = project.scenes.find((item) => item.id === sceneId);
+  if (!scene || isVideoScene(scene)) return project;
+  if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0)) return project;
+  const content = sceneContentEnd(scene);
+  if (duration !== undefined && duration + 0.001 < content) return project;
+  return {
+    ...project,
+    scenes: project.scenes.map((item) => item.id === sceneId
+      ? withSceneTimeline(item, duration, item.timeline?.keyframes ?? [])
+      : item),
+  };
 }
 
 function tourStep(project: PanoProjectDefinition, sceneId: string) {
@@ -208,9 +271,8 @@ export function setSceneKeyframe(
         .filter((item) => item.time !== previousTime && item.time !== frame.time)
         .concat(frame)
         .sort((a, b) => a.time - b.time);
-      const duration = scene.timeline?.duration;
       const last = keyframes[keyframes.length - 1]?.time ?? 0;
-      return { ...scene, timeline: { ...(duration !== undefined && duration >= last ? { duration } : {}), keyframes } };
+      return withSceneTimeline(scene, coverDuration(scene.timeline?.duration, last), keyframes);
     }),
   };
 }
@@ -221,12 +283,7 @@ export function removeSceneKeyframe(project: PanoProjectDefinition, sceneId: str
     scenes: project.scenes.map((scene) => {
       if (scene.id !== sceneId || !scene.timeline) return scene;
       const keyframes = scene.timeline.keyframes.filter((frame) => frame.time !== time);
-      if (!keyframes.length) {
-        const next = { ...scene };
-        delete next.timeline;
-        return next;
-      }
-      return { ...scene, timeline: { ...(scene.timeline.duration === undefined ? {} : { duration: scene.timeline.duration }), keyframes } };
+      return withSceneTimeline(scene, scene.timeline.duration, keyframes);
     }),
   };
 }
@@ -241,16 +298,21 @@ export function setHotspotTimeRange(
   if (!hotspot || hotspot.locked) return project;
   return {
     ...project,
-    scenes: project.scenes.map((scene) => scene.id === sceneId ? {
-      ...scene,
-      hotspots: scene.hotspots?.map((item) => {
-        if (item.id !== hotspotId) return item;
-        const next = { ...item };
-        if (timeRange) next.timeRange = timeRange;
-        else delete next.timeRange;
-        return next;
-      }),
-    } : scene),
+    scenes: project.scenes.map((scene) => {
+      if (scene.id !== sceneId) return scene;
+      const next = {
+        ...scene,
+        hotspots: scene.hotspots?.map((item) => {
+          if (item.id !== hotspotId) return item;
+          const hotspotNext = { ...item };
+          if (timeRange) hotspotNext.timeRange = timeRange;
+          else delete hotspotNext.timeRange;
+          return hotspotNext;
+        }),
+      };
+      if (!timeRange) return next;
+      return withSceneTimeline(next, coverDuration(next.timeline?.duration, timeRange.end), next.timeline?.keyframes ?? []);
+    }),
   };
 }
 

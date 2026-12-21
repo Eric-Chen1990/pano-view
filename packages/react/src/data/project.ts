@@ -72,7 +72,7 @@ export type PanoProjectSceneDefinition = {
   /** Viewer yaw when facing true north, in degrees. */
   northYaw?: number;
   levelCorrection?: PanoLevelCorrection;
-  /** Camera keyframes sampled in seconds. Video scenes use media time. */
+  /** Camera keyframes sampled in seconds. Video scenes use media time. An optional duration can stand alone with no keyframes. */
   timeline?: PanoSceneTimeline;
   hotspots?: ProjectHotspotDefinition[];
   blurRegions?: PanoBlurRegion[];

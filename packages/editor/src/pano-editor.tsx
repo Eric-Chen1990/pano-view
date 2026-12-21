@@ -2787,7 +2787,7 @@ export function PanoEditor(props: PanoEditorProps) {
                 setTimelineSelection(selection);
                 if (!selection || selection.kind === "hotspot") return;
                 setSelectedId(undefined);
-                if (selection.kind === "keyframe" && selection.sceneId !== active?.id) activateFromTimeline(selection.sceneId);
+                if ((selection.kind === "keyframe" || selection.kind === "segment") && selection.sceneId !== active?.id) activateFromTimeline(selection.sceneId);
               }}
               getView={() => viewerRef.current?.getView()}
               hidden={focusLayout}

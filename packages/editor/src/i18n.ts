@@ -1323,6 +1323,18 @@ const zh: Record<string, string> = {
   "Scale and fade in": "缩放并淡入",
   "Scale and fade out": "缩放并淡出",
   "Duration (seconds)": "时长（秒）",
+  Duration: "时长",
+  Auto: "自动",
+  "Scene duration (seconds)": "场景时长（秒）",
+  "Scene duration cannot be shorter than": "场景时长不能短于",
+  Easing: "过渡",
+  Linear: "线性",
+  "Ease in": "缓入",
+  "Ease out": "缓出",
+  "Ease in out": "缓入缓出",
+  "Hold then switch": "保持后切换",
+  "Camera segment": "镜头区间",
+  "Preview this segment": "预演此段",
   "Enter and exit are longer than this range. Playback shortens them until the range is longer.": "入场和退场长于当前区间。播放时会先缩短，区间拉长后恢复原设置。",
 };
 export type Translate = (text: string) => string;

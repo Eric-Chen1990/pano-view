@@ -2058,7 +2058,7 @@ a GPU framebuffer snapshot with the incoming scene. A scene may also be a 360° 
 The incoming video prepares its poster and does not take the shared video controller
 or play audio until the transition can draw it. `project.json` can point `source` at `viewer.json`, or set
 `type` to `sphere` or `video` directly. An optional `timeline` holds `yaw`, `pitch`,
-and `fov` keyframes in seconds. A hotspot `timeRange` of `[start, end)` shows it only
+and `fov` keyframes in seconds. Each keyframe may set `easing` for the segment that starts there: `linear`, `easeIn`, `easeOut`, `easeInOut`, or `hold`. Missing easing stays linear, and `hold` keeps the current view until the next keyframe time. `timeline.duration` can set the scene length; an empty `keyframes` array is valid only when that duration is positive. Older players reject a duration-only timeline. A hotspot `timeRange` of `[start, end)` shows it only
 inside that interval. Optional `enter` and `exit` can fade, or scale and fade, inside that same interval. Missing transitions keep the previous instant show and hide. `tour.steps` is the explicit scene order. Static steps need a
 `duration`; a video step plays to the end unless `duration` ends it early. Dragging or
 zooming pauses the tour and the current video. Changing scenes manually leaves the

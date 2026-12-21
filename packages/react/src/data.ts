@@ -40,6 +40,7 @@ export type {
 } from "./data/project";
 export type {
   PanoSceneKeyframe,
+  PanoSceneKeyframeEasing,
   PanoSceneTimeline,
   PanoHotspotTimeRange,
   PanoHotspotTransition,
@@ -59,6 +60,8 @@ export {
   DEFAULT_HOTSPOT_TRANSITION_DURATION,
   HOTSPOT_TRANSITION_EFFECTS,
   TOUR_STEP_TRANSITIONS,
+  SCENE_KEYFRAME_EASINGS,
+  cameraEase,
   normalizeTourYaw,
   sampleSceneKeyframes,
   shortestTourYawDelta,

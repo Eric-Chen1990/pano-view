@@ -57,6 +57,12 @@ export function roundTourTime(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+/** Visible ruler length. Playback length stays separate so seeking can extend the track. */
+export function sceneEditSpan(playbackEnd: number, contentEnd: number, playhead: number, reach = 0): number {
+  const floor = playbackEnd <= 0 && contentEnd <= 0 ? 8 : 1;
+  return Math.max(floor, playbackEnd, contentEnd, playhead, reach);
+}
+
 /** Convert a drag from its pointer-down origin so slow moves still accumulate. */
 export function dragTourTime(origin: number, pixelDelta: number, pps: number): number {
   if (!Number.isFinite(origin) || !Number.isFinite(pixelDelta) || !(pps > 0)) return roundTourTime(origin);

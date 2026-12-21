@@ -15,6 +15,7 @@ import {
   parseHotspotTimeRange,
   parsePanoTour,
   parseSceneTimeline,
+  cameraEase,
   sampleSceneKeyframes,
   shortestTourYawDelta,
   tourStepStartView,
@@ -42,6 +43,42 @@ test("keyframes take the short way across the antimeridian", () => {
   assert.equal(view?.pitch, 5);
   assert.equal(view?.fov, 80);
   assert.equal(sampleSceneKeyframes([{ time: 0, yaw: 0, pitch: 0 }], -1)?.yaw, 0);
+});
+
+test("keyframe easing changes the segment progress and hold waits until the next frame", () => {
+  const frames = [
+    { time: 0, yaw: 0, pitch: 0, fov: 80, easing: "easeIn" as const },
+    { time: 2, yaw: 80, pitch: 20, fov: 40, easing: "hold" as const },
+    { time: 4, yaw: 100, pitch: 0 },
+  ];
+  assert.equal(cameraEase("linear", 0.5), 0.5);
+  assert.equal(cameraEase("easeIn", 0.5), 0.125);
+  assert.equal(cameraEase("easeOut", 0.5), 0.875);
+  assert.equal(cameraEase("easeInOut", 0), 0);
+  assert.equal(cameraEase("easeInOut", 1), 1);
+  assert.equal(cameraEase("hold", 0.99), 0);
+  assert.equal(cameraEase("hold", 1), 1);
+  assert.equal(sampleSceneKeyframes(frames, 1)?.yaw, 10);
+  assert.equal(sampleSceneKeyframes(frames, 1)?.pitch, 2.5);
+  assert.equal(sampleSceneKeyframes(frames, 3)?.yaw, 80);
+  assert.equal(sampleSceneKeyframes(frames, 4)?.yaw, 100);
+  const across = sampleSceneKeyframes([
+    { time: 0, yaw: 170, pitch: 0, easing: "easeInOut" },
+    { time: 2, yaw: -170, pitch: 0 },
+  ], 1);
+  assert.equal(across?.yaw, 180);
+  const parsed = parseSceneTimeline({
+    duration: 4,
+    keyframes: [
+      { time: 0, yaw: 0, pitch: 0, easing: "easeOut" },
+      { time: 4, yaw: 10, pitch: 0, easing: "linear" },
+    ],
+  });
+  assert.equal(parsed?.keyframes[0]?.easing, "easeOut");
+  assert.equal(parsed?.keyframes[1]?.easing, undefined);
+  assert.deepEqual(parseSceneTimeline({ duration: 6, keyframes: [] }), { duration: 6, keyframes: [] });
+  assert.throws(() => parseSceneTimeline({ keyframes: [] }), /nonempty array, or a positive duration/);
+  assert.throws(() => parseSceneTimeline({ keyframes: [{ time: 0, yaw: 0, pitch: 0, easing: "bounce" }] }), /easing/);
 });
 
 test("timed hotspots use a half-open range and ignore reverse jumps outside it", () => {

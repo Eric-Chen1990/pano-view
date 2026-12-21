@@ -1,10 +1,15 @@
 import { isRecord } from "../../../../shared/viewer-config";
 
+export const SCENE_KEYFRAME_EASINGS = ["linear", "easeIn", "easeOut", "easeInOut", "hold"] as const;
+export type PanoSceneKeyframeEasing = (typeof SCENE_KEYFRAME_EASINGS)[number];
+
 export type PanoSceneKeyframe = {
   time: number;
   yaw: number;
   pitch: number;
   fov?: number;
+  /** Transition from this keyframe to the next. The last keyframe ignores it. */
+  easing?: PanoSceneKeyframeEasing;
 };
 
 export type PanoSceneTimeline = {
@@ -116,7 +121,7 @@ export function sampleSceneKeyframes(
   const next = keyframes[index]!;
   const previous = keyframes[index - 1]!;
   const span = next.time - previous.time;
-  const amount = span <= 0 ? 1 : (time - previous.time) / span;
+  const amount = span <= 0 ? 1 : cameraEase(previous.easing, (time - previous.time) / span);
   const yaw = normalizeTourYaw(previous.yaw + shortestTourYawDelta(previous.yaw, next.yaw) * amount);
   const pitch = previous.pitch + (next.pitch - previous.pitch) * amount;
   const fov = previous.fov !== undefined && next.fov !== undefined
@@ -207,14 +212,39 @@ export function idleHotspotTiming(
   return { active, opacity: active ? 1 : 0, scale: 1, interactive: active };
 }
 
+/** Map a 0–1 segment progress through a keyframe easing. Missing easing stays linear. */
+export function cameraEase(easing: PanoSceneKeyframeEasing | undefined, progress: number): number {
+  const t = Math.max(0, Math.min(1, progress));
+  const kind = easing ?? "linear";
+  switch (kind) {
+    case "linear":
+      return t;
+    case "easeIn":
+      return t * t * t;
+    case "easeOut":
+      return 1 - (1 - t) ** 3;
+    case "easeInOut":
+      return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+    case "hold":
+      return t >= 1 ? 1 : 0;
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
+}
+
 export function parseSceneTimeline(value: unknown): PanoSceneTimeline | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new Error("timeline: expected an object");
-  if (!Array.isArray(value.keyframes) || value.keyframes.length === 0) {
-    throw new Error("timeline.keyframes: expected a nonempty array");
+  if (!Array.isArray(value.keyframes)) {
+    throw new Error("timeline.keyframes: expected an array");
   }
   const duration = value.duration === undefined ? undefined : finite(value.duration, "timeline.duration");
   if (duration !== undefined && duration <= 0) throw new Error("timeline.duration: expected a positive number");
+  if (value.keyframes.length === 0 && duration === undefined) {
+    throw new Error("timeline.keyframes: expected a nonempty array, or a positive duration");
+  }
   const keyframes: PanoSceneKeyframe[] = value.keyframes.map((entry, index) => {
     const field = `timeline.keyframes[${index}]`;
     if (!isRecord(entry)) throw new Error(`${field}: expected an object`);
@@ -227,15 +257,25 @@ export function parseSceneTimeline(value: unknown): PanoSceneTimeline | undefine
     if (fov !== undefined && (fov <= 0 || fov >= 180)) {
       throw new Error(`${field}.fov: expected a number between 0 and 180`);
     }
-    return { time, yaw: normalizeTourYaw(yaw), pitch, ...(fov === undefined ? {} : { fov }) };
+    const easing = entry.easing === undefined ? undefined : SCENE_KEYFRAME_EASINGS.find((item) => item === entry.easing);
+    if (entry.easing !== undefined && !easing) {
+      throw new Error(`${field}.easing: expected linear, easeIn, easeOut, easeInOut, or hold`);
+    }
+    return {
+      time,
+      yaw: normalizeTourYaw(yaw),
+      pitch,
+      ...(fov === undefined ? {} : { fov }),
+      ...(easing === undefined || easing === "linear" ? {} : { easing }),
+    };
   });
   for (let index = 1; index < keyframes.length; index += 1) {
     if (keyframes[index]!.time <= keyframes[index - 1]!.time) {
       throw new Error(`timeline.keyframes[${index}].time: expected a time after the previous keyframe`);
     }
   }
-  const last = keyframes[keyframes.length - 1]!.time;
-  if (duration !== undefined && last > duration) {
+  const last = keyframes[keyframes.length - 1]?.time;
+  if (duration !== undefined && last !== undefined && last > duration) {
     throw new Error("timeline.duration: expected a duration at or after the last keyframe");
   }
   return { ...(duration === undefined ? {} : { duration }), keyframes };

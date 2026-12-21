@@ -1901,7 +1901,7 @@ import "@ericchen1990/pano-view/styles.css";
 
 ## Scenes
 
-`Scenes` 支持单张等距圆柱图像、立方体瓦片、等距圆柱瓦片和 360° 视频之间的切换，并支持受控与非受控模式。过渡使用 GPU 帧缓冲快照与目标场景进行混合。视频只在当前可见槽位成为播放所有者：即将进入的视频只准备封面，不占用共享视频控制器，也不出声，直到可以绘制。`project.json` 的 `source` 可以继续指向 `viewer.json`，也可以直接使用 `type: "sphere"` 或 `type: "video"`。场景可选 `timeline`，用秒记录 `yaw`、`pitch` 和 `fov` 关键帧。热点的 `timeRange` 是 `[start, end)`，只在这段时间内显示。可选的 `enter` 和 `exit` 可在同一区间内淡入淡出，或缩放并淡入淡出。未填写过渡时，仍按原来的方式立即显示或隐藏。`tour.steps` 显式给出场景顺序。静态步骤必须写 `duration`；视频步骤默认播到结束，也可以用 `duration` 提前结束。拖动或缩放会暂停导览和当前视频。手动切换场景会退出导览。VR 中时间轴继续，但不会改写头显朝向。编辑器不会把单图或视频来源打进瓦片包，这些文件需要自行托管。示例见 Playground 的 `/guided-tour`。
+`Scenes` 支持单张等距圆柱图像、立方体瓦片、等距圆柱瓦片和 360° 视频之间的切换，并支持受控与非受控模式。过渡使用 GPU 帧缓冲快照与目标场景进行混合。视频只在当前可见槽位成为播放所有者：即将进入的视频只准备封面，不占用共享视频控制器，也不出声，直到可以绘制。`project.json` 的 `source` 可以继续指向 `viewer.json`，也可以直接使用 `type: "sphere"` 或 `type: "video"`。场景可选 `timeline`，用秒记录 `yaw`、`pitch` 和 `fov` 关键帧。每个关键帧可以用 `easing` 指定从该帧到下一帧的过渡：`linear`、`easeIn`、`easeOut`、`easeInOut` 或 `hold`。未填写时保持线性，`hold` 会停在当前视角直到下一帧时刻。`timeline.duration` 可以单独设定场景时长；只有时长为正时才允许空的 `keyframes`。旧版播放器不支持仅有时长的空轨。热点的 `timeRange` 是 `[start, end)`，只在这段时间内显示。可选的 `enter` 和 `exit` 可在同一区间内淡入淡出，或缩放并淡入淡出。未填写过渡时，仍按原来的方式立即显示或隐藏。`tour.steps` 显式给出场景顺序。静态步骤必须写 `duration`；视频步骤默认播到结束，也可以用 `duration` 提前结束。拖动或缩放会暂停导览和当前视频。手动切换场景会退出导览。VR 中时间轴继续，但不会改写头显朝向。编辑器不会把单图或视频来源打进瓦片包，这些文件需要自行托管。示例见 Playground 的 `/guided-tour`。
 
 项目可以可选地设置 `skin`，模板为 `classic-dark` 或 `simple-light`。覆盖项只接受 `accent`（`#RGB` 或 `#RRGGBB`）、`radius`（0–32）、`menuEdge`（`top`、`bottom`、`left`、`right`）和 `menuExpanded`。`resolvePlayerChrome` 把它们映射为场景菜单属性和导览按钮、弹窗使用的 CSS 变量。没有 `skin` 时保持原有外观。React 宿主仍然自己决定渲染哪些控件。打开旧项目不会自动补上 `skin`。
 

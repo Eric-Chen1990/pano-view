@@ -14,27 +14,29 @@ import {
 import { createPortal } from "react-dom";
 import type { PanoViewerHandle, PanoViewerState } from "@ericchen1990/pano-view";
 import {
-  DEFAULT_HOTSPOT_TRANSITION_DURATION,
+  SCENE_KEYFRAME_EASINGS,
   resolvedHotspotTransitions,
   type PanoHotspotTimeRange,
   type PanoHotspotTransition,
   type PanoProjectDefinition,
   type PanoSceneKeyframe,
+  type PanoSceneKeyframeEasing,
 } from "@ericchen1990/pano-view/data";
 import { EditorMenu, openMenuAt, type MenuState } from "./context-menu";
 import { ConceptHelp, useEditorOverlay } from "./field-help";
 import { IconChevron, IconFit, IconMore, IconPause, IconPlay, IconZoomIn, IconZoomOut } from "./icons";
 import type { Translate } from "./i18n";
 import {
-  duplicateTourStep,
   insertTourStep,
   isVideoScene,
   removeTourKeyframe,
   removeTourStep,
   reorderTourStep,
-  hotspotTimingScope,
   resolvedStepCamera,
   resolvedStepHotspotRange,
+  sceneContentEnd,
+  scenePlaybackEnd,
+  setSceneDuration,
   setTourHotspotTimeRange,
   setTourKeyframe,
   setTourStepDuration,
@@ -46,6 +48,7 @@ import {
   locateTourTime,
   parseTimelineClock,
   roundTourTime,
+  sceneEditSpan,
   scheduleTour,
   snapTourTime,
   tourTimeAt,
@@ -61,6 +64,7 @@ const LANE = 112;
 export type TimelineSelection =
   | { kind: "step"; index: number }
   | { kind: "keyframe"; sceneId: string; time: number; stepIndex?: number }
+  | { kind: "segment"; sceneId: string; time: number; stepIndex?: number }
   | { kind: "hotspot"; sceneId: string; hotspotId: string; stepIndex?: number };
 
 export type TimelineHandle = {
@@ -88,11 +92,6 @@ function formatClock(time: number): string {
   return `${minutes}:${seconds}`;
 }
 
-function sceneContentEnd(scene: PanoProjectDefinition["scenes"][number] | undefined): number {
-  const frames = scene?.timeline?.keyframes.map((frame) => frame.time) ?? [];
-  const ends = scene?.hotspots?.flatMap((hotspot) => hotspot.timeRange ? [hotspot.timeRange.end] : []) ?? [];
-  return Math.max(0, ...frames, ...ends);
-}
 
 function trackLocalX(clientX: number, canvas: HTMLElement | null): number {
   const ruler = canvas?.querySelector(".pne-timeline-ruler");
@@ -162,6 +161,9 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const [clockDraft, setClockDraft] = useState<string>();
   const [snapAt, setSnapAt] = useState<number>();
   const [previewStop, setPreviewStop] = useState<number>();
+  const [reach, setReach] = useState(0);
+  const [durationDraft, setDurationDraft] = useState<string>();
+  const [selectionMenuOpen, setSelectionMenuOpen] = useState(false);
   const fitted = useRef(false);
   const userZoomed = useRef(false);
   const dragRef = useRef<Drag | undefined>(undefined);
@@ -182,7 +184,10 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     : activeScene;
   const detailOrigin = focus?.start ?? 0;
   const detailLimit = focus?.duration;
-  const localSpan = Math.max(8, sceneContentEnd(activeScene));
+  const mediaDuration = activeSceneId ? mediaDurations[activeSceneId] : undefined;
+  const contentEnd = sceneContentEnd(activeScene);
+  const playbackEnd = hasTour ? schedule.knownDuration : scenePlaybackEnd(activeScene, mediaDuration);
+  const localSpan = sceneEditSpan(playbackEnd, contentEnd, time, reach);
   const detailSpan = focus
     ? Math.max(focus.duration, stepContentEnd(project, focus.index))
     : hasTour ? 0 : localSpan;
@@ -212,6 +217,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     hasTour,
     schedule,
     localSpan,
+    playbackEnd,
     detailOrigin,
     project,
     activeSceneId,
@@ -227,7 +233,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     onSelectionChange,
   });
   api.current = {
-    time, playing, open, pps, hasTour, schedule, localSpan, detailOrigin, project, activeSceneId, suspended, hidden, t,
+    time, playing, open, pps, hasTour, schedule, localSpan, playbackEnd, detailOrigin, project, activeSceneId, suspended, hidden, t,
     viewerRef, onChange, onBegin, onEnd, onActivateScene, onSelectHotspot, onSelectionChange,
   };
 
@@ -266,8 +272,13 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     writeFrame(false, true, false);
   };
 
-  const playheadMax = () => api.current.hasTour ? api.current.schedule.knownDuration : api.current.localSpan;
-  const clampPlayhead = (next: number) => Math.min(Math.max(0, next), playheadMax());
+  const playheadMax = () => api.current.hasTour ? api.current.schedule.knownDuration : Math.max(api.current.localSpan, api.current.time);
+  const clampPlayhead = (next: number) => {
+    const safe = Math.max(0, next);
+    if (api.current.hasTour) return Math.min(safe, api.current.schedule.knownDuration);
+    if (safe > api.current.localSpan) setReach(roundTourTime(safe + 2));
+    return safe;
+  };
 
   const commitTime = (next: number, applyView: boolean, bump = false) => {
     const clamped = clampPlayhead(next);
@@ -281,7 +292,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     const current = api.current;
     const ended = current.hasTour
       ? current.schedule.complete && current.time >= current.schedule.knownDuration
-      : current.time >= current.localSpan;
+      : current.playbackEnd > 0 && current.time >= current.playbackEnd;
     if (!ended) return;
     current.time = 0;
     setTime(0);
@@ -368,6 +379,10 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const selectionCallback = useRef(onSelectionChange);
   selectionCallback.current = onSelectionChange;
   useEffect(() => {
+    setReach(0);
+  }, [activeSceneId, hasTour]);
+
+  useEffect(() => {
     if (!selectedHotspotId || !activeSceneId) return;
     const next = { kind: "hotspot", sceneId: activeSceneId, hotspotId: selectedHotspotId, stepIndex: focus?.index } as const;
     setSelection(next);
@@ -398,7 +413,12 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       const delta = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!current.hasTour) {
-        const next = Math.min(current.localSpan, current.time + delta);
+        const limit = current.playbackEnd;
+        if (!(limit > 0)) {
+          pause();
+          return;
+        }
+        const next = Math.min(limit, current.time + delta);
         current.time = next;
         setClockDraft(undefined);
         setTime(next);
@@ -409,7 +429,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           setPreviewStop(undefined);
           return;
         }
-        if (next >= current.localSpan) pause();
+        if (next >= limit) pause();
         else frameId = requestAnimationFrame(tick);
         return;
       }
@@ -489,7 +509,9 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       if (drag.kind === "playhead") {
         const rawTime = localX / current.pps;
         const snapped = event.altKey ? roundTourTime(rawTime) : snapTourTime(rawTime, playheadSnapPoints(current), Math.max(0.08, 8 / current.pps));
-        current.time = Math.min(Math.max(0, snapped), current.hasTour ? current.schedule.knownDuration : current.localSpan);
+        const nextTime = Math.max(0, snapped);
+        if (!current.hasTour && nextTime > current.localSpan) setReach(roundTourTime(nextTime + 2));
+        current.time = current.hasTour ? Math.min(nextTime, current.schedule.knownDuration) : nextTime;
         setSnapAt(event.altKey || snapped === roundTourTime(rawTime) ? undefined : current.time);
         setClockDraft(undefined);
         setTime(current.time);
@@ -719,7 +741,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   ];
   const overrun = Boolean(focus && stepContentEnd(project, focus.index) > focus.duration + 0.001);
   const totalLabel = !hasTour
-    ? formatClock(localSpan)
+    ? formatClock(playbackEnd)
     : schedule.complete ? formatClock(schedule.knownDuration) : `${formatClock(schedule.knownDuration)}+`;
 
   const removeStep = (index: number) => {
@@ -748,6 +770,37 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     onBegin();
     onChange(setTourHotspotTimeRange(project, focus?.index, detailScene.id, selectedHotspotId, next));
     onEnd();
+  };
+  const commitSceneDuration = (raw: string | undefined) => {
+    if (!activeSceneId || !activeScene || isVideoScene(activeScene)) return;
+    const trimmed = raw?.trim() ?? "";
+    if (!trimmed) {
+      onChange(setSceneDuration(project, activeSceneId, undefined));
+      setNotice("");
+      return;
+    }
+    const value = Number(trimmed);
+    if (!Number.isFinite(value) || value <= 0) return;
+    const minimum = sceneContentEnd(activeScene);
+    if (value + 0.001 < minimum) {
+      setNotice(`${t("Scene duration cannot be shorter than")} ${roundTourTime(minimum)}s`);
+      return;
+    }
+    onChange(setSceneDuration(project, activeSceneId, roundTourTime(value)));
+    setNotice("");
+  };
+  const previewSelectedSegment = () => {
+    if (!detailScene || (selection?.kind !== "segment" && selection?.kind !== "keyframe")) return;
+    const frames = resolvedStepCamera(project, focus?.index, detailScene.id);
+    const startFrame = frames.find((frame) => frame.time === selection.time);
+    const endFrame = frames.find((frame) => frame.time > selection.time);
+    if (!startFrame || !endFrame) return;
+    const start = hasTour && focus ? focus.start + startFrame.time : startFrame.time;
+    const stop = hasTour && focus ? focus.start + endFrame.time : endFrame.time;
+    commitTime(start, true, true);
+    setPreviewStop(stop);
+    restartIfEnded();
+    setPlaying(true);
   };
   const previewSelectedRange = () => {
     if (!selectedHotspotId) return;
@@ -838,7 +891,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             className="pne-icon-button"
             aria-label={t(playing ? "Pause" : "Play")}
             data-tip={`${t(playing ? "Pause" : "Play")} (Space)`}
-            disabled={!activeScene && !hasTour}
+            disabled={(!activeScene && !hasTour) || (!hasTour && !(playbackEnd > 0))}
             onClick={() => {
               setClockDraft(undefined);
               if (playing) pause();
@@ -871,7 +924,45 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                 event.currentTarget.blur();
               }}
             />
-            <span>/ {totalLabel}</span>
+            {!hasTour && activeScene && !isVideoScene(activeScene) ? (
+              <>
+                <span>/</span>
+                <input
+                  className="pne-timeline-duration"
+                  inputMode="decimal"
+                  value={durationDraft ?? (activeScene.timeline?.duration !== undefined ? String(activeScene.timeline.duration) : "")}
+                  placeholder={playbackEnd > 0 ? String(roundTourTime(playbackEnd)) : t("Auto")}
+                  aria-label={t("Scene duration (seconds)")}
+                  onFocus={() => {
+                    onBegin();
+                    setDurationDraft(activeScene.timeline?.duration !== undefined ? String(activeScene.timeline.duration) : "");
+                  }}
+                  onChange={(event) => setDurationDraft(event.currentTarget.value)}
+                  onBlur={(event) => {
+                    commitSceneDuration(event.currentTarget.value);
+                    setDurationDraft(undefined);
+                    onEnd();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    commitSceneDuration(event.currentTarget.value);
+                    setDurationDraft(undefined);
+                    event.currentTarget.blur();
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={activeScene.timeline?.duration === undefined}
+                  onClick={() => {
+                    if (!activeSceneId) return;
+                    onEnd();
+                    onChange(setSceneDuration(project, activeSceneId, undefined));
+                    setNotice("");
+                  }}
+                >{t("Auto")}</button>
+              </>
+            ) : <span>/ {totalLabel}</span>}
           </label>
           <span className="pne-timeline-scope">
             {hasTour && focus
@@ -884,15 +975,6 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             action={t("Field help")}
           />
         </div>
-        <div className="pne-timeline-group" role="group" aria-label={t("Timeline scale")}>
-          <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => zoomAround(1 / 1.25)}><IconZoomOut /></button>
-          <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => zoomAround(1.25)}><IconZoomIn /></button>
-          <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={() => {
-            const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
-            userZoomed.current = true;
-            setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
-          }}><IconFit /></button>
-        </div>
         <div className="pne-timeline-group pne-timeline-secondary">
           <button type="button" disabled={!activeSceneId} onClick={() => {
             if (!activeSceneId) return;
@@ -901,6 +983,15 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             setOpen(true);
           }}>{t("Insert current scene")}</button>
           <button type="button" disabled={!detailScene && !activeScene} onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
+        </div>
+        <div className="pne-timeline-group" role="group" aria-label={t("Timeline scale")}>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => zoomAround(1 / 1.25)}><IconZoomOut /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => zoomAround(1.25)}><IconZoomIn /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={() => {
+            const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
+            userZoomed.current = true;
+            setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
+          }}><IconFit /></button>
         </div>
         <div className="pne-more pne-timeline-overflow" ref={overflowRef}>
           <button
@@ -931,6 +1022,35 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           ) : null}
         </div>
       </header>
+      <TimelineSelectionBar
+        project={project}
+        selection={selection}
+        preview={preview}
+        detailScene={detailScene}
+        focusIndex={focus?.index}
+        selectedHotspotId={selectedHotspotId}
+        hotspotRange={hotspotRange}
+        menuOpen={selectionMenuOpen}
+        t={t}
+        onMenuOpen={setSelectionMenuOpen}
+        onPreviewRange={previewSelectedRange}
+        onPreviewSegment={previewSelectedSegment}
+        onSetEdge={setSelectedEdge}
+        onClearTiming={() => detailScene && selectedHotspotId && clearTiming(detailScene.id, selectedHotspotId)}
+        onEasing={(easing) => {
+          if (!detailScene || (selection?.kind !== "keyframe" && selection?.kind !== "segment")) return;
+          const frames = resolvedStepCamera(project, focus?.index, detailScene.id);
+          const frame = frames.find((item) => item.time === selection.time);
+          const next = frames.find((item) => item.time > selection.time);
+          if (!frame || !next) return;
+          onBegin();
+          const updated = { ...frame };
+          if (!easing || easing === "linear") delete updated.easing;
+          else updated.easing = easing;
+          onChange(setTourKeyframe(project, focus?.index, detailScene.id, updated, frame.time));
+          onEnd();
+        }}
+      />
       {open ? (
         <div
           className="pne-timeline-scroll"
@@ -957,7 +1077,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               role="slider"
               aria-label={t("Playhead")}
               aria-valuemin={0}
-              aria-valuemax={hasTour ? schedule.knownDuration : localSpan}
+              aria-valuemax={hasTour ? schedule.knownDuration : Math.max(localSpan, time)}
               aria-valuenow={roundTourTime(time)}
               aria-valuetext={formatClock(time)}
               tabIndex={0}
@@ -970,7 +1090,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                 }
                 if (event.key === "End") {
                   event.preventDefault();
-                  commitTime(hasTour ? schedule.knownDuration : localSpan, false, true);
+                  commitTime(hasTour ? schedule.knownDuration : playbackEnd || localSpan, false, true);
                   return;
                 }
                 const delta = event.key === "ArrowRight" ? 0.1 : event.key === "ArrowLeft" ? -0.1 : 0;
@@ -1089,9 +1209,29 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             {canvasDiffers ? <p className="pne-timeline-note" role="status">{t("Playhead is in another scene.")}</p> : null}
             <div className="pne-timeline-lane" data-lane="camera">
               <span className="pne-timeline-label" title={t("Camera")}>{t("Camera")}</span>
-              {detailScene && !resolvedStepCamera(project, focus?.index, detailScene.id).length ? (
-                <button type="button" className="pne-timeline-inline" onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
-              ) : null}
+              {(detailScene ? resolvedStepCamera(project, focus?.index, detailScene.id) : []).slice(0, -1).map((frame, index, list) => {
+                const frames = detailScene ? resolvedStepCamera(project, focus?.index, detailScene.id) : [];
+                const next = frames[index + 1];
+                if (!next || !detailScene) return null;
+                const start = preview?.kind === "keyframe" && preview.origin === frame.time ? preview.time : frame.time;
+                const end = preview?.kind === "keyframe" && preview.origin === next.time ? preview.time : next.time;
+                void list;
+                return (
+                  <button
+                    key={`span-${frame.time}`}
+                    type="button"
+                    className="pne-timeline-span"
+                    data-easing={frame.easing ?? "linear"}
+                    data-selected={selection?.kind === "segment" && selection.time === frame.time ? "true" : "false"}
+                    style={{ left: (detailOrigin + start) * pps, width: Math.max(8, (end - start) * pps) }}
+                    aria-label={`${t("Camera segment")} ${formatClock(start)}–${formatClock(end)}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      choose({ kind: "segment", sceneId: detailScene.id, time: frame.time, stepIndex: focus?.index });
+                    }}
+                  />
+                );
+              })}
               {(detailScene ? resolvedStepCamera(project, focus?.index, detailScene.id) : []).map((frame) => {
                 const shown = preview?.kind === "keyframe" && preview.origin === frame.time ? preview.time : frame.time;
                 const past = detailLimit !== undefined && shown > detailLimit;
@@ -1176,15 +1316,6 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                 <button type="button" className="pne-timeline-inline" onClick={() => addTiming(detailScene.id, selectedUntimed.id)}>
                   {t("Add timing for the current hotspot")}
                 </button>
-              ) : null}
-              {detailScene && selectedHotspotId && hotspotRange(selectedHotspotId) ? (
-                <div className="pne-timeline-hotspot-actions">
-                  <span>{t(hotspotTimingScope(project, focus?.index, selectedHotspotId) === "step" ? "This step only" : "Scene default")}</span>
-                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => setSelectedEdge("start")}>{t("Set start to playhead")}</button>
-                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => setSelectedEdge("end")}>{t("Set end to playhead")}</button>
-                  <button type="button" onClick={() => previewSelectedRange()}>{t("Preview this range")}</button>
-                  <button type="button" disabled={hotspots.find((item) => item.id === selectedHotspotId)?.locked} onClick={() => clearTiming(detailScene.id, selectedHotspotId)}>{t("Clear timing")}</button>
-                </div>
               ) : null}
               {hotspotsOpen ? timedHotspots.map((hotspot) => {
                 const stored = hotspotRange(hotspot.id);
@@ -1282,7 +1413,6 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                       {selected && width >= 48 && enterWidth > 0 ? <span className="pne-timeline-handle" data-edge="enter" style={{ left: enterWidth }} /> : null}
                       {selected && width >= 48 && exitWidth > 0 ? <span className="pne-timeline-handle" data-edge="exit" style={{ left: width - exitWidth }} /> : null}
                     </button>
-                    {selected || draft ? <span className="pne-timeline-range-label" style={{ left: (detailOrigin + range.start) * pps }}>{rangeCaption(range, transitions.shortened, t)}</span> : null}
                   </div>
                 );
               }) : null}
@@ -1403,21 +1533,118 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   }
 });
 
-function rangeCaption(
-  range: PanoHotspotTimeRange,
-  shortened: boolean,
-  t: Translate,
-): string {
-  const effects = [
-    range.enter ? t(range.enter.effect === "scale" ? "Scale and fade in" : "Fade in") : undefined,
-    range.exit ? t(range.exit.effect === "scale" ? "Scale and fade out" : "Fade out") : undefined,
-  ].filter((item): item is string => Boolean(item));
-  return [
-    `${formatClock(range.start)}–${formatClock(range.end)}`,
-    `${roundTourTime(range.end - range.start)}s`,
-    ...effects,
-    shortened ? t("Shortened") : undefined,
-  ].filter((item): item is string => Boolean(item)).join(" · ");
+function easingLabel(easing: PanoSceneKeyframeEasing | undefined, t: Translate): string {
+  const kind = easing ?? "linear";
+  switch (kind) {
+    case "linear": return t("Linear");
+    case "easeIn": return t("Ease in");
+    case "easeOut": return t("Ease out");
+    case "easeInOut": return t("Ease in out");
+    case "hold": return t("Hold then switch");
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
+}
+
+function TimelineSelectionBar({
+  project,
+  selection,
+  preview,
+  detailScene,
+  focusIndex,
+  selectedHotspotId,
+  hotspotRange,
+  menuOpen,
+  t,
+  onMenuOpen,
+  onPreviewRange,
+  onPreviewSegment,
+  onSetEdge,
+  onClearTiming,
+  onEasing,
+}: {
+  project: PanoProjectDefinition;
+  selection: TimelineSelection | undefined;
+  preview: Drag | undefined;
+  detailScene: PanoProjectDefinition["scenes"][number] | undefined;
+  focusIndex: number | undefined;
+  selectedHotspotId: string | undefined;
+  hotspotRange: (hotspotId: string) => PanoHotspotTimeRange | undefined;
+  menuOpen: boolean;
+  t: Translate;
+  onMenuOpen: (open: boolean) => void;
+  onPreviewRange: () => void;
+  onPreviewSegment: () => void;
+  onSetEdge: (edge: "start" | "end") => void;
+  onClearTiming: () => void;
+  onEasing: (easing: PanoSceneKeyframeEasing | undefined) => void;
+}) {
+  const step = selection?.kind === "step" ? project.tour?.steps[selection.index] : undefined;
+  const stepScene = step ? project.scenes.find((scene) => scene.id === step.sceneId) : undefined;
+  const frames = detailScene && (selection?.kind === "keyframe" || selection?.kind === "segment")
+    ? resolvedStepCamera(project, selection.stepIndex ?? focusIndex, detailScene.id)
+    : [];
+  const startFrame = selection?.kind === "keyframe" || selection?.kind === "segment"
+    ? frames.find((frame) => frame.time === selection.time)
+    : undefined;
+  const endFrame = startFrame ? frames.find((frame) => frame.time > startFrame.time) : undefined;
+  const hotspotId = selection?.kind === "hotspot" ? selection.hotspotId : selectedHotspotId;
+  const hotspot = detailScene?.hotspots?.find((item) => item.id === hotspotId);
+  const stored = hotspotId ? hotspotRange(hotspotId) : undefined;
+  const draft = preview?.kind === "hotspot" && preview.hotspotId === hotspotId ? preview : undefined;
+  const range = draft ? rangeWithTransitions(draft) : stored;
+  if (selection?.kind === "step" && step && stepScene) {
+    return (
+      <div className="pne-timeline-selection" role="status">
+        <strong>{stepScene.title ?? stepScene.id}</strong>
+        <span>{t("Stay (seconds)")} {step.duration ?? t("Play to the end")}</span>
+        <span>{t(step.transition ? step.transition : "Follow project")}</span>
+      </div>
+    );
+  }
+  if ((selection?.kind === "segment" || selection?.kind === "keyframe") && startFrame && endFrame) {
+    return (
+      <div className="pne-timeline-selection">
+        <strong>{t("Camera")}</strong>
+        <span>{formatClock(startFrame.time)} – {formatClock(endFrame.time)}</span>
+        <span>{t("Duration")} {roundTourTime(endFrame.time - startFrame.time)}s</span>
+        <label>
+          {t("Easing")}
+          <select
+            value={startFrame.easing ?? "linear"}
+            aria-label={t("Easing")}
+            onChange={(event) => onEasing(SCENE_KEYFRAME_EASINGS.find((item) => item === event.currentTarget.value))}
+          >
+            {SCENE_KEYFRAME_EASINGS.map((item) => <option key={item} value={item}>{easingLabel(item, t)}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={onPreviewSegment}>{t("Preview this segment")}</button>
+      </div>
+    );
+  }
+  if (hotspot && range && (selection?.kind === "hotspot" || selectedHotspotId === hotspot.id)) {
+    return (
+      <div className="pne-timeline-selection">
+        <strong>{hotspot.label || hotspot.id}</strong>
+        <span>{formatClock(range.start)} – {formatClock(range.end)}</span>
+        <span>{t("Duration")} {roundTourTime(range.end - range.start)}s</span>
+        <button type="button" onClick={onPreviewRange}>{t("Preview this range")}</button>
+        <div className="pne-more">
+          <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t("More")} onClick={() => onMenuOpen(!menuOpen)}>{t("More")}</button>
+          {menuOpen ? (
+            <div className="pne-more-menu" role="menu">
+              <button type="button" role="menuitem" disabled={hotspot.locked} onClick={() => { onMenuOpen(false); onSetEdge("start"); }}>{t("Set start to playhead")}</button>
+              <button type="button" role="menuitem" disabled={hotspot.locked} onClick={() => { onMenuOpen(false); onSetEdge("end"); }}>{t("Set end to playhead")}</button>
+              <button type="button" role="menuitem" disabled={hotspot.locked} onClick={() => { onMenuOpen(false); onClearTiming(); }}>{t("Clear timing")}</button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+  return null;
 }
 
 function rangeWithTransitions(range: { start: number; end: number; enter?: PanoHotspotTransition; exit?: PanoHotspotTransition }): PanoHotspotTimeRange {
@@ -1475,7 +1702,7 @@ function hotspotSnapPoints(current: {
 }
 
 function ticks(span: number, pps: number): number[] {
-  const step = pps >= 64 ? 1 : pps >= 28 ? 2 : 5;
+  const step = pps >= 64 ? 1 : pps >= 28 ? 2 : pps >= 16 ? 5 : pps >= 8 ? 10 : 30;
   const marks: number[] = [];
   for (let time = 0; time <= span + 0.001; time += step) marks.push(roundTourTime(time));
   return marks;
