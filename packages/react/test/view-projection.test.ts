@@ -3,7 +3,15 @@ import { test } from "node:test";
 import { PerspectiveCamera, Vector3 } from "three";
 import { applyArchitecturalProjection, commitViewProjection } from "../src/projection/architectural";
 import { fisheyeDirection, fisheyeNdc } from "../../../shared/view-projection";
-import { equirectStereoTransform } from "../../../shared/stereo-frame";
+import {
+  equirectStereoTransform,
+  sphereTileStereoTransform,
+} from "../../../shared/stereo-frame";
+import {
+  applyEquirectStereo,
+  applySphereTileStereo,
+} from "../src/projection/stereo-texture";
+import { Texture, Vector2 } from "three";
 
 test("architectural projection keeps the view center and vertical lines", () => {
   const camera = new PerspectiveCamera(70, 1.5, 0.1, 2000);
@@ -56,4 +64,39 @@ test("packed stereo eyes sample separate halves and keep the equirectangular mir
   assert.equal(top.offsetY, 0.5);
   assert.equal(bottom.offsetY, 0);
   assert.equal(top.repeatX, -1);
+});
+
+test("sphere tile stereo keeps packed eyes without mirroring each tile", () => {
+  const left = sphereTileStereoTransform({ packing: "sbs", firstEye: "left" }, 0);
+  const right = sphereTileStereoTransform({ packing: "sbs", firstEye: "left" }, 1);
+  assert.equal(left.offsetX, 0);
+  assert.equal(left.repeatX, 0.5);
+  assert.equal(right.offsetX, 0.5);
+  assert.equal(right.repeatX, 0.5);
+  const top = sphereTileStereoTransform({ packing: "tb", firstEye: "left" }, 0);
+  const bottom = sphereTileStereoTransform({ packing: "tb", firstEye: "left" }, 1);
+  assert.equal(top.offsetY, 0.5);
+  assert.equal(bottom.offsetY, 0);
+  assert.equal(top.repeatX, 1);
+
+  const texture = new Texture();
+  applySphereTileStereo(texture, { packing: "sbs", firstEye: "left" }, 0);
+  const leftInner = new Vector2(1, 0.5).applyMatrix3(texture.matrix);
+  applySphereTileStereo(texture, { packing: "sbs", firstEye: "left" }, 1);
+  const rightInner = new Vector2(0, 0.5).applyMatrix3(texture.matrix);
+  assert.ok(Math.abs(leftInner.x - 0.5) < 1e-6);
+  assert.ok(Math.abs(rightInner.x - 0.5) < 1e-6);
+
+  applySphereTileStereo(texture, undefined, 0);
+  const restored = new Vector2(0.25, 0.5).applyMatrix3(texture.matrix);
+  assert.ok(Math.abs(restored.x - 0.25) < 1e-6);
+  assert.equal(texture.repeat.x, 1);
+  assert.equal(texture.offset.x, 0);
+
+  const sphere = new Texture();
+  applyEquirectStereo(sphere, undefined, 0);
+  const mirrored = new Vector2(0.25, 0.5).applyMatrix3(sphere.matrix);
+  assert.ok(Math.abs(mirrored.x - 0.75) < 1e-6);
+  texture.dispose();
+  sphere.dispose();
 });

@@ -39,3 +39,18 @@ export function equirectStereoTransform(frame: StereoFrame | undefined, eye: Ste
   const start = first ? 0.5 : 0;
   return { offsetX: 1, offsetY: start, repeatX: -1, repeatY: 0.5 };
 }
+
+/**
+ * Sphere-tile UVs already run left to right. Keep that orientation and only
+ * crop packed stereo eyes. A missing frame restores the identity transform.
+ */
+export function sphereTileStereoTransform(frame: StereoFrame | undefined, eye: StereoEye) {
+  if (!frame) return { offsetX: 0, offsetY: 0, repeatX: 1, repeatY: 1 };
+  const first = frame.firstEye === "left" ? eye === 0 : eye === 1;
+  if (frame.packing === "sbs") {
+    const start = first ? 0 : 0.5;
+    return { offsetX: start, offsetY: 0, repeatX: 0.5, repeatY: 1 };
+  }
+  const start = first ? 0.5 : 0;
+  return { offsetX: 0, offsetY: start, repeatX: 1, repeatY: 0.5 };
+}

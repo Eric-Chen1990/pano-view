@@ -10,6 +10,7 @@ import {
   BackSide,
   Texture,
   TextureLoader,
+  Vector2,
 } from "three";
 import {
   parseSphereMultires,
@@ -23,6 +24,7 @@ import {
 import { TileTextureManager } from "../src/tile/texture-manager";
 import { parseMultires, resolveTemplateUrl } from "../src/tile/multires";
 import { resolveAssetUrl } from "../src/asset-url";
+import { applyEquirectStereo, applySphereTileStereo } from "../src/projection/stereo-texture";
 import {
   resolvePanoFilterSnapshot,
   type PanoColorMatrix,
@@ -150,6 +152,71 @@ test("inside-facing geometry is visible and adjacent tiles share edges", () => {
     ).intersectObject(mesh).length > 0,
   );
   [left, right, whole, material].forEach((resource) => resource.dispose());
+});
+
+function sampleTextureUv(texture: Texture, u: number, v: number) {
+  return new Vector2(u, v).applyMatrix3(texture.matrix);
+}
+
+function tileEdgeUv(
+  geometry: ReturnType<typeof sphereTileGeometry>,
+  edgeU: 0 | 1,
+) {
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) {
+    if (uv.getX(i) === edgeU) return { u: uv.getX(i), v: uv.getY(i) };
+  }
+  throw new Error(`missing tile edge u=${edgeU}`);
+}
+
+test("sphere tiles keep left-to-right sampling so adjacent edges stay continuous", () => {
+  const tiles = sphereTileAddresses({ width: 2050, height: 1025 }, 0, 512);
+  const leftTile = tiles[0]!;
+  const rightTile = tiles[1]!;
+  const lastTile = tiles.at(-1)!;
+  const left = sphereTileGeometry(leftTile, 0);
+  const right = sphereTileGeometry(rightTile, 0);
+  const last = sphereTileGeometry(lastTile, 0);
+  const preview = sphereTileGeometry(
+    sphereTileAddresses({ width: 2, height: 1 }, 0, 2)[0]!,
+    0,
+  );
+  const leftTexture = new Texture();
+  const rightTexture = new Texture();
+  const lastTexture = new Texture();
+  const previewTexture = new Texture();
+  applySphereTileStereo(leftTexture, undefined, 0);
+  applySphereTileStereo(rightTexture, undefined, 0);
+  applySphereTileStereo(lastTexture, undefined, 0);
+  applySphereTileStereo(previewTexture, undefined, 0);
+
+  const leftSeam = tileEdgeUv(left, 1);
+  const rightSeam = tileEdgeUv(right, 0);
+  const sampledLeft = sampleTextureUv(leftTexture, leftSeam.u, leftSeam.v);
+  const sampledRight = sampleTextureUv(rightTexture, rightSeam.u, rightSeam.v);
+  assert.ok(Math.abs(sampledLeft.x - 1) < 1e-6);
+  assert.ok(Math.abs(sampledRight.x - 0) < 1e-6);
+
+  const lastLeft = sampleTextureUv(lastTexture, 0, 0.5);
+  const lastRight = sampleTextureUv(lastTexture, 1, 0.5);
+  assert.ok(lastTile.width < lastTile.tileSize);
+  assert.ok(Math.abs(lastLeft.x - 0) < 1e-6);
+  assert.ok(Math.abs(lastRight.x - 1) < 1e-6);
+
+  const previewLeft = sampleTextureUv(previewTexture, 0, 0.5);
+  const previewRight = sampleTextureUv(previewTexture, 1, 0.5);
+  assert.ok(Math.abs(previewLeft.x - 0) < 1e-6);
+  assert.ok(Math.abs(previewRight.x - 1) < 1e-6);
+
+  const mirrored = new Texture();
+  applyEquirectStereo(mirrored, undefined, 0);
+  const mirroredSeam = sampleTextureUv(mirrored, leftSeam.u, leftSeam.v);
+  assert.ok(Math.abs(mirroredSeam.x - sampledLeft.x) > 0.5);
+
+  [left, right, last, preview].forEach((geometry) => geometry.dispose());
+  [leftTexture, rightTexture, lastTexture, previewTexture, mirrored].forEach(
+    (texture) => texture.dispose(),
+  );
 });
 
 test("view culling rejects the back hemisphere while including both sides of the seam", () => {
