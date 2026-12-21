@@ -4,7 +4,7 @@ import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities"
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackSide, Frustum, Matrix4, PerspectiveCamera, Texture, Vector3, type Box3, type Group, type WebGLRenderer } from "three";
 import type { EquirectCoverage } from "../../../../shared/equirect-coverage";
 import type { StereoFrame } from "../../../../shared/stereo-frame";
@@ -26,7 +26,7 @@ import { rankVisibleTiles, tileReservation } from "../tile/selection";
 import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "../tile/texture-hooks";
 import { usePreviewTexture } from "../preview-texture";
 import { useRegisterCoverage, useRegisterSurface } from "../projection/host";
-import { applyEquirectStereo, stereoEyeFromRender } from "../projection/stereo-texture";
+import { applySphereTileStereo, stereoEyeFromRender } from "../projection/stereo-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
 import {
   coveredSphereTiles,
@@ -166,13 +166,16 @@ function SpherePatch({
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   const previewEye = stereoPreview === "right" ? 1 : 0;
+  useLayoutEffect(() => {
+    applySphereTileStereo(texture, stereo, previewEye);
+  }, [previewEye, stereo, texture]);
   return (
     <mesh
       geometry={geometry}
       visible={!hidden}
       renderOrder={preview ? -1000 : -900 + address.level}
       onBeforeRender={(renderer, _scene, camera) => {
-        applyEquirectStereo(texture, stereo, stereoEyeFromRender(renderer as WebGLRenderer, camera, previewEye));
+        applySphereTileStereo(texture, stereo, stereoEyeFromRender(renderer as WebGLRenderer, camera, previewEye));
       }}
     >
       <PanoBasicMaterial
