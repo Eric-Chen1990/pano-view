@@ -84,31 +84,32 @@ export const HotspotLayer = memo(function HotspotLayer({
 }: Props) {
   const measuredDevice = useThree((state) => playerDeviceForSize(state.size.width, state.size.height));
   const [timedIds, setTimedIds] = useState<ReadonlySet<string>>();
-  const signature = useRef("");
+  const signature = useRef<string | null>(null);
   useFrame(() => {
     const frame = rehearsalRef?.current;
     const enabled = Boolean(frame?.enabled && sceneId && frame.sceneId === sceneId);
     if (!enabled || !frame) {
-      if (signature.current) {
-        signature.current = "";
+      if (signature.current !== null) {
+        signature.current = null;
         setTimedIds(undefined);
       }
       return;
     }
     const step = frame.stepIndex === undefined ? undefined : tourSteps?.[frame.stepIndex];
-    const visible = hotspots.filter((hotspot) => rehearsalHotspotVisible(
+    const visibleIds = hotspots.filter((hotspot) => rehearsalHotspotVisible(
       tourHotspotRange(step, hotspot.id, hotspot.timeRange),
       frame.localTime,
-      hotspot.id === selectedId,
       true,
-    )).map((hotspot) => hotspot.id).join("\0");
-    if (visible === signature.current) return;
-    signature.current = visible;
-    setTimedIds(new Set(visible ? visible.split("\0") : []));
+    )).map((hotspot) => hotspot.id);
+    const next = visibleIds.join("\0");
+    if (next === signature.current) return;
+    signature.current = next;
+    setTimedIds(new Set(visibleIds));
   });
   const styled = (hotspot: ProjectHotspotDefinition) => resolveContentHotspot(hotspot, contentStyles, device ?? measuredDevice);
   const selectedDefinition = hotspots.find((hotspot) => hotspot.id === selectedId);
-  const selected = selectedDefinition ? styled(selectedDefinition) : undefined;
+  const selectedOnCanvas = Boolean(selectedId && (!timedIds || timedIds.has(selectedId)));
+  const selected = selectedDefinition && selectedOnCanvas ? styled(selectedDefinition) : undefined;
   const selectedPortal = !drawing && !selected?.locked && selected?.type === "portal" ? selected : undefined;
   const cornerHotspot = !drawing && !selected?.locked && (selected?.type === "image" || selected?.type === "video") && selected.corners
     ? selected
@@ -128,15 +129,16 @@ export const HotspotLayer = memo(function HotspotLayer({
     <>
       {hotspots.map((definition) => {
         const hotspot = styled(definition);
+        const shown = (hotspot.id === selectedId || hotspot.visible !== false) && (!timedIds || timedIds.has(hotspot.id));
         const common = {
           ariaLabel: hotspot.label || hotspot.id,
           id: hotspot.id,
-          visible: (hotspot.id === selectedId || hotspot.visible !== false) && (!timedIds || timedIds.has(hotspot.id)),
+          visible: shown,
           // A tooltip can cover nearby handles while editing corners.
           ...(cornerHotspot || selectedPortal ? { tooltip: undefined } : {}),
-          interactive: !drawing,
-          pointerEvents: "auto" as const,
-          draggable: !drawing && !hotspot.locked,
+          interactive: !drawing && shown,
+          pointerEvents: shown ? "auto" as const : "none" as const,
+          draggable: !drawing && !hotspot.locked && shown,
           onClick: () => onSelect(hotspot.id),
           onContextMenu: (event: HotspotInteractionEvent) => {
             onSelect(hotspot.id);

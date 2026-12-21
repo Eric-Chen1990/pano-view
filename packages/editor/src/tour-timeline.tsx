@@ -142,6 +142,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const [dropIndex, setDropIndex] = useState<number>();
   const [preview, setPreview] = useState<Drag>();
   const [hotspotsOpen, setHotspotsOpen] = useState(true);
+  const [revealTiming, setRevealTiming] = useState<{ sceneId: string; hotspotId: string; stepIndex?: number }>();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [hotspotQuery, setHotspotQuery] = useState("");
   const [pickerBox, setPickerBox] = useState({ left: 0, top: 0, width: 220, maxHeight: 240 });
@@ -165,7 +166,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     : activeScene;
   const detailOrigin = focus?.start ?? 0;
   const detailLimit = focus?.duration;
-  const localSpan = Math.max(8, time, sceneContentEnd(activeScene));
+  const localSpan = Math.max(8, sceneContentEnd(activeScene));
   const detailSpan = focus
     ? Math.max(focus.duration, stepContentEnd(project, focus.index))
     : hasTour ? 0 : localSpan;
@@ -248,13 +249,24 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     writeFrame(false, true, false);
   };
 
+  const playheadMax = () => api.current.hasTour ? api.current.schedule.knownDuration : api.current.localSpan;
+  const clampPlayhead = (next: number) => Math.min(Math.max(0, next), playheadMax());
+
   const commitTime = (next: number, applyView: boolean, bump = false) => {
-    const clamped = api.current.hasTour
-      ? Math.min(Math.max(0, next), api.current.schedule.knownDuration)
-      : Math.max(0, next);
+    const clamped = clampPlayhead(next);
     api.current.time = clamped;
     setTime(clamped);
     writeFrame(applyView, bump, api.current.playing);
+  };
+
+  const restartIfEnded = () => {
+    const current = api.current;
+    const ended = current.hasTour
+      ? current.schedule.complete && current.time >= current.schedule.knownDuration
+      : current.time >= current.localSpan;
+    if (!ended) return;
+    current.time = 0;
+    setTime(0);
   };
 
   const addTiming = (sceneId: string, hotspotId: string) => {
@@ -268,10 +280,10 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     current.onEnd();
     current.onChange(setTourHotspotTimeRange(current.project, sameScene ? location?.index : undefined, sceneId, hotspotId, { start, end: roundTourTime(start + 2) }));
     current.onSelectHotspot(sceneId, hotspotId);
+    setOpen(true);
     setHotspotsOpen(true);
     setPickerOpen(false);
-    const origin = sameScene ? (current.schedule.clips.find((clip) => clip.sceneId === sceneId)?.start ?? 0) : 0;
-    requestAnimationFrame(() => scrollInto(scrollRef.current, LANE + (origin + start) * current.pps));
+    setRevealTiming({ sceneId, hotspotId, stepIndex: sameScene ? location?.index : undefined });
   };
   const addTimingRef = useRef(addTiming);
   addTimingRef.current = addTiming;
@@ -286,10 +298,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           setNotice(t("Video duration is not available yet."));
           return;
         }
-        if (api.current.hasTour && api.current.schedule.complete && api.current.time >= api.current.schedule.knownDuration) {
-          api.current.time = 0;
-          setTime(0);
-        }
+        restartIfEnded();
         if (location?.sceneId) api.current.onActivateScene(location.sceneId);
         setNotice("");
         setPlaying(true);
@@ -446,7 +455,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       const localX = trackLocalX(event.clientX, canvas);
       if (drag.kind === "playhead") {
         const raw = snapTourTime(localX / current.pps, boundaries(current.schedule, current.project), Math.max(0.08, 8 / current.pps));
-        current.time = current.hasTour ? Math.min(raw, current.schedule.knownDuration) : raw;
+        current.time = Math.min(Math.max(0, raw), current.hasTour ? current.schedule.knownDuration : current.localSpan);
         setTime(current.time);
         writeFrame(true, false, false);
         scrollInto(scrollRef.current, LANE + current.time * current.pps);
@@ -608,6 +617,19 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     };
   }, [overlay, pickerOpen, hotspotQuery, filteredUntimed.length]);
 
+  useLayoutEffect(() => {
+    if (!revealTiming || !open || hidden || !hotspotsOpen) return;
+    const scroll = scrollRef.current;
+    const canvas = canvasRef.current;
+    if (!scroll || !canvas) return;
+    const range = [...canvas.querySelectorAll<HTMLElement>(".pne-timeline-range")].find((node) => (
+      node.dataset.sceneId === revealTiming.sceneId && node.dataset.hotspotId === revealTiming.hotspotId
+    ));
+    if (!range) return;
+    revealTimelineRange(scroll, range);
+    setRevealTiming(undefined);
+  }, [revealTiming, open, hidden, hotspotsOpen, project, timedCount, pps, detailOrigin]);
+
   const captureKeyframe = () => {
     const scene = detailScene ?? activeScene;
     const view = getView();
@@ -714,10 +736,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
             onClick={() => {
               if (playing) pause();
               else {
-                if (hasTour && schedule.complete && time >= schedule.knownDuration) {
-                  api.current.time = 0;
-                  setTime(0);
-                }
+                restartIfEnded();
                 setPlaying(true);
               }
             }}
@@ -799,8 +818,18 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               tabIndex={0}
               onPointerDown={(event) => beginPlayhead(event)}
               onKeyDown={(event) => {
-                const delta = event.key === "ArrowRight" ? 0.1 : event.key === "ArrowLeft" ? -0.1 : event.key === "Home" ? -time : event.key === "End" ? trackSpan : 0;
-                if (!delta && event.key !== "Home" && event.key !== "End") return;
+                if (event.key === "Home") {
+                  event.preventDefault();
+                  commitTime(0, false, true);
+                  return;
+                }
+                if (event.key === "End") {
+                  event.preventDefault();
+                  commitTime(hasTour ? schedule.knownDuration : localSpan, false, true);
+                  return;
+                }
+                const delta = event.key === "ArrowRight" ? 0.1 : event.key === "ArrowLeft" ? -0.1 : 0;
+                if (!delta) return;
                 event.preventDefault();
                 commitTime(time + delta, false, true);
               }}
@@ -808,7 +837,17 @@ export const TourTimeline = forwardRef<TimelineHandle, {
               {ticks(trackSpan, pps).map((tick) => (
                 <span key={tick} style={{ left: tick * pps }}>{formatClock(tick)}</span>
               ))}
+              <div
+                className="pne-playhead-handle"
+                style={{ left: Math.min(time, trackSpan) * pps }}
+                onPointerDown={(event) => beginPlayhead(event)}
+              />
             </div>
+            <div
+              className="pne-playhead-hit"
+              style={{ left: Math.min(time, trackSpan) * pps }}
+              onPointerDown={(event) => beginPlayhead(event)}
+            />
             <div className="pne-playhead" style={{ left: Math.min(time, trackSpan) * pps }} />
             <div
               className="pne-timeline-lane"
@@ -986,6 +1025,8 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                     <button
                       type="button"
                       className="pne-timeline-range"
+                      data-scene-id={detailScene?.id}
+                      data-hotspot-id={hotspot.id}
                       data-overrun={detailLimit !== undefined && range.end > detailLimit ? "true" : "false"}
                       data-selected={selectedHotspotId === hotspot.id || (selection?.kind === "hotspot" && selection.hotspotId === hotspot.id)}
                       style={{ left: (detailOrigin + range.start) * pps, width: Math.max(8, (range.end - range.start) * pps) }}
@@ -1081,8 +1122,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
     </section>
   );
 
-  function beginPlayhead(event: ReactPointerEvent<HTMLDivElement>) {
+  function beginPlayhead(event: ReactPointerEvent<HTMLElement>) {
     if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
     setPlaying(false);
     viewerRef.current?.getVideo()?.pause();
     const next: Drag = { kind: "playhead", pointerId: event.pointerId };
@@ -1170,4 +1214,28 @@ function scrollInto(scroll: HTMLDivElement | null, x: number) {
   const margin = 48;
   if (x < scroll.scrollLeft + margin) scroll.scrollLeft = Math.max(0, x - margin);
   else if (x > scroll.scrollLeft + scroll.clientWidth - margin) scroll.scrollLeft = x - scroll.clientWidth + margin;
+}
+
+function revealTimelineRange(scroll: HTMLDivElement, range: HTMLElement) {
+  const gap = 16;
+  const row = range.closest(".pne-timeline-row") ?? range;
+  const scrollBox = scroll.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  const rangeBox = range.getBoundingClientRect();
+  const rowTop = rowBox.top - scrollBox.top + scroll.scrollTop;
+  const rowBottom = rowTop + rowBox.height;
+  if (rowTop < scroll.scrollTop) scroll.scrollTop = Math.max(0, rowTop);
+  else if (rowBottom + gap > scroll.scrollTop + scroll.clientHeight) {
+    scroll.scrollTop = Math.max(0, rowBottom + gap - scroll.clientHeight);
+  }
+  const rangeLeft = rangeBox.left - scrollBox.left + scroll.scrollLeft;
+  const rangeRight = rangeLeft + rangeBox.width;
+  const viewLeft = scroll.scrollLeft + LANE;
+  const viewRight = scroll.scrollLeft + scroll.clientWidth;
+  const viewWidth = Math.max(0, scroll.clientWidth - LANE);
+  if (rangeBox.width > viewWidth || rangeLeft < viewLeft) {
+    scroll.scrollLeft = Math.max(0, rangeLeft - LANE);
+  } else if (rangeRight > viewRight) {
+    scroll.scrollLeft = Math.max(0, rangeRight - scroll.clientWidth);
+  }
 }

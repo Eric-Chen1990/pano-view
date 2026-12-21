@@ -147,13 +147,12 @@ export function snapTourTime(time: number, points: readonly number[], threshold:
   return roundTourTime(Math.max(0, best));
 }
 
-/** Selected hotspots stay available so they can be adjusted from the timeline. */
+/** Timeline rehearsal follows the authored range, including the selected hotspot. */
 export function rehearsalHotspotVisible(
   range: PanoHotspotTimeRange | undefined,
   time: number,
-  selected: boolean,
   enabled: boolean,
 ): boolean {
-  if (!enabled || selected) return true;
+  if (!enabled) return true;
   return hotspotActiveAt(range, time);
 }

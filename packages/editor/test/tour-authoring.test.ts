@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   parsePanoProject,
+  tourHotspotRange,
   type PanoProjectDefinition,
   type ViewerConfig,
 } from "@ericchen1990/pano-view/data";
@@ -242,9 +243,25 @@ test("clips can be inserted and reordered without changing scene order or shared
   assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 5);
   history.redo();
   assert.equal(history.current.scenes[0]?.hotspots?.[0]?.timeRange?.end, 6);
-  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, false, true), false);
-  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, true, true), true);
-  assert.equal(rehearsalHotspotVisible(undefined, 0, false, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 1, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 5.9, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 6, true), false);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 0.9, true), false);
+  assert.equal(rehearsalHotspotVisible(undefined, 0, true), true);
+  assert.equal(rehearsalHotspotVisible({ start: 1, end: 6 }, 3, false), true);
+  const hidden = ["note", "always"].filter((id) => rehearsalHotspotVisible(
+    id === "note" ? { start: 1, end: 6 } : undefined,
+    6,
+    true,
+  ));
+  assert.deepEqual(hidden, ["always"]);
+  assert.deepEqual(["note", "always"].filter((id) => rehearsalHotspotVisible(
+    id === "note" ? { start: 1, end: 6 } : undefined,
+    1,
+    true,
+  )), ["note", "always"]);
+  assert.equal(rehearsalHotspotVisible(tourHotspotRange({ sceneId: "entrance", hotspotTimes: [{ hotspotId: "note", range: { start: 4, end: 6 } }] }, "note", { start: 1, end: 6 }), 3, true), false);
+  assert.equal(rehearsalHotspotVisible(tourHotspotRange({ sceneId: "entrance", hotspotTimes: [{ hotspotId: "note", range: null }] }, "note", { start: 1, end: 6 }), 3, true), true);
 });
 
 test("clearing a hotspot time keeps the hotspot, while removing a step keeps the scene", () => {

@@ -1290,6 +1290,10 @@
     min-height: 16px;
     padding: 0;
   }
+  .pne-root button.pne-timeline-range {
+    min-height: 18px;
+    height: 18px;
+  }
   .pne-session {
     display: none;
   }
@@ -1894,14 +1898,20 @@
 .pne-timeline-canvas {
   position: relative;
   min-height: 100%;
+  padding-bottom: 16px;
 }
 .pne-timeline-ruler {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 6;
   height: 22px;
   margin-left: var(--pne-lane);
   border-bottom: 1px solid var(--pne-border);
+  background: #061316;
   color: var(--pne-muted);
   font-size: 10px;
+  cursor: ew-resize;
+  touch-action: none;
 }
 .pne-timeline-ruler span {
   position: absolute;
@@ -1918,11 +1928,31 @@
   background: var(--pne-brand);
   pointer-events: none;
 }
-.pne-playhead::before {
+.pne-playhead-hit {
+  position: absolute;
+  z-index: 2;
+  top: 22px;
+  bottom: 0;
+  width: 13px;
+  margin-left: calc(var(--pne-lane) - 6px);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.pne-playhead-handle {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  width: 13px;
+  height: 22px;
+  margin-left: -6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.pne-playhead-handle::before {
   content: "";
   position: absolute;
   top: 0;
-  left: -4px;
+  left: 2px;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
   border-top: 7px solid var(--pne-brand);
@@ -1958,6 +1988,7 @@
 .pne-timeline-always,
 .pne-timeline-key {
   position: absolute;
+  z-index: 3;
   top: 8px;
 }
 .pne-timeline-clip {
@@ -2005,10 +2036,16 @@
 }
 .pne-timeline-row {
   position: relative;
-  height: 28px;
+  height: 30px;
+  margin-bottom: 6px;
 }
-.pne-timeline-range {
+.pne-root button.pne-timeline-range {
+  top: 4px;
+  min-height: 18px;
   height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
   background: #245860;
 }
 .pne-hotspot-track-head {
@@ -2024,6 +2061,11 @@
   background: #061316;
   color: var(--pne-muted);
   font-size: 11px;
+  pointer-events: none;
+}
+.pne-hotspot-track-head button,
+.pne-hotspot-track-head span {
+  pointer-events: auto;
 }
 .pne-hotspot-track-head span {
   overflow: hidden;
