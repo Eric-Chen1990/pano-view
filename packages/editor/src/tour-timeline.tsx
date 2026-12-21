@@ -60,6 +60,19 @@ import {
 
 export const SCENE_DRAG_TYPE = "application/x-pano-scene-id";
 const LANE = 112;
+const TIMELINE_MIN_HEIGHT = 168;
+const TIMELINE_MAX_HEIGHT = 420;
+const TIMELINE_CANVAS_RESERVE = 112;
+const TIMELINE_COMPACT_WIDTH = 820;
+const TIMELINE_NARROW_WIDTH = 520;
+
+function timelineHeightBounds(centerHeight: number) {
+  const max = Math.min(
+    TIMELINE_MAX_HEIGHT,
+    Math.max(120, centerHeight - TIMELINE_CANVAS_RESERVE),
+  );
+  return { min: Math.min(TIMELINE_MIN_HEIGHT, max), max };
+}
 
 export type TimelineSelection =
   | { kind: "step"; index: number }
@@ -140,8 +153,11 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   const pickerButtonRef = useRef<HTMLButtonElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const overflowRef = useRef<HTMLDivElement>(null);
+  const timelineRootRef = useRef<HTMLElement>(null);
+  const heightLimitRef = useRef({ min: TIMELINE_MIN_HEIGHT, max: TIMELINE_MAX_HEIGHT });
   const [open, setOpen] = useState(true);
   const [height, setHeight] = useState(248);
+  const [timelineWidth, setTimelineWidth] = useState(0);
   const [pps, setPps] = useState(48);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -829,11 +845,61 @@ export const TourTimeline = forwardRef<TimelineHandle, {
       scroll.scrollLeft = Math.max(0, LANE + anchorTime * next - viewX);
     }
   };
+  const fitTimeline = () => {
+    const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
+    userZoomed.current = true;
+    setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
+  };
+  const compactTimeline = timelineWidth > 0 && timelineWidth <= TIMELINE_COMPACT_WIDTH;
+  const narrowTimeline = timelineWidth > 0 && timelineWidth <= TIMELINE_NARROW_WIDTH;
+
+  useLayoutEffect(() => {
+    const node = timelineRootRef.current;
+    const center = node?.parentElement;
+    if (!node || !center || typeof ResizeObserver === "undefined") return;
+    const sync = () => {
+      setTimelineWidth(node.clientWidth);
+      const bounds = timelineHeightBounds(center.clientHeight);
+      heightLimitRef.current = bounds;
+      setHeight((current) => Math.min(bounds.max, Math.max(bounds.min, current)));
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    observer.observe(center);
+    return () => observer.disconnect();
+  }, [hidden, open]);
+
+  useEffect(() => {
+    if (!overflowOpen && !selectionMenuOpen) return;
+    const close = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (overflowOpen && !overflowRef.current?.contains(target)) setOverflowOpen(false);
+      if (selectionMenuOpen && !(target instanceof Element && target.closest(".pne-timeline-selection .pne-more"))) {
+        setSelectionMenuOpen(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (overflowOpen) setOverflowOpen(false);
+      if (selectionMenuOpen) setSelectionMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [overflowOpen, selectionMenuOpen]);
+
+  useEffect(() => {
+    if (!compactTimeline) setOverflowOpen(false);
+  }, [compactTimeline]);
 
   if (hidden) return null;
   if (!open) {
     return (
-      <section className="pne-timeline" data-open="false" aria-label={t("Timeline")}>
+      <section ref={timelineRootRef} className="pne-timeline" data-open="false" aria-label={t("Timeline")}>
         <button
           type="button"
           className="pne-timeline-toggle"
@@ -849,6 +915,7 @@ export const TourTimeline = forwardRef<TimelineHandle, {
   }
   return (
     <section
+      ref={timelineRootRef}
       className="pne-timeline"
       data-open="true"
       style={{ height }}
@@ -865,7 +932,10 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           const start = height;
           const target = event.currentTarget;
           target.setPointerCapture(event.pointerId);
-          const move = (pointer: PointerEvent) => setHeight(Math.min(420, Math.max(168, start + startY - pointer.clientY)));
+          const move = (pointer: PointerEvent) => {
+            const bounds = heightLimitRef.current;
+            setHeight(Math.min(bounds.max, Math.max(bounds.min, start + startY - pointer.clientY)));
+          };
           const end = () => {
             target.removeEventListener("pointermove", move);
             target.removeEventListener("pointerup", end);
@@ -984,14 +1054,10 @@ export const TourTimeline = forwardRef<TimelineHandle, {
           }}>{t("Insert current scene")}</button>
           <button type="button" disabled={!detailScene && !activeScene} onClick={captureKeyframe}>{t("Add keyframe from current view")}</button>
         </div>
-        <div className="pne-timeline-group" role="group" aria-label={t("Timeline scale")}>
+        <div className="pne-timeline-group pne-timeline-scale" role="group" aria-label={t("Timeline scale")}>
           <button type="button" className="pne-icon-button" aria-label={t("Zoom out")} data-tip={t("Zoom out")} onClick={() => zoomAround(1 / 1.25)}><IconZoomOut /></button>
           <button type="button" className="pne-icon-button" aria-label={t("Zoom in")} data-tip={t("Zoom in")} onClick={() => zoomAround(1.25)}><IconZoomIn /></button>
-          <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={() => {
-            const width = (scrollRef.current?.clientWidth ?? 640) - LANE - 16;
-            userZoomed.current = true;
-            setPps(Math.max(16, Math.min(240, width / Math.max(trackSpan, 1))));
-          }}><IconFit /></button>
+          <button type="button" className="pne-icon-button" aria-label={t("Fit timeline")} data-tip={t("Fit timeline")} onClick={fitTimeline}><IconFit /></button>
         </div>
         <div className="pne-more pne-timeline-overflow" ref={overflowRef}>
           <button
@@ -1018,6 +1084,22 @@ export const TourTimeline = forwardRef<TimelineHandle, {
                 setOverflowOpen(false);
                 captureKeyframe();
               }}>{t("Add keyframe from current view")}</button>
+              {narrowTimeline ? (
+                <>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setOverflowOpen(false);
+                    zoomAround(1 / 1.25);
+                  }}>{t("Zoom out")}</button>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setOverflowOpen(false);
+                    zoomAround(1.25);
+                  }}>{t("Zoom in")}</button>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setOverflowOpen(false);
+                    fitTimeline();
+                  }}>{t("Fit timeline")}</button>
+                </>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1598,9 +1680,9 @@ function TimelineSelectionBar({
   if (selection?.kind === "step" && step && stepScene) {
     return (
       <div className="pne-timeline-selection" role="status">
-        <strong>{stepScene.title ?? stepScene.id}</strong>
-        <span>{t("Stay (seconds)")} {step.duration ?? t("Play to the end")}</span>
-        <span>{t(step.transition ? step.transition : "Follow project")}</span>
+        <strong title={stepScene.title ?? stepScene.id}>{stepScene.title ?? stepScene.id}</strong>
+        <span className="pne-timeline-selection-range">{t("Stay (seconds)")} {step.duration ?? t("Play to the end")}</span>
+        <span className="pne-timeline-selection-meta">{t(step.transition ? step.transition : "Follow project")}</span>
       </div>
     );
   }
@@ -1608,8 +1690,8 @@ function TimelineSelectionBar({
     return (
       <div className="pne-timeline-selection">
         <strong>{t("Camera")}</strong>
-        <span>{formatClock(startFrame.time)} – {formatClock(endFrame.time)}</span>
-        <span>{t("Duration")} {roundTourTime(endFrame.time - startFrame.time)}s</span>
+        <span className="pne-timeline-selection-range">{formatClock(startFrame.time)} – {formatClock(endFrame.time)}</span>
+        <span className="pne-timeline-selection-meta">{t("Duration")} {roundTourTime(endFrame.time - startFrame.time)}s</span>
         <label>
           {t("Easing")}
           <select
@@ -1627,9 +1709,9 @@ function TimelineSelectionBar({
   if (hotspot && range && (selection?.kind === "hotspot" || selectedHotspotId === hotspot.id)) {
     return (
       <div className="pne-timeline-selection">
-        <strong>{hotspot.label || hotspot.id}</strong>
-        <span>{formatClock(range.start)} – {formatClock(range.end)}</span>
-        <span>{t("Duration")} {roundTourTime(range.end - range.start)}s</span>
+        <strong title={hotspot.label || hotspot.id}>{hotspot.label || hotspot.id}</strong>
+        <span className="pne-timeline-selection-range">{formatClock(range.start)} – {formatClock(range.end)}</span>
+        <span className="pne-timeline-selection-meta">{t("Duration")} {roundTourTime(range.end - range.start)}s</span>
         <button type="button" onClick={onPreviewRange}>{t("Preview this range")}</button>
         <div className="pne-more">
           <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t("More")} onClick={() => onMenuOpen(!menuOpen)}>{t("More")}</button>

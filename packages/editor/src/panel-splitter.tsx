@@ -8,6 +8,106 @@ import {
 
 /** Matches `@container pano-editor (max-width: 950px)` where CSS owns panel widths. */
 export const EDITOR_CUSTOM_PANEL_MIN_WIDTH = 951;
+export const EDITOR_MIN_CENTER_WIDTH = 280;
+export const EDITOR_RAIL_WIDTH = 48;
+export const EDITOR_SPLITTER_WIDTH = 4;
+export const EDITOR_LIBRARY_MIN_WIDTH = 200;
+export const EDITOR_LIBRARY_MAX_WIDTH = 420;
+export const EDITOR_INSPECTOR_MIN_WIDTH = 240;
+export const EDITOR_INSPECTOR_MAX_WIDTH = 480;
+
+export function editorPanelChromeWidth(libraryOpen: boolean, inspectorOpen: boolean) {
+  return (
+    EDITOR_RAIL_WIDTH +
+    (libraryOpen ? EDITOR_SPLITTER_WIDTH : 0) +
+    (inspectorOpen ? EDITOR_SPLITTER_WIDTH : 0)
+  );
+}
+
+export function clampEditorPanelWidths(input: {
+  workspaceWidth: number;
+  libraryWidth: number;
+  inspectorWidth: number;
+  libraryOpen: boolean;
+  inspectorOpen: boolean;
+}): { libraryWidth: number; inspectorWidth: number } {
+  const library = Math.round(
+    Math.min(EDITOR_LIBRARY_MAX_WIDTH, Math.max(EDITOR_LIBRARY_MIN_WIDTH, input.libraryWidth)),
+  );
+  const inspector = Math.round(
+    Math.min(EDITOR_INSPECTOR_MAX_WIDTH, Math.max(EDITOR_INSPECTOR_MIN_WIDTH, input.inspectorWidth)),
+  );
+  if (input.workspaceWidth <= 0) return { libraryWidth: library, inspectorWidth: inspector };
+  const budget = Math.max(
+    0,
+    input.workspaceWidth -
+      editorPanelChromeWidth(input.libraryOpen, input.inspectorOpen) -
+      EDITOR_MIN_CENTER_WIDTH,
+  );
+  if (input.libraryOpen && input.inspectorOpen) {
+    if (library + inspector <= budget) return { libraryWidth: library, inspectorWidth: inspector };
+    const minSum = EDITOR_LIBRARY_MIN_WIDTH + EDITOR_INSPECTOR_MIN_WIDTH;
+    if (budget <= minSum) {
+      return {
+        libraryWidth: EDITOR_LIBRARY_MIN_WIDTH,
+        inspectorWidth: EDITOR_INSPECTOR_MIN_WIDTH,
+      };
+    }
+    const extra = budget - minSum;
+    const libraryExtra = library - EDITOR_LIBRARY_MIN_WIDTH;
+    const inspectorExtra = inspector - EDITOR_INSPECTOR_MIN_WIDTH;
+    const extraSum = libraryExtra + inspectorExtra || 1;
+    const nextLibrary = EDITOR_LIBRARY_MIN_WIDTH + Math.round(extra * (libraryExtra / extraSum));
+    return {
+      libraryWidth: nextLibrary,
+      inspectorWidth: Math.max(EDITOR_INSPECTOR_MIN_WIDTH, budget - nextLibrary),
+    };
+  }
+  if (input.libraryOpen) {
+    return {
+      libraryWidth: Math.min(library, Math.max(EDITOR_LIBRARY_MIN_WIDTH, budget)),
+      inspectorWidth: inspector,
+    };
+  }
+  if (input.inspectorOpen) {
+    return {
+      libraryWidth: library,
+      inspectorWidth: Math.min(inspector, Math.max(EDITOR_INSPECTOR_MIN_WIDTH, budget)),
+    };
+  }
+  return { libraryWidth: library, inspectorWidth: inspector };
+}
+
+export function editorPanelDragMax(input: {
+  side: "library" | "inspector";
+  workspaceWidth: number;
+  libraryWidth: number;
+  inspectorWidth: number;
+  libraryOpen: boolean;
+  inspectorOpen: boolean;
+}) {
+  const hardMax = input.side === "library" ? EDITOR_LIBRARY_MAX_WIDTH : EDITOR_INSPECTOR_MAX_WIDTH;
+  const min = input.side === "library" ? EDITOR_LIBRARY_MIN_WIDTH : EDITOR_INSPECTOR_MIN_WIDTH;
+  if (input.workspaceWidth <= 0) return hardMax;
+  const other =
+    input.side === "library"
+      ? input.inspectorOpen
+        ? input.inspectorWidth
+        : 0
+      : input.libraryOpen
+        ? input.libraryWidth
+        : 0;
+  return Math.max(
+    min,
+    Math.min(
+      hardMax,
+      input.workspaceWidth -
+        editorPanelChromeWidth(input.libraryOpen, input.inspectorOpen) -
+        other -
+        EDITOR_MIN_CENTER_WIDTH,
+    ),
+  );
+}
 
 export function PanelSplitter({
   side,
