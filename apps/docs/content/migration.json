@@ -1,0 +1,833 @@
+{
+  "README.md": [
+    {
+      "slug": "guides/get-started/overview",
+      "title": "About Pano View"
+    },
+    {
+      "slug": "guides/get-started/playground",
+      "title": "Playground learning path"
+    },
+    {
+      "slug": "guides/get-started/packages",
+      "title": "Packages"
+    },
+    {
+      "slug": "guides/ai/overview",
+      "title": "Agent Skills"
+    },
+    {
+      "slug": "guides/projects/choose-data",
+      "title": "Data sources and choosing an approach"
+    },
+    {
+      "slug": "guides/projects/static-tour",
+      "title": "Static multi-scene projects"
+    },
+    {
+      "slug": "guides/projects/fullscreen",
+      "title": "Fullscreen overlays and dialogs"
+    },
+    {
+      "slug": "guides/get-started/install",
+      "title": "Installation"
+    },
+    {
+      "slug": "guides/get-started/examples",
+      "title": "Examples"
+    },
+    {
+      "slug": "guides/projects/reuse-krpano",
+      "title": "Reuse existing krpano tile output"
+    },
+    {
+      "slug": "guides/get-started/guides",
+      "title": "Guides"
+    },
+    {
+      "slug": "guides/get-started/support",
+      "title": "Maintainer and support"
+    }
+  ],
+  "README.zh-CN.md": [
+    {
+      "slug": "guides/get-started/overview",
+      "title": "了解 Pano View"
+    },
+    {
+      "slug": "guides/get-started/playground",
+      "title": "Playground 学习路径"
+    },
+    {
+      "slug": "guides/get-started/packages",
+      "title": "包"
+    },
+    {
+      "slug": "guides/ai/overview",
+      "title": "Agent Skills"
+    },
+    {
+      "slug": "guides/projects/choose-data",
+      "title": "数据来源与选型"
+    },
+    {
+      "slug": "guides/projects/static-tour",
+      "title": "静态多场景项目"
+    },
+    {
+      "slug": "guides/projects/fullscreen",
+      "title": "全屏 Overlay 与弹窗"
+    },
+    {
+      "slug": "guides/get-started/install",
+      "title": "安装"
+    },
+    {
+      "slug": "guides/get-started/examples",
+      "title": "示例"
+    },
+    {
+      "slug": "guides/projects/reuse-krpano",
+      "title": "复用既有 krpano 瓦片输出"
+    },
+    {
+      "slug": "guides/get-started/guides",
+      "title": "指南"
+    },
+    {
+      "slug": "guides/get-started/support",
+      "title": "维护与支持"
+    }
+  ],
+  "packages/react/README.md": [
+    {
+      "slug": "guides/viewer/overview",
+      "title": "Viewer overview"
+    },
+    {
+      "slug": "guides/viewer/converter",
+      "title": "pano-converter"
+    },
+    {
+      "slug": "guides/viewer/choose-data",
+      "title": "Data sources and choosing an approach"
+    },
+    {
+      "slug": "guides/viewer/static-projects",
+      "title": "Static projects and JSON data"
+    },
+    {
+      "slug": "guides/viewer/krpano-tiles",
+      "title": "krpano-compatible tile output"
+    },
+    {
+      "slug": "guides/viewer/install",
+      "title": "Install"
+    },
+    {
+      "slug": "guides/viewer/examples",
+      "title": "Examples"
+    },
+    {
+      "slug": "guides/viewer/planar-tiles",
+      "title": "PlanarTileViewer"
+    },
+    {
+      "slug": "guides/viewer/exports",
+      "title": "Exported components"
+    },
+    {
+      "slug": "guides/viewer/blur",
+      "title": "Panorama blur regions"
+    },
+    {
+      "slug": "guides/viewer/annotations",
+      "title": "Classroom annotations"
+    },
+    {
+      "slug": "guides/viewer/dialogs",
+      "title": "DOM overlays and dialogs"
+    },
+    {
+      "slug": "guides/viewer/pano-viewer",
+      "title": "PanoViewer"
+    },
+    {
+      "slug": "guides/viewer/partial-panoramas",
+      "title": "Partial panoramas and projection"
+    },
+    {
+      "slug": "guides/viewer/sphere",
+      "title": "Sphere"
+    },
+    {
+      "slug": "guides/viewer/video",
+      "title": "PanoVideo"
+    },
+    {
+      "slug": "guides/viewer/cube-tiles",
+      "title": "Tile"
+    },
+    {
+      "slug": "guides/viewer/compare",
+      "title": "PanoCompare"
+    },
+    {
+      "slug": "guides/viewer/scene-progress",
+      "title": "Scene Loading Progress"
+    },
+    {
+      "slug": "guides/viewer/performance",
+      "title": "Performance monitor"
+    },
+    {
+      "slug": "guides/viewer/scenes",
+      "title": "Scenes"
+    },
+    {
+      "slug": "guides/viewer/scene-menu",
+      "title": "PanoSceneMenu"
+    },
+    {
+      "slug": "guides/viewer/filters",
+      "title": "PanoFilter"
+    },
+    {
+      "slug": "guides/viewer/auto-rotate",
+      "title": "AutoRotate"
+    },
+    {
+      "slug": "guides/viewer/weather",
+      "title": "PanoWeather"
+    },
+    {
+      "slug": "guides/viewer/sun",
+      "title": "PanoSun"
+    },
+    {
+      "slug": "guides/viewer/grid",
+      "title": "PanoGrid"
+    },
+    {
+      "slug": "guides/viewer/background-audio",
+      "title": "BackgroundAudio"
+    },
+    {
+      "slug": "guides/viewer/gyro",
+      "title": "Gyro"
+    },
+    {
+      "slug": "guides/viewer/webvr",
+      "title": "WebVR"
+    },
+    {
+      "slug": "guides/viewer/controls",
+      "title": "Mouse, touch, and keyboard controls"
+    },
+    {
+      "slug": "guides/viewer/coordinates",
+      "title": "Panorama coordinate events"
+    },
+    {
+      "slug": "guides/viewer/events",
+      "title": "PanoEvents"
+    },
+    {
+      "slug": "guides/viewer/context-menu",
+      "title": "PanoContextMenu"
+    },
+    {
+      "slug": "guides/viewer/hotspot-contract",
+      "title": "Shared hotspot contract and saved definitions"
+    },
+    {
+      "slug": "guides/viewer/image-hotspot",
+      "title": "ImageHotspot"
+    },
+    {
+      "slug": "guides/viewer/portal-hotspot",
+      "title": "PortalHotspot"
+    },
+    {
+      "slug": "guides/viewer/graphic-hotspot",
+      "title": "GraphicHotspot"
+    },
+    {
+      "slug": "guides/viewer/hotspot-sizing",
+      "title": "Hotspot mode and zoom behaviour"
+    },
+    {
+      "slug": "guides/viewer/polygon-hotspot",
+      "title": "PolygonHotspot"
+    },
+    {
+      "slug": "guides/viewer/polyline-hotspot",
+      "title": "PolylineHotspot"
+    },
+    {
+      "slug": "guides/viewer/sequence-hotspot",
+      "title": "SequenceHotspot"
+    },
+    {
+      "slug": "guides/viewer/video-hotspot",
+      "title": "VideoHotspot"
+    },
+    {
+      "slug": "guides/viewer/audio-hotspot",
+      "title": "AudioHotspot"
+    },
+    {
+      "slug": "guides/viewer/text-hotspot",
+      "title": "TextHotspot"
+    },
+    {
+      "slug": "guides/viewer/iframe-hotspot",
+      "title": "IframeHotspot"
+    },
+    {
+      "slug": "guides/viewer/callout-hotspot",
+      "title": "CalloutHotspot"
+    },
+    {
+      "slug": "guides/viewer/nextjs",
+      "title": "Next.js and SSR"
+    },
+    {
+      "slug": "guides/viewer/sphere-tiles",
+      "title": "Spherical multiresolution tiles"
+    },
+    {
+      "slug": "guides/viewer/accessibility",
+      "title": "Accessibility matrices and tooltip typography"
+    },
+    {
+      "slug": "guides/viewer/troubleshooting",
+      "title": "FAQ and troubleshooting"
+    },
+    {
+      "slug": "guides/viewer/vr-controls",
+      "title": "VR control groups"
+    },
+    {
+      "slug": "guides/viewer/vr-menu",
+      "title": "WebVRMenu"
+    },
+    {
+      "slug": "guides/viewer/vr-scene-menu",
+      "title": "WebVRSceneMenu"
+    }
+  ],
+  "packages/react/README.zh-CN.md": [
+    {
+      "slug": "guides/viewer/overview",
+      "title": "Viewer 概览"
+    },
+    {
+      "slug": "guides/viewer/converter",
+      "title": "pano-converter"
+    },
+    {
+      "slug": "guides/viewer/choose-data",
+      "title": "数据来源与选型"
+    },
+    {
+      "slug": "guides/viewer/static-projects",
+      "title": "静态项目与 JSON 数据"
+    },
+    {
+      "slug": "guides/viewer/krpano-tiles",
+      "title": "兼容 krpano 的瓦片输出"
+    },
+    {
+      "slug": "guides/viewer/install",
+      "title": "安装"
+    },
+    {
+      "slug": "guides/viewer/examples",
+      "title": "示例"
+    },
+    {
+      "slug": "guides/viewer/planar-tiles",
+      "title": "PlanarTileViewer"
+    },
+    {
+      "slug": "guides/viewer/exports",
+      "title": "导出组件"
+    },
+    {
+      "slug": "guides/viewer/annotations",
+      "title": "全景课堂标注"
+    },
+    {
+      "slug": "guides/viewer/dialogs",
+      "title": "DOM Overlay 与弹窗"
+    },
+    {
+      "slug": "guides/viewer/pano-viewer",
+      "title": "PanoViewer"
+    },
+    {
+      "slug": "guides/viewer/partial-panoramas",
+      "title": "局部全景与投影"
+    },
+    {
+      "slug": "guides/viewer/sphere",
+      "title": "Sphere"
+    },
+    {
+      "slug": "guides/viewer/video",
+      "title": "PanoVideo"
+    },
+    {
+      "slug": "guides/viewer/cube-tiles",
+      "title": "Tile"
+    },
+    {
+      "slug": "guides/viewer/compare",
+      "title": "PanoCompare"
+    },
+    {
+      "slug": "guides/viewer/scene-progress",
+      "title": "场景加载进度"
+    },
+    {
+      "slug": "guides/viewer/performance",
+      "title": "性能监视器"
+    },
+    {
+      "slug": "guides/viewer/scenes",
+      "title": "Scenes"
+    },
+    {
+      "slug": "guides/viewer/scene-menu",
+      "title": "PanoSceneMenu"
+    },
+    {
+      "slug": "guides/viewer/filters",
+      "title": "PanoFilter"
+    },
+    {
+      "slug": "guides/viewer/auto-rotate",
+      "title": "AutoRotate"
+    },
+    {
+      "slug": "guides/viewer/weather",
+      "title": "PanoWeather"
+    },
+    {
+      "slug": "guides/viewer/sun",
+      "title": "PanoSun"
+    },
+    {
+      "slug": "guides/viewer/grid",
+      "title": "PanoGrid"
+    },
+    {
+      "slug": "guides/viewer/background-audio",
+      "title": "BackgroundAudio"
+    },
+    {
+      "slug": "guides/viewer/gyro",
+      "title": "Gyro"
+    },
+    {
+      "slug": "guides/viewer/webvr",
+      "title": "WebVR"
+    },
+    {
+      "slug": "guides/viewer/controls",
+      "title": "鼠标、触控与键盘控件"
+    },
+    {
+      "slug": "guides/viewer/coordinates",
+      "title": "全景坐标事件"
+    },
+    {
+      "slug": "guides/viewer/events",
+      "title": "PanoEvents"
+    },
+    {
+      "slug": "guides/viewer/context-menu",
+      "title": "PanoContextMenu"
+    },
+    {
+      "slug": "guides/viewer/hotspot-contract",
+      "title": "共享热点约定与可序列化定义"
+    },
+    {
+      "slug": "guides/viewer/image-hotspot",
+      "title": "ImageHotspot"
+    },
+    {
+      "slug": "guides/viewer/portal-hotspot",
+      "title": "PortalHotspot"
+    },
+    {
+      "slug": "guides/viewer/graphic-hotspot",
+      "title": "GraphicHotspot"
+    },
+    {
+      "slug": "guides/viewer/hotspot-sizing",
+      "title": "热点模式与缩放行为"
+    },
+    {
+      "slug": "guides/viewer/polygon-hotspot",
+      "title": "PolygonHotspot"
+    },
+    {
+      "slug": "guides/viewer/polyline-hotspot",
+      "title": "PolylineHotspot"
+    },
+    {
+      "slug": "guides/viewer/sequence-hotspot",
+      "title": "SequenceHotspot"
+    },
+    {
+      "slug": "guides/viewer/video-hotspot",
+      "title": "VideoHotspot"
+    },
+    {
+      "slug": "guides/viewer/audio-hotspot",
+      "title": "AudioHotspot"
+    },
+    {
+      "slug": "guides/viewer/text-hotspot",
+      "title": "TextHotspot"
+    },
+    {
+      "slug": "guides/viewer/iframe-hotspot",
+      "title": "IframeHotspot"
+    },
+    {
+      "slug": "guides/viewer/callout-hotspot",
+      "title": "CalloutHotspot"
+    },
+    {
+      "slug": "guides/viewer/nextjs",
+      "title": "Next.js 与 SSR"
+    },
+    {
+      "slug": "guides/viewer/sphere-tiles",
+      "title": "球面多分辨率瓦片"
+    },
+    {
+      "slug": "guides/viewer/accessibility",
+      "title": "无障碍颜色矩阵与标签排版"
+    },
+    {
+      "slug": "guides/viewer/troubleshooting",
+      "title": "常见问题与故障排查"
+    },
+    {
+      "slug": "guides/viewer/vr-controls",
+      "title": "VR 操作按钮组"
+    },
+    {
+      "slug": "guides/viewer/vr-menu",
+      "title": "WebVRMenu"
+    },
+    {
+      "slug": "guides/viewer/vr-scene-menu",
+      "title": "WebVRSceneMenu"
+    }
+  ],
+  "packages/editor/README.md": [
+    {
+      "slug": "guides/editor/overview",
+      "title": "Editor overview"
+    },
+    {
+      "slug": "guides/editor/local-editor",
+      "title": "Local browser editor"
+    },
+    {
+      "slug": "guides/editor/embed",
+      "title": "Embed in React"
+    },
+    {
+      "slug": "guides/editor/converter-service",
+      "title": "Connect your converter service"
+    },
+    {
+      "slug": "guides/editor/customization",
+      "title": "API and customization"
+    },
+    {
+      "slug": "guides/editor/hotspot-actions",
+      "title": "Click actions and shared content"
+    },
+    {
+      "slug": "guides/editor/chroma-key",
+      "title": "Chroma key for media hotspots"
+    },
+    {
+      "slug": "guides/editor/floor-plan",
+      "title": "Floor plan"
+    },
+    {
+      "slug": "guides/editor/online-map",
+      "title": "Online map"
+    }
+  ],
+  "packages/editor/README.zh-CN.md": [
+    {
+      "slug": "guides/editor/overview",
+      "title": "Editor 概览"
+    },
+    {
+      "slug": "guides/editor/local-editor",
+      "title": "在线编辑本地项目"
+    },
+    {
+      "slug": "guides/editor/embed",
+      "title": "嵌入 React 项目"
+    },
+    {
+      "slug": "guides/editor/converter-service",
+      "title": "接入自行部署的转换器"
+    },
+    {
+      "slug": "guides/editor/customization",
+      "title": "接口与定制"
+    },
+    {
+      "slug": "guides/editor/hotspot-actions",
+      "title": "点击动作与共享内容"
+    },
+    {
+      "slug": "guides/editor/chroma-key",
+      "title": "媒体热点色键抠像"
+    },
+    {
+      "slug": "guides/editor/floor-plan",
+      "title": "平面图"
+    },
+    {
+      "slug": "guides/editor/online-map",
+      "title": "在线地图"
+    },
+    {
+      "slug": "guides/editor/blur",
+      "title": "可选的全景模糊工具"
+    }
+  ],
+  "packages/converter/README.md": [
+    {
+      "slug": "guides/converter/overview",
+      "title": "Converter overview"
+    },
+    {
+      "slug": "guides/converter/viewer",
+      "title": "pano-view"
+    },
+    {
+      "slug": "guides/converter/install",
+      "title": "Install"
+    },
+    {
+      "slug": "guides/converter/node",
+      "title": "Node.js"
+    },
+    {
+      "slug": "guides/converter/static-projects",
+      "title": "viewer.json and static projects"
+    },
+    {
+      "slug": "guides/converter/output",
+      "title": "Output and options"
+    },
+    {
+      "slug": "guides/converter/json-examples",
+      "title": "JSON examples"
+    },
+    {
+      "slug": "guides/converter/return-values",
+      "title": "API return values"
+    },
+    {
+      "slug": "guides/converter/reconstruction",
+      "title": "Reconstruction"
+    },
+    {
+      "slug": "guides/converter/fisheye",
+      "title": "Partial panoramas, GPano, and fisheye"
+    },
+    {
+      "slug": "guides/converter/cli",
+      "title": "CLI"
+    },
+    {
+      "slug": "guides/converter/troubleshooting",
+      "title": "Error codes and troubleshooting"
+    },
+    {
+      "slug": "guides/converter/migration",
+      "title": "Existing CMS data"
+    },
+    {
+      "slug": "guides/converter/upload",
+      "title": "Upload and persistence"
+    },
+    {
+      "slug": "guides/converter/frontend",
+      "title": "Frontend integration"
+    }
+  ],
+  "packages/converter/README.zh-CN.md": [
+    {
+      "slug": "guides/converter/overview",
+      "title": "Converter 概览"
+    },
+    {
+      "slug": "guides/converter/viewer",
+      "title": "pano-view"
+    },
+    {
+      "slug": "guides/converter/install",
+      "title": "安装"
+    },
+    {
+      "slug": "guides/converter/node",
+      "title": "Node.js"
+    },
+    {
+      "slug": "guides/converter/upload",
+      "title": "上传和保存数据"
+    },
+    {
+      "slug": "guides/converter/frontend",
+      "title": "前端使用"
+    },
+    {
+      "slug": "guides/converter/static-projects",
+      "title": "viewer.json 与静态项目"
+    },
+    {
+      "slug": "guides/converter/output",
+      "title": "配置和输出"
+    },
+    {
+      "slug": "guides/converter/json-examples",
+      "title": "JSON 清单示例"
+    },
+    {
+      "slug": "guides/converter/return-values",
+      "title": "API 返回值"
+    },
+    {
+      "slug": "guides/converter/reconstruction",
+      "title": "还原图片"
+    },
+    {
+      "slug": "guides/converter/fisheye",
+      "title": "局部全景、GPano 与鱼眼"
+    },
+    {
+      "slug": "guides/converter/cli",
+      "title": "命令行"
+    },
+    {
+      "slug": "guides/converter/troubleshooting",
+      "title": "错误码与故障排查"
+    },
+    {
+      "slug": "guides/converter/migration",
+      "title": "CMS 新旧资源兼容"
+    }
+  ],
+  "docs/react-360-video.md": [
+    {
+      "slug": "guides/viewer/video-integration",
+      "title": "Build a 360 video experience in React"
+    }
+  ],
+  "docs/react-360-video.zh-CN.md": [
+    {
+      "slug": "guides/viewer/video-integration",
+      "title": "在 React 中构建 360 视频体验"
+    }
+  ],
+  "docs/krpano-migration.md": [
+    {
+      "slug": "guides/viewer/krpano-migration",
+      "title": "Reuse krpano-style cube tiles in React"
+    }
+  ],
+  "docs/krpano-migration.zh-CN.md": [
+    {
+      "slug": "guides/viewer/krpano-migration",
+      "title": "在 React 中复用 krpano 风格立方体瓦片"
+    }
+  ],
+  "packages/react/docs/dialogs.md": [
+    {
+      "slug": "guides/viewer/dialog-composition",
+      "title": "Dialogs and custom overlay styling"
+    }
+  ],
+  "packages/react/docs/dialogs.zh-CN.md": [
+    {
+      "slug": "guides/viewer/dialog-composition",
+      "title": "弹窗使用与自定义样式"
+    }
+  ],
+  "packages/react/docs/geo-map.md": [
+    {
+      "slug": "guides/viewer/online-map",
+      "title": "Online scene maps"
+    }
+  ],
+  "packages/react/CHANGELOG.md": [
+    {
+      "slug": "changelog/viewer",
+      "title": "Viewer changelog"
+    }
+  ],
+  "packages/editor/CHANGELOG.md": [
+    {
+      "slug": "changelog/editor",
+      "title": "Editor changelog"
+    }
+  ],
+  "packages/converter/CHANGELOG.md": [
+    {
+      "slug": "changelog/converter",
+      "title": "Converter changelog"
+    }
+  ],
+  "docs/search-visibility.md": [
+    {
+      "retained": "Operations and search visibility maintenance"
+    }
+  ],
+  "skills/pano-view-react/references/quickstart.md": [
+    {
+      "retained": "Canonical Agent Skill instructions",
+      "slug": "guides/ai/overview"
+    }
+  ],
+  "skills/pano-view-editor/references/quickstart.md": [
+    {
+      "retained": "Canonical Agent Skill instructions",
+      "slug": "guides/ai/overview"
+    }
+  ],
+  "skills/pano-view-converter/references/quickstart.md": [
+    {
+      "retained": "Canonical Agent Skill instructions",
+      "slug": "guides/ai/overview"
+    }
+  ],
+  "skills/pano-view-project/references/quickstart.md": [
+    {
+      "retained": "Canonical Agent Skill instructions",
+      "slug": "guides/ai/overview"
+    }
+  ],
+  "apps/playground/src/guides/content.ts": [
+    {
+      "retained": "Published Playground guide routes and their original URLs",
+      "slug": "guides/get-started/playground-examples"
+    }
+  ]
+}
