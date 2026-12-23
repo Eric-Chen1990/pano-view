@@ -1,8 +1,8 @@
 import { inject } from "@vercel/analytics";
-import { captureEntrySource, trackCta, trackDemoOpened, trackInstallCopied } from "../analytics";
+import { captureEntrySource, filterAnalytics, trackCta, trackDemoOpened, trackInstallCopied } from "../analytics";
 
 captureEntrySource();
-inject({ framework: "vite" });
+inject({ framework: "vite", beforeSend: filterAnalytics });
 
 const chinese = document.documentElement.lang === "zh-CN";
 for (const box of document.querySelectorAll("[data-guide-code]")) {

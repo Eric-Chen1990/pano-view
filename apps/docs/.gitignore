@@ -1,0 +1,6 @@
+/.react-router/
+/.generated/
+/build/
+/public/search/
+/public/sitemap.xml
+/public/robots.txt

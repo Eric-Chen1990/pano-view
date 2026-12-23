@@ -25,6 +25,13 @@ on:
       - "scripts/release-check*.mjs"
       - "!**/*.md"
       - "skills/pano-view-*/references/quickstart.md"
+      - "apps/docs/**"
+      - "packages/converter/**"
+      - "docs/*.md"
+      - "README*.md"
+      - "packages/react/**/*.md"
+      - "packages/editor/**/*.md"
+      - "packages/converter/**/*.md"
 
 permissions:
   contents: read
@@ -78,6 +85,13 @@ jobs:
               "scripts/release-check*.mjs",
               "!**/*.md",
               "skills/pano-view-*/references/quickstart.md",
+              "apps/docs/**",
+              "packages/converter/**",
+              "docs/*.md",
+              "README*.md",
+              "packages/react/**/*.md",
+              "packages/editor/**/*.md",
+              "packages/converter/**/*.md",
           ]
 
           def glob_to_regex(pattern):
@@ -200,6 +214,13 @@ jobs:
       - name: Build
         if: steps.relevant.outputs.run == 'true'
         run: pnpm --filter @ericchen1990/pano-view build && pnpm --filter @ericchen1990/pano-editor build && pnpm --filter @ericchen1990/pano-view-playground build
+
+      - name: Check static documentation
+        if: steps.relevant.outputs.run == 'true'
+        run: |
+          pnpm --filter @ericchen1990/pano-converter build
+          pnpm --filter @ericchen1990/pano-view-docs typecheck
+          pnpm --filter @ericchen1990/pano-view-docs build
 
       - name: Pack check
         if: steps.relevant.outputs.run == 'true'

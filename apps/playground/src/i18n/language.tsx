@@ -20,7 +20,7 @@ const LanguageContext = createContext<PlaygroundLanguage | null>(null);
 
 function initialLocale(): PlaygroundLocale {
   const { pathname } = window.location;
-  const homeLocale = pathname === "/" ? undefined : getPlaygroundHomeLocale(pathname);
+  const homeLocale = getPlaygroundHomeLocale(pathname);
   return homeLocale ?? readPlaygroundLocale() ?? browserLocale();
 }
 

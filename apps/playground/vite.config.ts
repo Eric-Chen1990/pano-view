@@ -9,6 +9,10 @@ import { playgroundSeo } from "./seo-plugin";
 
 export default defineConfig(({ command, isPreview }) => ({
   appType: "mpa",
+  define: {
+    "process.env.PANO_PLAYGROUND_ORIGIN": JSON.stringify(process.env.PANO_PLAYGROUND_ORIGIN || ""),
+    "process.env.PANO_DOCS_ORIGIN": JSON.stringify(process.env.PANO_DOCS_ORIGIN || ""),
+  },
   build: {
     rollupOptions: {
       input: [

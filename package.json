@@ -12,6 +12,10 @@
     "typecheck": "pnpm --filter @ericchen1990/pano-view typecheck && pnpm --filter @ericchen1990/pano-editor typecheck && pnpm --filter @ericchen1990/pano-converter typecheck && pnpm --filter @ericchen1990/pano-view-playground typecheck",
     "test": "pnpm --filter @ericchen1990/pano-view test && pnpm --filter @ericchen1990/pano-editor test && pnpm --filter @ericchen1990/pano-converter test",
     "pack:check": "pnpm --filter @ericchen1990/pano-view pack:check && pnpm --filter @ericchen1990/pano-editor pack:check && pnpm --filter @ericchen1990/pano-converter pack:check",
+    "docs:prepare-packages": "pnpm --filter @ericchen1990/pano-view build && pnpm --filter @ericchen1990/pano-editor build && pnpm --filter @ericchen1990/pano-converter build",
+    "docs:dev": "pnpm docs:prepare-packages && pnpm --filter @ericchen1990/pano-view-docs dev",
+    "docs:build": "pnpm docs:prepare-packages && pnpm --filter @ericchen1990/pano-view-docs build",
+    "docs:preview": "pnpm --filter @ericchen1990/pano-view-docs preview",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm install --lockfile-only",
     "release": "pnpm build && changeset publish"

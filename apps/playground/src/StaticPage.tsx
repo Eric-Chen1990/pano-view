@@ -1,6 +1,7 @@
-import { GuideLinks } from "./components/GuideLinks";
+import { DemoDocsLink, DemoTopics, GuideLinks } from "./components/GuideLinks";
 import { LandingIntro } from "./components/LandingIntro";
 import { PageHeading } from "./components/PageHeading";
+import { demoGuides } from "../../../shared/pano-site-links.mjs";
 import { installViewer, installViewerPeers } from "./guides/examples";
 import { translateMessage, type PlaygroundLocale, type Translate } from "./i18n/locale";
 import { AI_DOC_PATHS } from "./links";
@@ -18,6 +19,7 @@ export function HomeFallback({ locale }: { locale: PlaygroundLocale }) {
         <a href={en ? chineseHome : "/"} lang={en ? "zh-CN" : "en"} hrefLang={en ? "zh-CN" : "en"} className="text-accent">{en ? "简体中文" : "English"}</a>
       </nav>
       <LandingIntro t={t} />
+      <DemoTopics locale={locale} />
       <div id="guides"><GuideLinks locale={locale} /></div>
       <section id="install" className="border-t border-line py-6">
         <h2 className="text-xl font-semibold">{t("Install package")}</h2>
@@ -37,15 +39,15 @@ export function HomeFallback({ locale }: { locale: PlaygroundLocale }) {
   );
 }
 
-export function DemoFallback({ path }: { path: keyof typeof demoContent }) {
-  const demo = demoContent[path];
+export function DemoFallback({ path }: { path: keyof typeof demoGuides }) {
+  const demo = path in demoContent ? demoContent[path as keyof typeof demoContent] : PAGE_META[path];
   return (
     <main className={shellClassName}>
       <a className="font-semibold text-accent" href="/">Pano View</a>
       <section className={`${pageSectionClassName} mt-8`}>
         <PageHeading id="demo-title" eyebrow="Playground" title={demo.title} description={demo.description} />
       </section>
-      <GuideLinks locale="en" paths={demo.guides} />
+      <DemoDocsLink locale="en" path={path} />
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { trackExampleCopied } from "../analytics";
 import { usePlaygroundLanguage } from "../i18n/language";
 import { useEffect, useState, type ComponentProps } from "react";
 import { segmentedButtonClassName } from "../ui";
@@ -39,7 +40,7 @@ function JsonSnippet({ label, blurb, url }: Omit<Snippet, "code"> & { url: strin
   return (
     <div className="min-w-0">
       {result && "code" in result ? (
-        <CodeSnippet label={label} blurb={blurb} code={result.code} language="json" />
+        <CodeSnippet label={label} blurb={blurb} code={result.code} language="json" onCopy={() => trackExampleCopied("json")} />
       ) : result ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert">{t("Could not load {label}.", { label: t(label) })}</p>
@@ -79,9 +80,9 @@ export function ExampleCode({ react, json }: {
       {showJson && json ? json.files.map((file) => "url" in file ? (
         <JsonSnippet key={file.url} {...file} />
       ) : (
-        <CodeSnippet key={file.label} label={file.label} blurb={file.blurb} code={JSON.stringify(file.value, null, 2)} language="json" />
+        <CodeSnippet key={file.label} label={file.label} blurb={file.blurb} code={JSON.stringify(file.value, null, 2)} language="json" onCopy={() => trackExampleCopied("json")} />
       )) : (
-        <CodeSnippet {...react} />
+        <CodeSnippet {...react} onCopy={() => trackExampleCopied("react")} />
       )}
     </section>
   );

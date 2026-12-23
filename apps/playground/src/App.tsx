@@ -1,4 +1,6 @@
-import { captureEntrySource } from "./analytics";
+import { demoGuides } from "../../../shared/pano-site-links.mjs";
+import { DemoDocsLink } from "./components/GuideLinks";
+import { captureEntrySource, filterAnalytics } from "./analytics";
 import { usePlaygroundLanguage } from "./i18n/language";
 import { getPlaygroundHomeLocale, getPlaygroundHomePath } from "./i18n/locale";
 import { getHomePageMeta, PAGE_META, SITE_URL } from "./page-meta";
@@ -20,12 +22,17 @@ export function App() {
       title: t(PAGE_META[path].title),
       description: t(PAGE_META[path].description),
     };
+    if (isHome) {
+      const canonical = SITE_URL + getPlaygroundHomePath(locale);
+      document.querySelector('link[rel="canonical"]')?.setAttribute("href", canonical);
+      document.querySelector('meta[property="og:url"]')?.setAttribute("content", canonical);
+      document.querySelector('meta[property="og:title"]')?.setAttribute("content", title);
+      document.querySelector('meta[property="og:description"]')?.setAttribute("content", description);
+      document.querySelector('meta[name="twitter:title"]')?.setAttribute("content", title);
+      document.querySelector('meta[name="twitter:description"]')?.setAttribute("content", description);
+    }
     document.title = title;
     document.querySelector('meta[name="description"]')?.setAttribute("content", description);
-    if (isHome) {
-      const canonical = new URL(getPlaygroundHomePath(locale), SITE_URL).href;
-      document.querySelector('link[rel="canonical"]')?.setAttribute("href", canonical);
-    }
   }, [locale, path, pathname, t]);
 
   useEffect(() => {
@@ -42,7 +49,10 @@ export function App() {
       )}>
         <Component />
       </Suspense>
-      {pathname !== "/editor" ? <Analytics /> : null}
+      {Object.hasOwn(demoGuides, path) && <nav className={`${shellClassName} py-4`} aria-label={locale === "en" ? "Documentation" : "文档"}>
+        <DemoDocsLink locale={locale} path={path as keyof typeof demoGuides} trackClicks />
+      </nav>}
+      {pathname !== "/editor" ? <Analytics beforeSend={filterAnalytics} /> : null}
     </>
   );
 }

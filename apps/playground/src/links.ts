@@ -1,3 +1,23 @@
+import { legacyGuides, publicOrigin } from "../../../shared/pano-site-links.mjs";
+import type { PlaygroundLocale } from "./i18n/locale";
+
+export const docsOrigin = process.env.PANO_DOCS_ORIGIN
+  ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN")
+  : "";
+
+export function docsPage(locale: PlaygroundLocale, path: string) {
+  return docsOrigin ? `${docsOrigin}/${locale === "en" ? "en" : "zh-cn"}/${path}` : "";
+}
+
+export function docsGuide(locale: PlaygroundLocale, slug: string) {
+  return docsPage(locale, "guides/" + slug);
+}
+
+export function legacyGuideDestination(locale: PlaygroundLocale, path: string) {
+  const slug = legacyGuides[path.split("/").at(-1) as keyof typeof legacyGuides];
+  return slug ? docsGuide(locale, slug) || path : path;
+}
+
 const GITHUB_REPO = "https://github.com/Eric-Chen1990/pano-view";
 const NPM_PACKAGE = "https://www.npmjs.com/package/@ericchen1990/pano-view";
 const AUTHOR_PROFILE = "https://github.com/Eric-Chen1990";
