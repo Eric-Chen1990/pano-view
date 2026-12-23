@@ -1,7 +1,5 @@
 # 在 React 中复用 krpano 风格立方体瓦片
 
-[English](./krpano-migration.md)
-
 Pano View 可在 React 应用中渲染现有 krpano 风格立方体瓦片金字塔。它支持这种
 输出格式，但不是 krpano 的插件、包装器、替代品或关联项目。
 

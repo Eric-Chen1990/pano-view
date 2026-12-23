@@ -97,6 +97,20 @@ export const guidePages: Readonly<Record<string, Guide>> = {
   },
 };
 
+const chineseGuideTitles: Record<string, string> = {
+  "/guides/react-360-video-player": "用 React 制作带字幕的 360° 视频播放器",
+  "/guides/krpano-tiles-in-react": "在 React 中复用 krpano 多分辨率立方体瓦片",
+};
+
 export function guidesForLocale(locale: PlaygroundLocale) {
-  return Object.entries(guidePages).filter(([, guide]) => guide.locale === locale);
+  const localized = Object.entries(guidePages).filter(([, guide]) => guide.locale === locale);
+  if (locale === "en") return localized;
+  return [
+    ...localized,
+    ...Object.entries(guidePages).filter(([, guide]) => guide.locale === "en" && !guide.alternate),
+  ];
+}
+
+export function guideTitle(locale: PlaygroundLocale, path: string, title: string) {
+  return locale === "zh-CN" ? chineseGuideTitles[path] ?? title : title;
 }

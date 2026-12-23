@@ -13,6 +13,8 @@ pnpm docs:preview
 
 The dev and local build commands first build the three workspace packages so the reference can read their public declarations, CLI help, and JSON schemas. The static files are in `apps/docs/build/client`. The local preview serves that directory and returns HTTP 404 for unknown routes.
 
+`pnpm docs:dev` serves Docs at `http://localhost:5174`. Run `pnpm dev` in another terminal for Playground at `https://localhost:5173`. Local Docs links to that Playground origin unless `PANO_DOCS_PLAYGROUND` is set. Local Playground links to the Docs origin unless `PANO_DOCS_ORIGIN` is set.
+
 For an output verified against the latest registry packages, run `pnpm --filter @ericchen1990/pano-view-docs build:published`. This command installs the three exact stable versions into a new temporary directory, checks the reference and representative examples, and builds the static site. Use `PANO_DOCS_ORIGIN` for the site's canonical HTTP(S) origin and `PANO_DOCS_PLAYGROUND` to override the linked Playground origin. A published build with a canonical origin emits indexable metadata. The static host should serve deep paths from their `index.html` and use `404.html` as its error document with status 404.
 
 Playground uses `PANO_PLAYGROUND_ORIGIN` when building its canonical URLs, sitemap, and AI references. The default is `https://www.pano-view.com`. `https://pano-view.com` and `https://pano-view-playground.vercel.app` remain compatibility redirects. Set `PANO_DOCS_ORIGIN` for the Playground build after the linked documentation address is ready. Without it, existing quickstart links and GitHub references remain available. The legacy tutorial routes stay in the output until the public migration is enabled separately.

@@ -10,5 +10,5 @@ Pano View 可在 React 应用中渲染 krpano 风格立方体瓦片金字塔。�
 | preview url | previewUrl |
 | preview striporder | previewFaceOrder |
 
-阅读[英文 krpano 迁移指南](./docs/krpano-migration.md)或[中文迁移指南](./docs/krpano-migration.zh-CN.md)。
+阅读 [krpano 迁移指南](/@lang/guides/viewer/krpano-migration)。
 Pano View 支持这种瓦片输出格式，但不是 krpano 的插件、包装器、替代品或关联项目。

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "prepare:content": "node scripts/prepare.mjs",
-    "dev": "pnpm prepare:content && react-router dev",
+    "dev": "node scripts/prepare.mjs --dev && react-router dev",
     "typecheck": "pnpm prepare:content && react-router typegen && tsc --noEmit && node scripts/check-examples.mjs",
     "build": "pnpm prepare:content && react-router build && node scripts/check-build.mjs",
     "build:published": "node scripts/build-published.mjs",

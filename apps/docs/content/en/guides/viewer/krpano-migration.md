@@ -1,7 +1,5 @@
 # Reuse krpano-style cube tiles in React
 
-[中文](./krpano-migration.zh-CN.md)
-
 Pano View renders an existing krpano-style cube-tile pyramid inside a React
 application. It supports the output format; it is not a krpano plugin, wrapper,
 replacement, or affiliated project.

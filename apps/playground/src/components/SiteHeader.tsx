@@ -3,7 +3,7 @@ import { getPlaygroundHomePath, isPlaygroundLocale, playgroundLocales } from "..
 import { useEffect, useId, useRef, useState } from "react";
 import { trackCta } from "../analytics";
 import { cn } from "../cn";
-import { HEADER_LINKS } from "../links";
+import { HEADER_LINKS, headerDocsLink } from "../links";
 import {
   matchPlaygroundRoute,
   PLAYGROUND_CATALOG_ID,
@@ -109,10 +109,39 @@ function NpmIcon() {
   );
 }
 
+function DocsIcon() {
+  return (
+    <svg aria-hidden className="size-4" fill="none" viewBox="0 0 16 16">
+      <path
+        d="M3.5 2.5h6.2L12.5 5.3V13.5H3.5V2.5Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.4"
+      />
+      <path d="M9.5 2.5V5.5H12.5" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.4" />
+      <path d="M5.5 8h5M5.5 10.5h5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 function ProjectLinks({ className }: { className?: string }) {
-  const { t } = usePlaygroundLanguage();
+  const { locale, t } = usePlaygroundLanguage();
+  const docsHref = headerDocsLink(locale);
   return (
     <nav aria-label={t("Project links")} className={cn("flex shrink-0 gap-1", className)}>
+      {docsHref ? (
+        <a
+          aria-label={t("Documentation site")}
+          className={externalLinkClassName}
+          href={docsHref}
+          onClick={() => trackCta("open_docs", docsHref)}
+        >
+          <DocsIcon />
+          <span aria-hidden className={externalLinkTooltipClassName}>
+            {t("Docs")}
+          </span>
+        </a>
+      ) : null}
       <a
         aria-label={t("GitHub repository")}
         className={externalLinkClassName}
@@ -170,6 +199,7 @@ function LanguageMenu() {
 
 export function SiteHeader() {
   const { locale, t } = usePlaygroundLanguage();
+  const docsHref = headerDocsLink(locale);
   const activeRoute = matchPlaygroundRoute(window.location.pathname);
   const activeGroupId = activeRoute.group ?? null;
   const sections = playgroundNavSections();
@@ -461,6 +491,18 @@ export function SiteHeader() {
           >
             {t("All examples")}
           </a>
+          {docsHref ? (
+            <a
+              className={cn(menuLinkClassName, "flex min-h-11 items-center text-[#75cbd3]")}
+              href={docsHref}
+              onClick={() => {
+                trackCta("open_docs", docsHref);
+                if (detailsRef.current) detailsRef.current.open = false;
+              }}
+            >
+              {t("Documentation site")}
+            </a>
+          ) : null}
           <ProjectLinks className="mt-1 border-t border-[#244047] px-2 pt-1 min-[380px]:hidden" />
         </nav>
       </details>

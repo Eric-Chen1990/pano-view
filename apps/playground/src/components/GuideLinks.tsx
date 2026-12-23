@@ -1,10 +1,10 @@
 import { demoGuides, topicEntries } from "../../../../shared/pano-site-links.mjs";
-import { docsGuide, docsOrigin, legacyGuideDestination } from "../links";
+import { docsGuide, legacyGuideDestination } from "../links";
 import { translateMessage } from "../i18n/locale";
 import { PAGE_META } from "../page-meta";
 import { trackCta, trackDemoOpened } from "../analytics";
 import type { PlaygroundLocale } from "../i18n/locale";
-import { guidePages, guidesForLocale } from "../guides/content";
+import { guidePages, guideTitle, guidesForLocale } from "../guides/content";
 
 const topicLabels = {
   react: ["React and Next.js panorama viewer", "React 与 Next.js 全景查看器"],
@@ -58,9 +58,10 @@ export function GuideLinks({ locale, paths, onOpen }: {
     <section className="border-t border-line py-6" aria-label={locale === "en" ? "Integration guides" : "接入指南"}>
       <h2 className="m-0 text-xl font-semibold">{locale === "en" ? "Integration guides" : "接入指南"}</h2>
       <ul className="mt-3 grid gap-2 pl-5">
-        {guides.map(([path, guide]) => (
-          <li key={path}><a href={legacyGuideDestination(locale, path)} hrefLang={docsOrigin ? locale : guide.locale} lang={guide.locale} onClick={() => onOpen?.(legacyGuideDestination(locale, path))} className="text-accent underline underline-offset-4">{guide.title}</a></li>
-        ))}
+        {guides.map(([path, guide]) => {
+          const href = legacyGuideDestination(locale, path);
+          return <li key={path}><a href={href} hrefLang={locale} lang={locale} onClick={() => onOpen?.(href)} className="text-accent underline underline-offset-4">{guideTitle(locale, path, guide.title)}</a></li>;
+        })}
       </ul>
     </section>
   );

@@ -1,6 +1,6 @@
 # 弹窗使用与自定义样式
 
-[English](./dialogs.md) | **简体中文** · [组件参考](../README.zh-CN.md#dom-overlay-与弹窗)
+[组件参考](../README.zh-CN.md#dom-overlay-与弹窗)
 
 本指南说明如何为热点添加图文、视频、画册和 iframe 弹窗。viewer 负责提供支持全屏的挂载位置，应用负责选择热点、内容和样式。示例使用当前 Overlay API 与可选的 `@ericchen1990/pano-view/ui` 入口。在本仓库运行 `pnpm dev`，打开 `/overlays` 可体验三种接入方式。
 

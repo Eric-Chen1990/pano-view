@@ -11,7 +11,6 @@ path layout:
 | preview url | previewUrl |
 | preview striporder | previewFaceOrder |
 
-Read the [English krpano migration guide](./docs/krpano-migration.md) or
-[中文迁移指南](./docs/krpano-migration.zh-CN.md). Pano View supports this tile
+Read the [krpano migration guide](/@lang/guides/viewer/krpano-migration). Pano View supports this tile
 output format, but is not a krpano plugin, wrapper, replacement, or affiliated
 project.
