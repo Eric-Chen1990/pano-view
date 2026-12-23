@@ -9,11 +9,16 @@ const registry = "https://registry.npmjs.org";
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const shell = process.platform === "win32";
+// pnpm run copies its own settings into npm_config_*. npm does not recognize
+// those keys and warns on every invocation.
+const npmEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)),
+);
 const directory = await mkdtemp(join(tmpdir(), "pano-docs-stable-"));
 try {
   const versions = Object.fromEntries(await Promise.all(Object.values(products).map(async ({ name }) => {
     const output = execFileSync(npm, ["view", name, "dist-tags.latest", "--json", "--registry", registry], {
-      encoding: "utf8", shell,
+      encoding: "utf8", shell, env: npmEnv,
     });
     const version = JSON.parse(output);
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected a stable version for " + name);
@@ -21,7 +26,7 @@ try {
   })));
   await writeFile(join(directory, "package.json"), JSON.stringify({ private: true, dependencies: versions }));
   execFileSync(npm, ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--registry", registry], {
-    cwd: directory, stdio: "inherit", shell,
+    cwd: directory, stdio: "inherit", shell, env: npmEnv,
   });
   const modules = join(directory, "node_modules");
   for (const [name, version] of Object.entries(versions)) {

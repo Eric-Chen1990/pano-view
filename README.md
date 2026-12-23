@@ -309,6 +309,8 @@ pnpm install
 pnpm dev
 ~~~
 
+Copy `.env.example` to `.env` when uploading Playground fixtures. Copy `apps/playground/.env.example` to `apps/playground/.env` to test commercial map providers locally.
+
 ## Validation
 
 ~~~bash

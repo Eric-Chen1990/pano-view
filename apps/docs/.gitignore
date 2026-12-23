@@ -1,5 +1,6 @@
 /.react-router/
 /.generated/
+/.vercel/
 /build/
 /public/search/
 /public/sitemap.xml
