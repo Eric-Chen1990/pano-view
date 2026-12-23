@@ -16,6 +16,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <head>
       <meta charSet="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <link rel="icon" href="/art/logo-72.webp" type="image/webp" />
       <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       <Meta />
       <Links />

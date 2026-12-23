@@ -22,7 +22,7 @@ export function localPath(language: Language, slug = "") {
 }
 
 export type Anchor = { id: string; title: string; depth: number };
-export type PageSummary = { slug: string; title: string; description: string };
+export type PageSummary = { slug: string; title: string; label: string; description: string };
 export type ArticlePage = PageSummary & {
   html: string;
   anchors: Anchor[];
@@ -30,10 +30,21 @@ export type ArticlePage = PageSummary & {
 };
 export const settings = generated.settings;
 export const navigation: Record<Language, PageSummary[]> = generated.pages;
+export const tasks = generated.tasks;
+type RelatedLink = { target: string; label: string };
+export const articleLinks: Record<Language, Record<string, { next?: RelatedLink[]; reference?: RelatedLink[] }>> =
+  generated.relatedLinks;
+
+export function taskLocation(language: Language, slug: string) {
+  for (const task of tasks[language]) {
+    const group = task.groups.find((entry) => entry.articles.includes(slug));
+    if (group) return { task, group };
+  }
+}
 
 export const copy = {
   en: {
-    sections: { guides: "Guides", api: "API reference", config: "Configuration", changelog: "Changelog" },
+    sections: { guides: "Task guides", api: "API reference", config: "Configuration", changelog: "Changelog" },
     home: "Pano View Docs",
     description: "Learn how to display 360° panoramas in React, build virtual tours, play 360° video, and convert images into multiresolution tiles.",
     search: "Search guides, components, and fields…",
@@ -41,8 +52,6 @@ export const copy = {
     keywords: ["Hotspot navigation", "PanoViewer", "project.json"],
     getStarted: "Get started",
     allGuides: "All guides",
-    browse: "Browse by package",
-    help: "Troubleshooting",
     topics: {
       react: { label: "React and Next.js", title: "Show a panorama in React", description: "Display a 2:1 image and set the initial view." },
       tiles: { label: "Panorama tiles", title: "Reuse krpano cube tiles", description: "Map an existing tile pyramid to a React viewer." },
@@ -65,7 +74,8 @@ export const copy = {
     dark: "Dark",
     close: "Close",
     noResults: "No results. Try a component name or a shorter term.",
-    searchError: "Search is temporarily unavailable. Close and reopen search to retry.",
+    searchError: "Search is temporarily unavailable.",
+    retry: "Retry search",
     loading: "Loading search…",
     copy: "Copy code",
     copied: "Copied",
@@ -74,9 +84,18 @@ export const copy = {
     notFound: "Page not found",
     versions: "Package versions",
     preview: "Workspace preview",
+    taskIndex: "Browse all tasks",
+    contents: "Documentation contents",
+    expandContents: "Browse documentation",
+    related: "Related reference",
+    next: "Next steps",
+    symbols: "Find an API symbol",
+    fields: "Find a configuration field",
+    versionsIndex: "Find a release",
+    wrap: "Wrap code",
   },
   "zh-cn": {
-    sections: { guides: "指南", api: "API 参考", config: "配置参考", changelog: "更新日志" },
+    sections: { guides: "任务指南", api: "API 参考", config: "配置参考", changelog: "更新日志" },
     home: "Pano View 文档",
     description: "学习在 React 中展示 360° 全景、制作虚拟导览、播放全景视频，并将图像转换成多分辨率瓦片。",
     search: "搜索功能、组件和配置字段…",
@@ -84,8 +103,6 @@ export const copy = {
     keywords: ["热点跳转", "PanoViewer", "project.json"],
     getStarted: "快速开始",
     allGuides: "全部指南",
-    browse: "按包浏览",
-    help: "故障排查",
     topics: {
       react: { label: "React 与 Next.js", title: "在 React 中显示全景图", description: "加载 2:1 全景图并设置初始视角。" },
       tiles: { label: "全景瓦片", title: "复用 krpano 立方体瓦片", description: "将已有的多分辨率瓦片接入 React 查看器。" },
@@ -108,7 +125,8 @@ export const copy = {
     dark: "深色",
     close: "关闭",
     noResults: "没有找到结果。试试组件名或更短的关键词。",
-    searchError: "暂时无法搜索。请关闭后重新打开搜索重试。",
+    searchError: "暂时无法搜索。",
+    retry: "重试搜索",
     loading: "正在加载搜索…",
     copy: "复制代码",
     copied: "已复制",
@@ -117,5 +135,14 @@ export const copy = {
     notFound: "找不到页面",
     versions: "包版本",
     preview: "工作区预览",
+    taskIndex: "浏览全部任务",
+    contents: "文档目录",
+    expandContents: "展开文档目录",
+    related: "相关参考",
+    next: "下一步",
+    symbols: "查找 API 符号",
+    fields: "查找配置字段",
+    versionsIndex: "查找版本",
+    wrap: "代码折行",
   },
 } as const;

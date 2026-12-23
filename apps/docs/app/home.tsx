@@ -1,23 +1,22 @@
-import { copy, localPath, navigation, type Language } from "./model";
+import { useEffect, useState } from "react";
+import { copy, localPath, tasks, type Language } from "./model";
 import { topicEntries } from "../../../shared/pano-site-links.mjs";
 import { PageMetadata } from "./seo";
 import { SearchIcon, Site } from "./site";
 
-const guides = [
-  ["guides/viewer/install", "guides/viewer/pano-viewer", "guides/viewer/tour"],
-  ["guides/editor/local-editor", "guides/editor/hotspot-actions", "guides/editor/two-scene-tour"],
-  ["guides/converter/install", "guides/converter/output", "guides/converter/fisheye"],
-] as const;
-
 export function Home({ language }: { language: Language }) {
   const message = copy[language];
+  const [shortcut, setShortcut] = useState("");
+  useEffect(() => {
+    setShortcut(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K");
+  }, []);
   return <Site language={language}>{(openSearch) => <main id="main">
     <PageMetadata language={language} title={message.home} description={message.description} />
     <section className="hero">
       <h1>{message.home}</h1>
       <p>{message.description}</p>
       <button className="hero-search" type="button" onClick={() => openSearch()}>
-        <SearchIcon /><span>{message.search}</span><kbd>⌘ K</kbd>
+        <SearchIcon /><span>{message.search}</span>{shortcut && <kbd>{shortcut}</kbd>}
       </button>
       <div className="search-examples">
         {message.try}
@@ -38,16 +37,12 @@ export function Home({ language }: { language: Language }) {
           </a>;
         })}
       </div>
-      <div className="section-heading"><h2>{message.browse}</h2>
-        <a href={localPath(language, "guides/viewer/troubleshooting")}>{message.help} →</a></div>
-      <div className="package-grid">
-        {guides.map((group, index) => <section key={group[0]}>
-          <h3>{["Viewer", "Editor", "Converter"][index]}</h3>
-          <ul>{group.map((slug) => <li key={slug}><a href={localPath(language, slug)}>
-            {navigation[language].find((page) => page.slug === slug)?.title ?? slug} <span aria-hidden="true">›</span>
-          </a></li>)}</ul>
-        </section>)}
-      </div>
+      <div className="section-heading"><h2>{message.taskIndex}</h2></div>
+      <ul className="home-task-list">
+        {tasks[language].map((task) => <li key={task.id}>
+          <a href={localPath(language, "guides#" + task.id)}>{task.title} <span aria-hidden="true">›</span></a>
+        </li>)}
+      </ul>
     </div>
   </main>}</Site>;
 }

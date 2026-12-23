@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
@@ -67,7 +67,13 @@ for (const path of paths) {
     for (const { id } of pages[path].anchors) assert.ok(html.includes('id="' + id + '"'), "Missing anchor " + path + "#" + id);
   }
 }
-await copyFile(join(site, "404", "index.html"), join(site, "404.html"));
+// A static host can serve this document at any missing URL. The /404 router
+// payload only matches its own route, so the shared error page uses plain links.
+const notFound = await readFile(join(site, "404", "index.html"), "utf8");
+await writeFile(join(site, "404.html"), notFound
+  .replace(/<header class="site-header">[\s\S]*?<\/header>/, "")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
+  .replace(/<link\b[^>]*rel="modulepreload"[^>]*>/g, ""));
 
 const oldFetch = globalThis.fetch;
 globalThis.fetch = async (url) => new Response(await readFile(join(site, new URL(url).pathname)), {
@@ -107,7 +113,7 @@ for (const [path, article] of Object.entries(pages)) {
   if (!["viewer/react-panorama", "viewer/tour", "viewer/video-quick-start", "viewer/krpano-quick-start"]
     .some((slug) => path.endsWith("/guides/" + slug))) continue;
   if (path.startsWith("/zh-cn") && /video-quick-start|krpano-quick-start/.test(path)) continue;
-  assert.match(article.html, /pnpm add @ericchen1990\/pano-view/, path);
+  assert.match(article.html.replace(/<[^>]+>/g, ""), /pnpm add @ericchen1990\/pano-view/, path);
   if (path.endsWith("/tour")) assert.ok(article.html.includes(`href="${settings.playground}/editor"`), path);
 }
 console.log("Verified " + paths.length + " pre-rendered routes.");

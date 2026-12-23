@@ -10,11 +10,13 @@ import remarkRehype from "remark-rehype";
 import raw from "rehype-raw";
 import sanitize, { defaultSchema } from "rehype-sanitize";
 import stringify from "rehype-stringify";
+import { createHighlighter } from "shiki";
 import { visit } from "unist-util-visit";
 import { playgroundPages } from "./playground.mjs";
 import { guideExamples } from "./guide-examples.mjs";
 import { legacyPlaygroundOrigin, publicOrigin, demoGuides, topicEntries } from "../../../shared/pano-site-links.mts";
 import { referencePages } from "./reference.mjs";
+import { articleLinks, guideLabels, guideTasks } from "../content/guide-tasks.mjs";
 
 const languages = ["en", "zh-cn"];
 const sections = ["guides", "api", "config", "changelog"];
@@ -42,6 +44,69 @@ for (const language of languages) {
   }
 }
 inputs.sort((a, b) => a.slug.localeCompare(b.slug, "en"));
+const guidePaths = new Map();
+const taskIds = new Set();
+for (const task of guideTasks) {
+  assert(!taskIds.has(task.id), "Duplicate task ID: " + task.id);
+  taskIds.add(task.id);
+  const groupIds = new Set();
+  for (const group of task.groups) {
+    assert(!groupIds.has(group.id), "Duplicate group ID: " + task.id + "/" + group.id);
+    groupIds.add(group.id);
+    for (const slug of group.articles) {
+      assert(!guidePaths.has(slug), "Duplicate guide assignment: " + slug);
+      guidePaths.set(slug, [task, group]);
+    }
+  }
+}
+for (const language of languages) {
+  const slugs = new Set(inputs.filter((page) => page.language === language && page.slug.startsWith("guides/"))
+    .map((page) => page.slug));
+  for (const slug of guidePaths.keys()) assert(slugs.has(slug), language + " missing guide: " + slug);
+  for (const slug of slugs) assert(guidePaths.has(slug), language + " unassigned guide: " + slug);
+}
+for (const slug of Object.keys(guideLabels)) assert(guidePaths.has(slug), "Unused guide label: " + slug);
+const tasks = Object.fromEntries(languages.map((language, locale) => [language, guideTasks.map((task) => ({
+  id: task.id, title: task.title[locale],
+  groups: task.groups.map((group) => ({ id: group.id, title: group.title[locale], articles: group.articles })),
+}))]));
+const highlighter = await createHighlighter({
+  themes: ["github-light", "github-dark"],
+  langs: ["bash", "css", "html", "javascript", "json", "jsx", "sh", "tsx", "typescript", "xml"],
+});
+const highlightLanguages = new Set(highlighter.getLoadedLanguages());
+
+function languageFromCode(code) {
+  const classNames = code.properties?.className;
+  const names = Array.isArray(classNames) ? classNames : typeof classNames === "string" ? classNames.split(/\s+/) : [];
+  return names.find((name) => String(name).startsWith("language-"))?.slice(9) ?? "";
+}
+
+function normalizeHast(node) {
+  if (node.properties?.class && !node.properties.className) {
+    node.properties.className = String(node.properties.class).split(/\s+/).filter(Boolean);
+    delete node.properties.class;
+  }
+  for (const child of node.children ?? []) normalizeHast(child);
+  return node;
+}
+
+async function highlightCode(code) {
+  const language = languageFromCode(code);
+  const lang = highlightLanguages.has(language) ? language : "text";
+  const hast = await highlighter.codeToHast(plain(code), {
+    lang,
+    themes: { light: "github-light", dark: "github-dark" },
+    defaultColor: false,
+  });
+  const highlighted = hast.children.find((node) => node.type === "element" && node.tagName === "pre")
+    ?.children.find((node) => node.type === "element" && node.tagName === "code");
+  if (!highlighted) return;
+  code.children = highlighted.children.map((child) => normalizeHast(child));
+  const classNames = new Set([...(Array.isArray(code.properties.className) ? code.properties.className : []), "highlighted"]);
+  code.properties.className = [...classNames];
+}
+
 const md = unified().use(parse).use(gfm);
 const pages = {};
 const search = Object.fromEntries(languages.map((language) => [language, []]));
@@ -137,6 +202,15 @@ for (const input of inputs) {
         div: [["className", "reference-block"]],
       },
     })
+    .use(() => async function highlight(tree) {
+      const blocks = [];
+      visit(tree, "element", (node) => {
+        if (node.tagName !== "pre") return;
+        const code = node.children.find((child) => child.type === "element" && child.tagName === "code");
+        if (code) blocks.push(code);
+      });
+      await Promise.all(blocks.map((code) => highlightCode(code)));
+    })
     .use(() => function transform(tree) {
       visit(tree, "element", (node, index, parent) => {
         if (/^h[1-6]$/.test(node.tagName) && typeof node.properties.id === "string") {
@@ -146,17 +220,30 @@ for (const input of inputs) {
           parent.children[index] = { type: "element", tagName: "div", properties: { className: ["table-scroll"] }, children: [node] };
           return index + 1;
         }
+        if (node.tagName === "pre" && parent && index !== undefined) {
+          parent.children[index] = { type: "element", tagName: "div", properties: { className: ["code-frame"] }, children: [node] };
+          return index + 1;
+        }
       });
     })
     .use(stringify);
   const html = pipeline.stringify(await pipeline.run(document));
-  const summary = { slug, title, description: description || (language === "en" ? `Read ${title} in the Pano View documentation.` : `查阅 Pano View 的「${title}」。`) };
+  const locale = languages.indexOf(language);
+  const label = guideLabels[slug]?.[locale] ?? title;
+  const guidePath = guidePaths.get(slug)?.map((entry) => entry.title[locale]);
+  const [section, product] = slug.split("/");
+  const sectionLabels = {
+    api: ["API reference", "API 参考"], config: ["Configuration", "配置参考"],
+    changelog: ["Changelog", "更新日志"],
+  };
+  const productLabel = { viewer: "Viewer", editor: "Editor", converter: "Converter" }[product];
+  const summary = { slug, title, label, description: description || (language === "en" ? `Read ${title} in the Pano View documentation.` : `查阅 Pano View 的「${title}」。`) };
   pages[url] = { ...summary, html, anchors, alternateAnchors: {} };
   navigation[language].push(summary);
   search[language].push({
-    url, id: url, title,
+    url, id: url, title: label,
     description: summary.description,
-    breadcrumbs: [slug.split("/").slice(0, 2).join(" / "), title],
+    breadcrumbs: [...(guidePath ?? [sectionLabels[section]?.[locale], productLabel].filter(Boolean)), label],
     structuredData: { headings: anchors.map(({ title, id }) => ({ content: title, id })), contents },
   });
 }
@@ -184,9 +271,13 @@ const pairedHeadings = {
     ["Edit scenes and hotspots", "编辑场景和热点"],
   ],
   "guides/viewer/react-panorama": [
+    ["Install the viewer", "安装查看器"],
     ["Display a 2:1 image", "显示一张 2:1 全景图"],
     ["Choose Always render or On demand", "选择持续渲染或按需渲染"],
     ["If the viewer appears blank", "排查白屏"],
+  ],
+  "guides/converter/cli": [
+    ["Conversion examples", "转换示例"],
   ],
 };
 for (const [slug, pairs] of Object.entries(pairedHeadings)) {
@@ -207,6 +298,21 @@ for (const [url, page] of Object.entries(pages)) {
       "Broken anchor in " + url + ": " + match[1] + "#" + match[2]);
   }
 }
+const relatedLinks = Object.fromEntries(languages.map((language) => [language,
+  Object.fromEntries(Object.entries(articleLinks).map(([slug, links]) => {
+    assert(pages[`/${language}/${slug}`], "Missing source for article links: " + slug);
+    return [slug, Object.fromEntries(Object.entries(links).map(([kind, targets]) => [kind,
+      targets.map((target) => {
+        const [path, anchor] = target.split("#");
+        const page = pages[`/${language}/${path}`];
+        assert(page, "Missing article link target: " + target);
+        const heading = anchor ? page.anchors.find(({ id }) => id === anchor) : undefined;
+        assert(!anchor || heading, "Missing article link anchor: " + target);
+        return { target, label: heading?.title ?? page.label };
+      }),
+    ]))];
+  })),
+]));
 
 await mkdir(".generated", { recursive: true });
 await mkdir("public/search", { recursive: true });
@@ -220,7 +326,13 @@ const { versions, coverage, published } = reference;
 const settings = { origin, playground, repository, versions, published };
 await writeFile(".generated/paths.json", JSON.stringify(paths));
 await writeFile(".generated/pages.json", JSON.stringify(pages));
-await writeFile(".generated/navigation.json", JSON.stringify({ pages: navigation, settings }));
+await writeFile(".generated/navigation.json", JSON.stringify({ pages: navigation, settings, tasks, relatedLinks }));
+const referenceTargets = Object.fromEntries(languages.map((language) => [language,
+  Object.entries(pages).filter(([url]) => url.startsWith(`/${language}/api/`) || url.startsWith(`/${language}/config/`))
+    .flatMap(([url, page]) => page.anchors.filter(({ depth }) => depth === 2)
+      .map(({ id, title }) => ({ url: url + "#" + encodeURIComponent(id), title, page: page.label }))),
+]));
+await writeFile(".generated/reference-targets.json", JSON.stringify(referenceTargets));
 await writeFile(".generated/coverage.json", JSON.stringify(coverage, null, 2) + "\n");
 await writeFile("public/robots.txt", origin && published
   ? "User-agent: *\nAllow: /\nSitemap: " + origin + "/sitemap.xml\n"

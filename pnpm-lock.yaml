@@ -66,6 +66,9 @@ importers:
       remark-rehype:
         specifier: ^11.1.2
         version: 11.1.2
+      shiki:
+        specifier: 4.8.2
+        version: 4.8.2
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3

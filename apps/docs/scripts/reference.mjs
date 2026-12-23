@@ -121,8 +121,9 @@ export async function referencePages(languages) {
                 (supplement || comment ? " · " + (supplement || comment).replaceAll("\n", " ") : "");
             }).join("\n");
             const sourceComment = symbol.comment ? " > " + symbol.comment.replaceAll("\n", "\n> ") : "";
-            return "## " + symbol.name + "\n\n<div class=\"reference-block\"><div>\n\n"
-              + [notes, tags, sourceComment, memberList].filter(Boolean).join("\n\n") + "\n\n</div><div>\n\n"
+            const explanation = [notes, tags, sourceComment, memberList].filter(Boolean).join("\n\n");
+            const description = explanation ? "<div>\n\n" + explanation + "\n\n</div>" : "";
+            return "## " + symbol.name + "\n\n<div class=\"reference-block\">" + description + "<div>\n\n"
               + fence("ts", usage) + "\n" + fence("ts", symbol.signatures) + "\n</div></div>";
           }),
         ].join("\n\n");
