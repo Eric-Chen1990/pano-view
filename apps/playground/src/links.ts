@@ -1,22 +1,30 @@
 import { legacyGuides, publicOrigin } from "../../../shared/pano-site-links.mjs";
 import type { PlaygroundLocale } from "./i18n/locale";
 
-export const docsOrigin = process.env.PANO_DOCS_ORIGIN
-  ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN")
-  : "";
+export function readDocsOrigin() {
+  return process.env.PANO_DOCS_ORIGIN
+    ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN")
+    : "";
+}
 
 export function docsPage(locale: PlaygroundLocale, path: string) {
-  return docsOrigin ? `${docsOrigin}/${locale === "en" ? "en" : "zh-cn"}/${path}` : "";
+  const origin = readDocsOrigin();
+  return origin ? `${origin}/${locale === "en" ? "en" : "zh-cn"}/${path}` : "";
+}
+
+export function docsHome(locale: PlaygroundLocale) {
+  const origin = readDocsOrigin();
+  return origin ? `${origin}/${locale === "en" ? "en" : "zh-cn"}` : "";
 }
 
 export function docsGuide(locale: PlaygroundLocale, slug: string) {
   return docsPage(locale, "guides/" + slug);
 }
 
-export function legacyGuideDestination(locale: PlaygroundLocale, path: string) {
-  const slug = legacyGuides[path.split("/").at(-1) as keyof typeof legacyGuides];
-  return slug ? docsGuide(locale, slug) || path : path;
-}
+const chinesePlaygroundGuides: Record<string, string> = {
+  "react-360-panorama-viewer": "/zh-cn/guides/react-360-panorama-viewer",
+  "react-360-virtual-tour": "/zh-cn/guides/react-360-virtual-tour",
+};
 
 const GITHUB_REPO = "https://github.com/Eric-Chen1990/pano-view";
 const NPM_PACKAGE = "https://www.npmjs.com/package/@ericchen1990/pano-view";
@@ -48,10 +56,30 @@ export const PROJECT_LINKS = {
   },
 } as const;
 
+export function legacyGuideDestination(locale: PlaygroundLocale, path: string) {
+  const id = path.split("/").at(-1) as keyof typeof legacyGuides;
+  const slug = legacyGuides[id];
+  if (!slug) return path;
+  const docs = docsGuide(locale, slug);
+  if (docs) return docs;
+  if (locale === "zh-CN") {
+    if (chinesePlaygroundGuides[id]) return chinesePlaygroundGuides[id];
+    if (id === "react-360-video-player") return PROJECT_LINKS.docs.videoGuideChinese;
+    if (id === "krpano-tiles-in-react") return PROJECT_LINKS.docs.krpanoGuideChinese;
+    return path;
+  }
+  return path.startsWith("/zh-cn/") ? path.replace("/zh-cn", "") : path;
+}
+
 export const HEADER_LINKS = {
   github: withUtm(GITHUB_REPO, { campaign: "site-header", content: "github" }),
   npm: withUtm(NPM_PACKAGE, { campaign: "site-header", content: "npm" }),
 } as const;
+
+export function headerDocsLink(locale: PlaygroundLocale) {
+  const href = docsHome(locale);
+  return href ? withUtm(href, { campaign: "site-header", content: "docs" }) : "";
+}
 
 export const FOOTER_LINKS = {
   author: withUtm(AUTHOR_PROFILE, { campaign: "site-footer", content: "author" }),
@@ -66,20 +94,23 @@ export const AI_DOC_PATHS = {
 export const LANDING_LINKS = {
   github: withUtm(GITHUB_REPO, { campaign: "landing-page", content: "github" }),
   npm: withUtm(NPM_PACKAGE, { campaign: "landing-page", content: "npm" }),
-  krpanoGuide: withUtm(PROJECT_LINKS.docs.krpanoGuide, {
-    campaign: "landing-page",
-    content: "krpano-guide",
-  }),
-  krpanoGuideChinese: withUtm(PROJECT_LINKS.docs.krpanoGuideChinese, {
-    campaign: "landing-page",
-    content: "krpano-guide-zh",
-  }),
-  videoGuide: withUtm(PROJECT_LINKS.docs.videoGuide, {
-    campaign: "landing-page",
-    content: "video-guide",
-  }),
-  videoGuideChinese: withUtm(PROJECT_LINKS.docs.videoGuideChinese, {
-    campaign: "landing-page",
-    content: "video-guide-zh",
-  }),
 } as const;
+
+export function landingDocsLink(locale: PlaygroundLocale) {
+  const href = docsHome(locale);
+  return href ? withUtm(href, { campaign: "landing-page", content: "docs" }) : "";
+}
+
+export function landingKrpanoGuide(locale: PlaygroundLocale) {
+  return docsGuide(locale, "viewer/krpano-migration")
+    || (locale === "zh-CN"
+      ? withUtm(PROJECT_LINKS.docs.krpanoGuideChinese, { campaign: "landing-page", content: "krpano-guide-zh" })
+      : legacyGuideDestination("en", "/guides/krpano-tiles-in-react"));
+}
+
+export function landingVideoGuide(locale: PlaygroundLocale) {
+  return docsGuide(locale, "viewer/video-quick-start")
+    || (locale === "zh-CN"
+      ? withUtm(PROJECT_LINKS.docs.videoGuideChinese, { campaign: "landing-page", content: "video-guide-zh" })
+      : legacyGuideDestination("en", "/guides/react-360-video-player"));
+}

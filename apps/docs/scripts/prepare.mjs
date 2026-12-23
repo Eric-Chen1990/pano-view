@@ -23,7 +23,11 @@ const sections = ["guides", "api", "config", "changelog"];
 const repository = "https://github.com/Eric-Chen1990/pano-view";
 const repoFiles = repository + "/blob/main/";
 const origin = process.env.PANO_DOCS_ORIGIN ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
-const playground = publicOrigin(process.env.PANO_DOCS_PLAYGROUND ?? playgroundOrigin, "PANO_DOCS_PLAYGROUND");
+const localPlaygroundOrigin = "https://localhost:5173";
+const playground = publicOrigin(
+  process.env.PANO_DOCS_PLAYGROUND ?? (process.argv.includes("--dev") ? localPlaygroundOrigin : playgroundOrigin),
+  "PANO_DOCS_PLAYGROUND",
+);
 const migration = JSON.parse(await readFile("content/migration.json", "utf8"));
 const sourceByPage = new Map();
 for (const [file, rows] of Object.entries(migration)) {

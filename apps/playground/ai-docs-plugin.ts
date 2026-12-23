@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Connect, Plugin } from "vite";
-import { guidesForLocale } from "./src/guides/content";
+import { guideTitle, guidesForLocale } from "./src/guides/content";
 import { translateMessage, type PlaygroundLocale } from "./src/i18n/locale";
 import { demoGuides, topicEntries } from "../../shared/pano-site-links.mjs";
 import { AI_DOC_PATHS, docsGuide, docsPage, legacyGuideDestination } from "./src/links";
@@ -107,7 +107,7 @@ function renderIndex(locale: PlaygroundLocale): string {
     "",
     `## ${copy.guides}`,
     "",
-    ...guidesForLocale(locale).map(([path, guide]) => link(guide.title, new URL(legacyGuideDestination(locale, path), SITE_URL).href, guide.description)),
+    ...guidesForLocale(locale).map(([path, guide]) => link(guideTitle(locale, path, guide.title), new URL(legacyGuideDestination(locale, path), SITE_URL).href, guide.description)),
     "",
     ...topicEntries.flatMap(({ slug }) => {
       const url = docsGuide(locale, slug);

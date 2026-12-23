@@ -1,7 +1,5 @@
 # Build a 360 video experience in React
 
-[中文](./react-360-video.zh-CN.md)
-
 PanoVideo maps a 2:1 equirectangular video to the panorama sphere. It includes
 an optional playback bar with seeking, volume, speed, quality selection,
 captions, and fullscreen. Try it in the [360 video

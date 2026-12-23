@@ -1,6 +1,6 @@
 # Dialogs and custom overlay styling
 
-**English** | [简体中文](./dialogs.zh-CN.md) · [Component reference](../README.md#dom-overlays-and-dialogs)
+[Component reference](../README.md#dom-overlays-and-dialogs)
 
 This guide covers hotspot dialogs with text/images, video, galleries and iframes. The viewer owns the fullscreen-safe mount point; your application owns the selected hotspot, dialog content and styling. The examples use the current Overlay API and the optional `@ericchen1990/pano-view/ui` entry. Run `pnpm dev` in this repository and open `/overlays` to try the three integration styles.
 

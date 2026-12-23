@@ -273,7 +273,10 @@ Pano View 支持这种瓦片输出格式，但不是 krpano 的插件、包装�
 ~~~bash
 pnpm install
 pnpm dev
+pnpm docs:dev
 ~~~
+
+Playground 运行在 `https://localhost:5173`，文档站运行在 `http://localhost:5174`。需要在本地示例和本地指南之间跳转时，同时启动这两个服务。如果默认地址与本地服务不一致，可用 `PANO_DOCS_ORIGIN` 和 `PANO_DOCS_PLAYGROUND` 覆盖互链 origin。
 
 上传 Playground 静态资源时，将 `.env.example` 复制为 `.env`。本地测试商业地图底图时，将 `apps/playground/.env.example` 复制为 `apps/playground/.env`。
 

@@ -6,7 +6,7 @@ import { trackCta, trackDemoOpened, trackInstallCopied } from "../../analytics";
 import { installViewer, installViewerPeers } from "../../guides/examples";
 import { DemoTopics, GuideLinks } from "../GuideLinks";
 import { LandingIntro } from "../LandingIntro";
-import { docsGuide, LANDING_LINKS, legacyGuideDestination } from "../../links";
+import { LANDING_LINKS, landingDocsLink, landingKrpanoGuide, landingVideoGuide } from "../../links";
 import {
   cardClassName,
   monoLabelClassName,
@@ -46,10 +46,9 @@ const featuredDemos = [
 
 export function LandingPage() {
   const { locale, t } = usePlaygroundLanguage();
-  const englishTiles = legacyGuideDestination("en", "/guides/krpano-tiles-in-react");
-  const chineseTiles = docsGuide("zh-CN", "viewer/krpano-migration") || LANDING_LINKS.krpanoGuideChinese;
-  const englishVideo = legacyGuideDestination("en", "/guides/react-360-video-player");
-  const chineseVideo = docsGuide("zh-CN", "viewer/video-quick-start") || LANDING_LINKS.videoGuideChinese;
+  const krpanoGuide = landingKrpanoGuide(locale);
+  const videoGuide = landingVideoGuide(locale);
+  const docsLink = landingDocsLink(locale);
   const catalogRef = useRef<HTMLElement>(null);
   const catalogHash = `#${PLAYGROUND_CATALOG_ID}`;
 
@@ -168,23 +167,11 @@ export function LandingPage() {
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-3 text-sm">
             <a
               className="text-[#75cbd3]"
-              href={englishTiles} hrefLang="en"
+              href={krpanoGuide}
               onClick={() =>
-                trackCta("open_integration_guide", englishTiles)
+                trackCta("open_integration_guide", krpanoGuide)
               }
-            >{t("Read the English migration guide →")}</a>
-            <a
-              className="text-[#75cbd3]"
-              href={chineseTiles} hrefLang="zh-CN"
-              onClick={() =>
-                trackCta(
-                  "read_krpano_guide_zh",
-                  chineseTiles,
-                )
-              }
-            >
-              阅读中文迁移指南 →
-            </a>
+            >{t("Read the migration guide →")}</a>
           </div>
         </div>
       </section>
@@ -233,20 +220,16 @@ export function LandingPage() {
             href={LANDING_LINKS.npm}
             onClick={() => trackCta("open_npm", LANDING_LINKS.npm)}
           >{t("npm package →")}</a>
+          {docsLink ? <a
+            href={docsLink}
+            onClick={() => trackCta("open_docs", docsLink)}
+          >{t("Documentation site →")}</a> : null}
           <a
-            href={englishVideo} hrefLang="en"
+            href={videoGuide}
             onClick={() =>
-              trackCta("open_integration_guide", englishVideo)
+              trackCta("open_integration_guide", videoGuide)
             }
-          >{t("English 360 video guide →")}</a>
-          <a
-            href={chineseVideo} hrefLang="zh-CN"
-            onClick={() =>
-              trackCta("read_video_guide_zh", chineseVideo)
-            }
-          >
-            中文 360 视频指南 →
-          </a>
+          >{t("360 video guide →")}</a>
         </div>
       </section>
 

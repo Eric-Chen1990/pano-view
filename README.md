@@ -307,7 +307,10 @@ component changes are visible without a package rebuild.
 ~~~bash
 pnpm install
 pnpm dev
+pnpm docs:dev
 ~~~
+
+Playground runs at `https://localhost:5173`. The documentation site runs at `http://localhost:5174`. Start both when you need to move between the local demo pages and the local guides. Override the linked origins with `PANO_DOCS_ORIGIN` and `PANO_DOCS_PLAYGROUND` when the defaults do not match your local servers.
 
 Copy `.env.example` to `.env` when uploading Playground fixtures. Copy `apps/playground/.env.example` to `apps/playground/.env` to test commercial map providers locally.
 
