@@ -1,9 +1,9 @@
 import type { Translate } from "./i18n/locale";
 import { homeDescription, homeTitle } from "./public-content";
 
-import { legacyPlaygroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mjs";
+import { playgroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mjs";
 
-export const SITE_URL = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || legacyPlaygroundOrigin, "PANO_PLAYGROUND_ORIGIN");
+export const SITE_URL = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || playgroundOrigin, "PANO_PLAYGROUND_ORIGIN");
 
 export function getHomePageMeta(t: Translate) {
   return {

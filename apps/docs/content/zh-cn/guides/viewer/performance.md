@@ -34,4 +34,4 @@ import "@ericchen1990/pano-view/styles.css";
 
 低端设备（内存不超过 4GB，或逻辑核心不超过 4）在自动内存预算下缩小瓦片预取，并限制同时解码的像素与每帧新提交的纹理字节。显式内存、并发和 `dpr` 配置保持不变。
 
-[打开 Playground 性能监视器示例](https://pano-view-playground.vercel.app/performance)。
+[打开 Playground 性能监视器示例](https://www.pano-view.com/performance)。

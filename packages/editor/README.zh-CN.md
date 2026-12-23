@@ -1,6 +1,6 @@
 # @ericchen1990/pano-editor
 
-[搭建和编辑双场景全景导览](https://pano-view-playground.vercel.app/zh-cn/guides/react-360-virtual-tour) · [AI 快速入门（英文）](https://pano-view-playground.vercel.app/ai-docs/editor.md)
+[搭建和编辑双场景全景导览](https://www.pano-view.com/zh-cn/guides/react-360-virtual-tour) · [AI 快速入门（英文）](https://www.pano-view.com/ai-docs/editor.md)
 
 可嵌入的 React 漫游编辑器，支持场景、初始视角、热点和场景跳转，以及平面图与在线地图。可读取 v1 和 v2 工程，统一保存为 `schemaVersion: 2`。使用支持 v2 的 `loadPanoProject` 加载，再交给 `PanoPlayer` 或组合式组件播放。
 
@@ -256,4 +256,4 @@ const customActions = [{
 
 从 `@ericchen1990/pano-view/blur-editor` 导入 `PanoBlurEditor`，加载 `@ericchen1990/pano-view/blur-editor/styles.css`，再为有编辑权限的用户传入 `blurRegionEditor={PanoBlurEditor}`。场景设置中的「模糊区域」可框选、涂抹、调整强度和笔刷直径。右键点击已绘制区域可打开删除菜单，确认后可通过项目撤销恢复。
 
-区域随 `onSave`、项目 JSON 和项目包保存在 `scenes[].blurRegions`。播放器实时显示模糊，项目包仍包含原始素材。可在 [Playground 演示](https://pano-view-playground.vercel.app/blur) 切换两种接入方式。
+区域随 `onSave`、项目 JSON 和项目包保存在 `scenes[].blurRegions`。播放器实时显示模糊，项目包仍包含原始素材。可在 [Playground 演示](https://www.pano-view.com/blur) 切换两种接入方式。

@@ -397,7 +397,7 @@ const project = await loadPanoProject("/tour/project.json", {
 
 `PanoDataError` 提供稳定 `code`：`INVALID_OPTIONS`、`FETCH_FAILED`、`HTTP_ERROR`、`INVALID_JSON`、`INVALID_CONFIG`、`UNSUPPORTED_SCHEMA_VERSION`、`UNSUPPORTED_PROJECTION`、`INVALID_PROJECT`、`INVALID_REFERENCE`、`ABORTED`；HTTP 错误带 `status`，项目错误尽可能带 `sceneId` 和 `field`。加载成功仅代表配置就绪，纹理就绪仍由 `onSceneReady` 等回调表示。
 
-完整静态示例见 playground 的 `/project` 页面和[示例 project.json](https://pano-view-playground.vercel.app/fixtures/projects/tour/project.json)。`/map` 在该漫游上展示平面图 overlay。
+完整静态示例见 playground 的 `/project` 页面和[示例 project.json](https://www.pano-view.com/fixtures/projects/tour/project.json)。`/map` 在该漫游上展示平面图 overlay。
 
 ## 校验 AI 生成的配置
 

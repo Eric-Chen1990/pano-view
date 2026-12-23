@@ -28,4 +28,4 @@ target. Split view never shows the handle.
 
 `renderHotspots(scene)` mounts one set of hotspots, projected into both panes in split view. Viewer overlays, dialogs, and hotspot actions are shared. An embedded iframe has a separate document in each pane. When the viewer enters WebVR, the active pair's `before` source fills the view. Exiting restores the comparison.
 
-[Open the Playground comparison example](https://pano-view-playground.vercel.app/compare).
+[Open the Playground comparison example](https://www.pano-view.com/compare).

@@ -116,4 +116,4 @@ until both incoming images can be drawn. `onSceneReady(id)` reports when the
 pair first appears, and `onSceneError({ sceneId, side, error })` reports a load
 failure. The viewer offers a retry for the requested pair.
 
-[Open the Playground flat image comparison](https://pano-view-playground.vercel.app/planar-compare).
+[Open the Playground flat image comparison](https://www.pano-view.com/planar-compare).

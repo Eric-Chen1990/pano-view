@@ -16,4 +16,4 @@ npx skills add Eric-Chen1990/pano-view --skill pano-view-react
 
 安装时可选择你使用的编程 Agent。每个技能都附带可离线查看的快速入门。以 Codex 为例，可以说「用 `$pano-view-react` 在这个 Next.js 应用里显示我的 2:1 全景图」。
 
-支持直接读取文档的工具可以使用 [中文 AI 文档索引](https://pano-view-playground.vercel.app/llms.zh-CN.txt) 或 [四份快速入门合辑（英文）](https://pano-view-playground.vercel.app/llms-full.txt)。
+支持直接读取文档的工具可以使用 [中文 AI 文档索引](https://www.pano-view.com/llms.zh-CN.txt) 或 [四份快速入门合辑（英文）](https://www.pano-view.com/llms-full.txt)。

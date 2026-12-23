@@ -36,4 +36,4 @@ Snow accepts an optional `sizeRange={[min, max]}` for the flake size in Three.js
 
 Set `enabled={false}` or `intensity={0}` to turn off the effect. The component also honors the system's reduced-motion preference. For tours, update the component props from `Scenes.onSceneReady`. The outgoing scene snapshot includes its current weather, and the newly active scene uses the updated props. The particles cover the full panorama, so enable them on scenes where precipitation should be visible.
 
-Try all nine presets in the [weather Playground](https://pano-view-playground.vercel.app/weather).
+Try all nine presets in the [weather Playground](https://www.pano-view.com/weather).

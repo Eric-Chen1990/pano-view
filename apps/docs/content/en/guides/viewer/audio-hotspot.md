@@ -71,4 +71,4 @@ The optional fields also work in an audio hotspot in `project.json`
 (`"spatialAudio": true, "soundDistance": 3`) and in the tour editor.
 Omitting `spatialAudio` keeps the original stereo behaviour. Playback falls
 back to stereo panning if HRTF is unavailable, or ordinary audio if Web Audio
-is unavailable. Try the [Directional 3D Sound example](https://pano-view-playground.vercel.app/directional-3d-sound).
+is unavailable. Try the [Directional 3D Sound example](https://www.pano-view.com/directional-3d-sound).

@@ -2,11 +2,11 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-[Display a 360° panorama in React](https://pano-view-playground.vercel.app/guides/react-360-panorama-viewer) · [AI quickstart](https://pano-view-playground.vercel.app/ai-docs/react.md)
+[Display a 360° panorama in React](https://www.pano-view.com/guides/react-360-panorama-viewer) · [AI quickstart](https://www.pano-view.com/ai-docs/react.md)
 
 Composable React components for equirectangular and krpano-style multiresolution panorama viewers.
 
-Try the components in the [live playground](https://pano-view-playground.vercel.app/?utm_source=github&utm_medium=readme&utm_campaign=package-readme&utm_content=playground).
+Try the components in the [live playground](https://www.pano-view.com/?utm_source=github&utm_medium=readme&utm_campaign=package-readme&utm_content=playground).
 
 ## Contents
 
@@ -537,7 +537,7 @@ Hotspot mapping covers images, SVG image URLs, audio source arrays, video poster
 
 `PanoDataError` exposes stable codes: `INVALID_OPTIONS`, `FETCH_FAILED`, `HTTP_ERROR`, `INVALID_JSON`, `INVALID_CONFIG`, `UNSUPPORTED_SCHEMA_VERSION`, `UNSUPPORTED_PROJECTION`, `INVALID_PROJECT`, `INVALID_REFERENCE`, `ABORTED`. HTTP errors carry `status`; project errors include `sceneId` and `field` where available. Successful loading means metadata is ready, not that textures have loaded; use `onSceneReady` for render readiness.
 
-See the `/project` playground route and its [sample project.json](https://pano-view-playground.vercel.app/fixtures/projects/tour/project.json) for a complete static example. `/map` shows the floor-plan overlay on that tour.
+See the `/project` playground route and its [sample project.json](https://www.pano-view.com/fixtures/projects/tour/project.json) for a complete static example. `/map` shows the floor-plan overlay on that tour.
 
 ### Validate JSON authored by an agent
 
@@ -886,7 +886,7 @@ until both incoming images can be drawn. `onSceneReady(id)` reports when the
 pair first appears, and `onSceneError({ sceneId, side, error })` reports a load
 failure. The viewer offers a retry for the requested pair.
 
-[Open the Playground flat image comparison](https://pano-view-playground.vercel.app/planar-compare).
+[Open the Playground flat image comparison](https://www.pano-view.com/planar-compare).
 
 ## Exported components
 
@@ -953,7 +953,7 @@ Store display blur in `project.json` under `scenes[].blurRegions`. `ProjectScene
 
 Import `PanoBlurEditor` from `@ericchen1990/pano-view/blur-editor` and its `blur-editor/styles.css` separately. Mount it inside `PanoOverlay`, pass the scene ID, viewer ref, source calibration and the same region list you give the panorama, then update that list in `onChange`. The host owns edit access and persistence. In `PanoEditor`, pass `blurRegionEditor={PanoBlurEditor}` to expose the editing tools through the existing project workflow.
 
-The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows both integrations. Preview images and tiles remain original assets. Project packages include those assets.
+The [Playground blur demo](https://www.pano-view.com/blur) shows both integrations. Preview images and tiles remain original assets. Project packages include those assets.
 
 ## Classroom annotations
 
@@ -1953,7 +1953,7 @@ target. Split view never shows the handle.
 
 `renderHotspots(scene)` mounts one set of hotspots, projected into both panes in split view. Viewer overlays, dialogs, and hotspot actions are shared. An embedded iframe has a separate document in each pane. When the viewer enters WebVR, the active pair's `before` source fills the view. Exiting restores the comparison.
 
-[Open the Playground comparison example](https://pano-view-playground.vercel.app/compare).
+[Open the Playground comparison example](https://www.pano-view.com/compare).
 
 ## Scene Loading Progress
 
@@ -2048,7 +2048,7 @@ To compare the first visible frame with the sharp frame, create a `createPanoQua
 
 On a constrained device (at most 4 GB of memory, or at most four logical cores) the automatic memory budget narrows tile prefetch and limits in-flight decode pixels and the newly committed texture bytes in one frame. Explicit memory, concurrency, and `dpr` settings stay as given.
 
-[Open the Playground performance example](https://pano-view-playground.vercel.app/performance).
+[Open the Playground performance example](https://www.pano-view.com/performance).
 
 ## Scenes
 
@@ -2538,7 +2538,7 @@ The optional `PanoFilterControls` accepts preview URLs keyed by preset in
 styling the panel with `--pano-filter-*` CSS variables. Pass
 `showPreviewModes={false}` and place `PanoFilterPreviewModes` near the viewer
 if you want the preview actions beside the panorama. Try the
-[Playground filter demo](https://pano-view-playground.vercel.app/filters).
+[Playground filter demo](https://www.pano-view.com/filters).
 
 ### Real-time color adjustments
 
@@ -2626,7 +2626,7 @@ Snow accepts an optional `sizeRange={[min, max]}` for the flake size in Three.js
 
 Set `enabled={false}` or `intensity={0}` to turn off the effect. The component also honors the system's reduced-motion preference. For tours, update the component props from `Scenes.onSceneReady`. The outgoing scene snapshot includes its current weather, and the newly active scene uses the updated props. The particles cover the full panorama, so enable them on scenes where precipitation should be visible.
 
-Try all nine presets in the [weather Playground](https://pano-view-playground.vercel.app/weather).
+Try all nine presets in the [weather Playground](https://www.pano-view.com/weather).
 
 ## PanoSun
 
@@ -2662,7 +2662,7 @@ import { PanoSun, PanoViewer, Sphere } from "@ericchen1990/pano-view";
 
 Set the light and flare styles independently. Use `PANO_SUN_LIGHT_STYLES` and `PANO_SUN_FLARE_STYLES` to populate a picker. Each explicitly selected flare style uses an RGB approximation of wavelength-dependent reflections and chromatic aberration, with color varying across individual ghosts. Pass `color` for a single tint across the flare. Omitting `flareStyle` or passing an unrecognized style uses the original round flare with a single tint. Set `flare={0}` to hide it.
 
-In the [sunlight Playground](https://pano-view-playground.vercel.app/sun), **Edit sun** opens a single panel and preserves the current view. Drag the center marker to move the sun, or enable **Click panorama to place sun** for click-to-place and a disc outline. Use **Show original** to compare the effect with the photo. Select **Done** to apply the changes and copy the generated props. For a tour, update the sun props in `Scenes.onSceneReady`. Use `enabled` or `intensity` to control visibility when the photographed sky contains occluders. Shadows and reflections come from the source panorama.
+In the [sunlight Playground](https://www.pano-view.com/sun), **Edit sun** opens a single panel and preserves the current view. Drag the center marker to move the sun, or enable **Click panorama to place sun** for click-to-place and a disc outline. Use **Show original** to compare the effect with the photo. Select **Done** to apply the changes and copy the generated props. For a tour, update the sun props in `Scenes.onSceneReady`. Use `enabled` or `intensity` to control visibility when the photographed sky contains occluders. Shadows and reflections come from the source panorama.
 
 ## PanoGrid
 
@@ -2692,7 +2692,7 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
 | `levelCorrection` | — | Optional `{ pitch, roll }` matching a leveled panorama source |
 | `radius` | shared panorama radius | World-space shell radius |
 
-Sphere lines follow viewer yaw/pitch (yaw `0` looks forward). Cube lines reuse the same face transforms as `Tile`. Try both projections in the [grid Playground](https://pano-view-playground.vercel.app/grid).
+Sphere lines follow viewer yaw/pitch (yaw `0` looks forward). Cube lines reuse the same face transforms as `Tile`. Try both projections in the [grid Playground](https://www.pano-view.com/grid).
 
 ## BackgroundAudio
 
@@ -3845,7 +3845,7 @@ lifecycles deterministic.
 
 Set `chromaKey={{ color: "#00B140", threshold: 0.12, smoothing: 0.08 }}` on an image or video hotspot to make the selected background color transparent. The same `chromaKey` object is available on image and video definitions in project schema v1. The color is a six-digit sRGB HEX value. Threshold and smoothing range from 0 to 1 and default to 0.12 and 0.08. Threshold controls the range made transparent. Smoothing controls the width of the transition, with 0 giving a hard edge.
 
-The effect runs in WebGL and WebGPU on rectangular and four-corner hotspots, including video posters. Image and poster hit testing follows the visible pixels. Playing video uses rectangular hit testing. The optional `ChromaKeyColorSampler` in `@ericchen1990/pano-view/ui` accepts `src`, `kind`, optional `crossOrigin`, and `onPick(color)`. Remote media must allow cross-origin texture access and pixel sampling. Try the controls in the [Playground](https://pano-view-playground.vercel.app/chroma-key).
+The effect runs in WebGL and WebGPU on rectangular and four-corner hotspots, including video posters. Image and poster hit testing follows the visible pixels. Playing video uses rectangular hit testing. The optional `ChromaKeyColorSampler` in `@ericchen1990/pano-view/ui` accepts `src`, `kind`, optional `crossOrigin`, and `onPick(color)`. Remote media must allow cross-origin texture access and pixel sampling. Try the controls in the [Playground](https://www.pano-view.com/chroma-key).
 
 ## AudioHotspot
 
@@ -3920,7 +3920,7 @@ The optional fields also work in an audio hotspot in `project.json`
 (`"spatialAudio": true, "soundDistance": 3`) and in the tour editor.
 Omitting `spatialAudio` keeps the original stereo behaviour. Playback falls
 back to stereo panning if HRTF is unavailable, or ordinary audio if Web Audio
-is unavailable. Try the [Directional 3D Sound example](https://pano-view-playground.vercel.app/directional-3d-sound).
+is unavailable. Try the [Directional 3D Sound example](https://www.pano-view.com/directional-3d-sound).
 
 ## TextHotspot
 

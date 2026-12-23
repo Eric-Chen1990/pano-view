@@ -11,7 +11,23 @@ export const demoGuides = {
   "/immersive-tour": "viewer/static-projects", "/editor": "editor/two-scene-tour", "/blur": "viewer/blur",
   "/annotations": "viewer/annotations", "/screenshot": "viewer/pano-viewer", "/grid": "viewer/grid", "/performance": "viewer/performance",
 } as const;
+export const playgroundOrigin = "https://www.pano-view.com";
+export const apexPlaygroundOrigin = "https://pano-view.com";
 export const legacyPlaygroundOrigin = "https://pano-view-playground.vercel.app";
+
+const playgroundOrigins = new Set([playgroundOrigin, apexPlaygroundOrigin, legacyPlaygroundOrigin]);
+
+export function rewritePlaygroundUrl(url: string, playground: string) {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!playgroundOrigins.has(target.origin)) return url;
+  if (target.searchParams.get("utm_source") === "github") target.search = "";
+  return playground + target.pathname + target.search + target.hash;
+}
 
 export const legacyGuides = {
   "react-360-panorama-viewer": "viewer/react-panorama",

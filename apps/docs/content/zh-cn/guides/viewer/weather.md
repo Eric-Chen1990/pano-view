@@ -36,4 +36,4 @@ import { PanoViewer, PanoWeather, Sphere } from "@ericchen1990/pano-view";
 
 设置 `enabled={false}` 或 `intensity={0}` 可关闭效果。组件也遵循系统的减少动态效果偏好。多场景项目可通过 `Scenes.onSceneReady` 更新天气属性，离场快照会保留当时的天气，新场景采用更新后的属性。粒子覆盖整个全景，适合按室内外场景控制开关。
 
-在 [天气 Playground](https://pano-view-playground.vercel.app/weather) 体验九种预设。
+在 [天气 Playground](https://www.pano-view.com/weather) 体验九种预设。

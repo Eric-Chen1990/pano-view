@@ -26,4 +26,4 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
 | `levelCorrection` | — | 可选 `{ pitch, roll }`，与做过水平校正的全景源保持一致 |
 | `radius` | 共享全景半径 | 世界空间壳体半径 |
 
-球面线条跟随查看器的 yaw/pitch（yaw `0` 为正前方）。六面体线条复用与 `Tile` 相同的面变换。可在 [网格 Playground](https://pano-view-playground.vercel.app/grid) 试用两种投影。
+球面线条跟随查看器的 yaw/pitch（yaw `0` 为正前方）。六面体线条复用与 `Tile` 相同的面变换。可在 [网格 Playground](https://www.pano-view.com/grid) 试用两种投影。

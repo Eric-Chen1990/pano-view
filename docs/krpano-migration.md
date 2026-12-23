@@ -6,7 +6,7 @@ Pano View renders an existing krpano-style cube-tile pyramid inside a React
 application. It supports the output format; it is not a krpano plugin, wrapper,
 replacement, or affiliated project.
 
-Open the [tile-enabled Playground](https://pano-view-playground.vercel.app/hotspots?utm_source=github&utm_medium=docs&utm_campaign=krpano-migration&utm_content=tile-demo)
+Open the [tile-enabled Playground](https://www.pano-view.com/hotspots?utm_source=github&utm_medium=docs&utm_campaign=krpano-migration&utm_content=tile-demo)
 to inspect a working scene.
 
 ## Map the XML values directly

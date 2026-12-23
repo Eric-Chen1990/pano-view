@@ -1,6 +1,6 @@
 # 用编辑器制作双场景导览
 
-在桌面浏览器打开[编辑器演示](https://pano-view-playground.vercel.app/editor)。下载并解压示例工程 ZIP，打开解压后的工程根目录。保留工程文件和 `panoramas/` 下各个资源目录的相对位置。
+在桌面浏览器打开[编辑器演示](https://www.pano-view.com/editor)。下载并解压示例工程 ZIP，打开解压后的工程根目录。保留工程文件和 `panoramas/` 下各个资源目录的相对位置。
 
 ## 连接入口和大厅
 

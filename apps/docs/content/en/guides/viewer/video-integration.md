@@ -5,7 +5,7 @@
 PanoVideo maps a 2:1 equirectangular video to the panorama sphere. It includes
 an optional playback bar with seeking, volume, speed, quality selection,
 captions, and fullscreen. Try it in the [360 video
-Playground](https://pano-view-playground.vercel.app/video?utm_source=github&utm_medium=docs&utm_campaign=react-360-video&utm_content=video-demo).
+Playground](https://www.pano-view.com/video?utm_source=github&utm_medium=docs&utm_campaign=react-360-video&utm_content=video-demo).
 
 ## Start with inline, muted playback
 

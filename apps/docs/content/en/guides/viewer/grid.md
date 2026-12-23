@@ -26,4 +26,4 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
 | `levelCorrection` | — | Optional `{ pitch, roll }` matching a leveled panorama source |
 | `radius` | shared panorama radius | World-space shell radius |
 
-Sphere lines follow viewer yaw/pitch (yaw `0` looks forward). Cube lines reuse the same face transforms as `Tile`. Try both projections in the [grid Playground](https://pano-view-playground.vercel.app/grid).
+Sphere lines follow viewer yaw/pitch (yaw `0` looks forward). Cube lines reuse the same face transforms as `Tile`. Try both projections in the [grid Playground](https://www.pano-view.com/grid).

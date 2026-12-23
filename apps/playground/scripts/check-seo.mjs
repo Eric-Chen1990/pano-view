@@ -3,11 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { demoGuides, legacyGuides, legacyPlaygroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mts";
+import { demoGuides, legacyGuides, playgroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mts";
 
 const app = fileURLToPath(new URL("../", import.meta.url));
 const dist = process.env.PANO_SEO_DIST ? resolve(process.env.PANO_SEO_DIST) : join(app, "dist");
-const origin = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || legacyPlaygroundOrigin, "PANO_PLAYGROUND_ORIGIN");
+const origin = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || playgroundOrigin, "PANO_PLAYGROUND_ORIGIN");
 const docsOrigin = process.env.PANO_DOCS_ORIGIN
   ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
 const read = (file) => readFileSync(join(dist, file), "utf8");

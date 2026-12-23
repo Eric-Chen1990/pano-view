@@ -6,4 +6,4 @@
 
 把 MP4、海报和 WebVTT 字幕放到稳定路径。给播放器容器设置明确高度。测试 iOS 和 Android 的首触播放，带声音的自动播放可能受浏览器限制。跨域时检查 CORS 和 MIME 类型。拖动 MP4 进度条时，确认托管方对有效 Range 请求返回 `206 Partial Content`。
 
-可在 [Playground 视频示例](https://pano-view-playground.vercel.app/video)试用控制项。
+可在 [Playground 视频示例](https://www.pano-view.com/video)试用控制项。

@@ -4,7 +4,7 @@ An embeddable React tour editor for scenes, all nine pano-view hotspot types, in
 
 [简体中文](./README.zh-CN.md)
 
-[Build and edit a two-scene virtual tour](https://pano-view-playground.vercel.app/guides/react-360-virtual-tour) · [AI quickstart](https://pano-view-playground.vercel.app/ai-docs/editor.md)
+[Build and edit a two-scene virtual tour](https://www.pano-view.com/guides/react-360-virtual-tour) · [AI quickstart](https://www.pano-view.com/ai-docs/editor.md)
 
 ## Local browser editor
 

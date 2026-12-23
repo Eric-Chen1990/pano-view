@@ -14,7 +14,7 @@ import { createHighlighter } from "shiki";
 import { visit } from "unist-util-visit";
 import { playgroundPages } from "./playground.mjs";
 import { guideExamples } from "./guide-examples.mjs";
-import { legacyPlaygroundOrigin, publicOrigin, demoGuides, topicEntries } from "../../../shared/pano-site-links.mts";
+import { playgroundOrigin, publicOrigin, rewritePlaygroundUrl, demoGuides, topicEntries } from "../../../shared/pano-site-links.mts";
 import { referencePages } from "./reference.mjs";
 import { articleLinks, guideLabels, guideTasks } from "../content/guide-tasks.mjs";
 
@@ -23,7 +23,7 @@ const sections = ["guides", "api", "config", "changelog"];
 const repository = "https://github.com/Eric-Chen1990/pano-view";
 const repoFiles = repository + "/blob/main/";
 const origin = process.env.PANO_DOCS_ORIGIN ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
-const playground = publicOrigin(process.env.PANO_DOCS_PLAYGROUND ?? legacyPlaygroundOrigin, "PANO_DOCS_PLAYGROUND");
+const playground = publicOrigin(process.env.PANO_DOCS_PLAYGROUND ?? playgroundOrigin, "PANO_DOCS_PLAYGROUND");
 const migration = JSON.parse(await readFile("content/migration.json", "utf8"));
 const sourceByPage = new Map();
 for (const [file, rows] of Object.entries(migration)) {
@@ -171,12 +171,7 @@ for (const input of inputs) {
   };
   visit(document, (node) => {
     if (["link", "image", "definition"].includes(node.type)) {
-      node.url = navigate(node.url);
-      if (node.url.startsWith(legacyPlaygroundOrigin + "/")) {
-        const target = new URL(node.url);
-        if (target.searchParams.get("utm_source") === "github") target.search = "";
-        node.url = playground + target.pathname + target.search + target.hash;
-      }
+      node.url = rewritePlaygroundUrl(navigate(node.url), playground);
     }
     if (node.type === "heading") {
       const text = plain(node);
