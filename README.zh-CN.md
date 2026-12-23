@@ -5,12 +5,12 @@
 Pano View 提供用于全景图像与 360 视频的 React 查看器、编辑器和 Node.js 转换器。
 宿主应用通过 React 组件构建全景体验，并管理界面、控件、路由与数据。
 
-在[在线 Playground](https://pano-view-playground.vercel.app/?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=playground) 中试用热点、场景过渡、
+在[在线 Playground](https://www.pano-view.com/?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=playground) 中试用热点、场景过渡、
 360 视频、WebXR、滤镜与立方体瓦片场景。
 
 ## Playground 学习路径
 
-初次接入可先[在 React 中显示第一张 360° 全景图](https://pano-view-playground.vercel.app/zh-cn/guides/react-360-panorama-viewer)，或[用 JSON 搭建双场景全景导览](https://pano-view-playground.vercel.app/zh-cn/guides/react-360-virtual-tour)。
+初次接入可先[在 React 中显示第一张 360° 全景图](https://www.pano-view.com/zh-cn/guides/react-360-panorama-viewer)，或[用 JSON 搭建双场景全景导览](https://www.pano-view.com/zh-cn/guides/react-360-virtual-tour)。
 
 从 `/basics` 的 Sphere / Tile 加载开始，再学习 `/controls` 的视角控制及 `/hotspots` 的九类可编辑热点预设。专题示例包括 `/scene-transitions`、`/scene-menu`、`/map`、`/overlays`、`/context-menu`、`/video`、`/background-audio` 和 `/filters`。沉浸式能力分为 `/webvr`（VR 基础）、`/vr-scene-menu`（菜单配置）和 `/spatial-controls`（媒体、模型与滚动）。最后查看 `/project`（静态 JSON 漫游）、`/immersive-tour`（运行时集成）或 `/editor`（漫游编辑）。Playground 首页列出全部示例入口。
 
@@ -64,7 +64,7 @@ npx skills add Eric-Chen1990/pano-view --skill pano-view-react
 
 安装时可选择你使用的编程 Agent。每个技能都附带可离线查看的快速入门。以 Codex 为例，可以说「用 `$pano-view-react` 在这个 Next.js 应用里显示我的 2:1 全景图」。
 
-支持直接读取文档的工具可以使用 [中文 AI 文档索引](https://pano-view-playground.vercel.app/llms.zh-CN.txt) 或 [四份快速入门合辑（英文）](https://pano-view-playground.vercel.app/llms-full.txt)。
+支持直接读取文档的工具可以使用 [中文 AI 文档索引](https://www.pano-view.com/llms.zh-CN.txt) 或 [四份快速入门合辑（英文）](https://www.pano-view.com/llms-full.txt)。
 
 ## 数据来源与选型
 
@@ -209,7 +209,7 @@ export function TourVideo() {
 }
 ~~~
 
-多档画质、字幕与自定义控件见[360 视频指南](./docs/react-360-video.zh-CN.md)与 [PanoVideo 参考](./packages/react/README.zh-CN.md#panovideo)。可在 [Playground](https://pano-view-playground.vercel.app/video?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=video) 中试用。
+多档画质、字幕与自定义控件见[360 视频指南](./docs/react-360-video.zh-CN.md)与 [PanoVideo 参考](./packages/react/README.zh-CN.md#panovideo)。可在 [Playground](https://www.pano-view.com/video?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=video) 中试用。
 
 ### 多场景
 
@@ -240,7 +240,7 @@ export function Tour() {
 }
 ~~~
 
-场景字段、过渡预设与热点见 [Scenes 参考](./packages/react/README.zh-CN.md#scenes)。[场景过渡 Playground](https://pano-view-playground.vercel.app/scene-transitions?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=scenes) 运行的是同一组件。
+场景字段、过渡预设与热点见 [Scenes 参考](./packages/react/README.zh-CN.md#scenes)。[场景过渡 Playground](https://www.pano-view.com/scene-transitions?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=scenes) 运行的是同一组件。
 
 ## 复用既有 krpano 瓦片输出
 

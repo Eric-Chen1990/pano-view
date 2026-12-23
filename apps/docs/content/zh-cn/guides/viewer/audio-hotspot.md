@@ -39,4 +39,4 @@ import { AudioHotspot } from "@ericchen1990/pano-view";
 
 为每个音频热点单独管理 `playing`，访客就能独立播放或暂停该声源。
 
-编辑器和 `project.json` 的音频热点均可配置这两个字段（`"spatialAudio": true, "soundDistance": 3`）。省略 `spatialAudio` 时沿用立体声定位。HRTF 不可用时降级为立体声定位，Web Audio 不可用时尝试普通音频播放。可体验 [Directional 3D Sound 示例](https://pano-view-playground.vercel.app/directional-3d-sound)。
+编辑器和 `project.json` 的音频热点均可配置这两个字段（`"spatialAudio": true, "soundDistance": 3`）。省略 `spatialAudio` 时沿用立体声定位。HRTF 不可用时降级为立体声定位，Web Audio 不可用时尝试普通音频播放。可体验 [Directional 3D Sound 示例](https://www.pano-view.com/directional-3d-sound)。

@@ -25,4 +25,4 @@
 
 `renderHotspots(scene)` 挂载一套共享热点，在完整双画面的两格各投影一次。操作、浮层和弹窗共用。内嵌 iframe 在两格各有独立文档。进入 WebVR 时整窗显示当前组的 `before` 来源，退出后恢复对比。
 
-[打开 Playground 对比示例](https://pano-view-playground.vercel.app/compare)。
+[打开 Playground 对比示例](https://www.pano-view.com/compare)。

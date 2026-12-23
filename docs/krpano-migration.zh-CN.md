@@ -5,7 +5,7 @@
 Pano View 可在 React 应用中渲染现有 krpano 风格立方体瓦片金字塔。它支持这种
 输出格式，但不是 krpano 的插件、包装器、替代品或关联项目。
 
-打开[支持瓦片的 Playground](https://pano-view-playground.vercel.app/hotspots?utm_source=github&utm_medium=docs&utm_campaign=krpano-migration&utm_content=tile-demo)
+打开[支持瓦片的 Playground](https://www.pano-view.com/hotspots?utm_source=github&utm_medium=docs&utm_campaign=krpano-migration&utm_content=tile-demo)
 查看可运行场景。
 
 ## 直接映射 XML 中的值

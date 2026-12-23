@@ -1,6 +1,6 @@
 # Build a two-scene tour in the editor
 
-Open the [editor demo](https://pano-view-playground.vercel.app/editor). In a desktop browser, download the sample project ZIP, extract it, and open the extracted project root. Keep the project file and its `panoramas/` subfolders together.
+Open the [editor demo](https://www.pano-view.com/editor). In a desktop browser, download the sample project ZIP, extract it, and open the extracted project root. Keep the project file and its `panoramas/` subfolders together.
 
 ## Connect entrance to hall
 

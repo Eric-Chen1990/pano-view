@@ -1,6 +1,6 @@
 # Search and AI discovery
 
-Production property: `https://pano-view-playground.vercel.app/`. The main conversion is an SDK trial: opening a live demo, copying installation commands, or reading integration documentation.
+Production property: `https://www.pano-view.com/`. `https://pano-view.com/` and `https://pano-view-playground.vercel.app/` permanently redirect to the matching path on the primary host. The main conversion is an SDK trial: opening a live demo, copying installation commands, or reading integration documentation.
 
 ## Release checks
 
@@ -34,7 +34,7 @@ Compare the closest two complete 28-day periods in Search Console for non-brand 
 
 Update the existing three.js, DEV and krpano posts with relevant links, and use these as drafts for the two X posts. Update the GitHub repository description to “Open-source React 360° panorama viewer, virtual tour editor, and Node.js tile converter.”
 
-- Display a 2:1 panorama in React with `PanoViewer` and `Sphere`. The example covers the preview path, container height, and the Next.js client boundary. [Guide](https://pano-view-playground.vercel.app/guides/react-360-panorama-viewer?utm_source=x&utm_medium=social&utm_campaign=react-panorama-guide)
-- A React virtual tour can run from a static `project.json`. This example loads two scenes, links them with a clickable hotspot, and validates the JSON with `pano-validate`. [Guide](https://pano-view-playground.vercel.app/guides/react-360-virtual-tour?utm_source=x&utm_medium=social&utm_campaign=react-virtual-tour-guide)
+- Display a 2:1 panorama in React with `PanoViewer` and `Sphere`. The example covers the preview path, container height, and the Next.js client boundary. [Guide](https://www.pano-view.com/guides/react-360-panorama-viewer?utm_source=x&utm_medium=social&utm_campaign=react-panorama-guide)
+- A React virtual tour can run from a static `project.json`. This example loads two scenes, links them with a clickable hotspot, and validates the JSON with `pano-validate`. [Guide](https://www.pano-view.com/guides/react-360-virtual-tour?utm_source=x&utm_medium=social&utm_campaign=react-virtual-tour-guide)
 
 For coding agents, run `npx skills add Eric-Chen1990/pano-view --list` and check that all four skills are discovered. Check for the public repository in Context7 before submitting it, then look up the viewer, project, editor and converter docs and confirm the returned examples use published APIs.

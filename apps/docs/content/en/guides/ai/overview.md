@@ -16,4 +16,4 @@ npx skills add Eric-Chen1990/pano-view --skill pano-view-react
 
 The installer lets you select your coding agent. Each skill includes a local quickstart. In Codex, for example, ask “Use `$pano-view-react` to display my 2:1 panorama in this Next.js app.”
 
-For tools that read documentation directly, use the [AI documentation index](https://pano-view-playground.vercel.app/llms.txt) or [all four quickstarts in one file](https://pano-view-playground.vercel.app/llms-full.txt).
+For tools that read documentation directly, use the [AI documentation index](https://www.pano-view.com/llms.txt) or [all four quickstarts in one file](https://www.pano-view.com/llms-full.txt).

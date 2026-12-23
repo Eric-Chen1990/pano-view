@@ -104,7 +104,7 @@ The optional `PanoFilterControls` accepts preview URLs keyed by preset in
 styling the panel with `--pano-filter-*` CSS variables. Pass
 `showPreviewModes={false}` and place `PanoFilterPreviewModes` near the viewer
 if you want the preview actions beside the panorama. Try the
-[Playground filter demo](https://pano-view-playground.vercel.app/filters).
+[Playground filter demo](https://www.pano-view.com/filters).
 
 ## Real-time color adjustments
 

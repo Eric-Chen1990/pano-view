@@ -87,7 +87,7 @@ export function FilterExample() {
 
 `compare` 在查看器内显示可拖动的分割线，左侧为未调色的全景，右侧为最终效果。两侧共用同一视角和视频帧。进入 VR 时暂停分割，退出后恢复。使用 `PanoCompare` 比较两份全景源时，以该组件的分割线为准。
 
-可选的 `PanoFilterControls` 支持通过 `thumbnails` 按预设 ID 提供预览图，通过 `translate` 本地化文案，以及通过 `className` 和 `--pano-filter-*` CSS 变量定制外观。可通过 `showPreviewModes={false}` 隐藏面板内的预览按钮，再将 `PanoFilterPreviewModes` 放在查看器旁边。查看 [Playground 创意滤镜](https://pano-view-playground.vercel.app/filters)。
+可选的 `PanoFilterControls` 支持通过 `thumbnails` 按预设 ID 提供预览图，通过 `translate` 本地化文案，以及通过 `className` 和 `--pano-filter-*` CSS 变量定制外观。可通过 `showPreviewModes={false}` 隐藏面板内的预览按钮，再将 `PanoFilterPreviewModes` 放在查看器旁边。查看 [Playground 创意滤镜](https://www.pano-view.com/filters)。
 
 ## 实时调色
 

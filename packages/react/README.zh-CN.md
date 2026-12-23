@@ -2,11 +2,11 @@
 
 [English](./README.md) | **简体中文**
 
-[在 React 中显示 360° 全景图](https://pano-view-playground.vercel.app/zh-cn/guides/react-360-panorama-viewer) · [AI 快速入门（英文）](https://pano-view-playground.vercel.app/ai-docs/react.md)
+[在 React 中显示 360° 全景图](https://www.pano-view.com/zh-cn/guides/react-360-panorama-viewer) · [AI 快速入门（英文）](https://www.pano-view.com/ai-docs/react.md)
 
 用于等距圆柱（equirectangular）与 krpano 风格多分辨率全景查看器的可组合 React 组件。
 
-在[在线 playground](https://pano-view-playground.vercel.app/?utm_source=github&utm_medium=readme&utm_campaign=package-readme&utm_content=playground) 中试用这些组件。
+在[在线 playground](https://www.pano-view.com/?utm_source=github&utm_medium=readme&utm_campaign=package-readme&utm_content=playground) 中试用这些组件。
 
 ## 目录
 
@@ -533,7 +533,7 @@ const project = await loadPanoProject("/tour/project.json", {
 
 `PanoDataError` 提供稳定 `code`：`INVALID_OPTIONS`、`FETCH_FAILED`、`HTTP_ERROR`、`INVALID_JSON`、`INVALID_CONFIG`、`UNSUPPORTED_SCHEMA_VERSION`、`UNSUPPORTED_PROJECTION`、`INVALID_PROJECT`、`INVALID_REFERENCE`、`ABORTED`；HTTP 错误带 `status`，项目错误尽可能带 `sceneId` 和 `field`。加载成功仅代表配置就绪，纹理就绪仍由 `onSceneReady` 等回调表示。
 
-完整静态示例见 playground 的 `/project` 页面和[示例 project.json](https://pano-view-playground.vercel.app/fixtures/projects/tour/project.json)。`/map` 在该漫游上展示平面图 overlay。
+完整静态示例见 playground 的 `/project` 页面和[示例 project.json](https://www.pano-view.com/fixtures/projects/tour/project.json)。`/map` 在该漫游上展示平面图 overlay。
 
 ### 校验 AI 生成的配置
 
@@ -841,7 +841,7 @@ import "@ericchen1990/pano-view/styles.css";
 由 `onSceneReady(id)` 通知显示成功。加载失败时触发
 `onSceneError({ sceneId, side, error })`，并提供重试。
 
-[打开 Playground 平面图片对比示例](https://pano-view-playground.vercel.app/planar-compare)。
+[打开 Playground 平面图片对比示例](https://www.pano-view.com/planar-compare)。
 
 ## 导出组件
 
@@ -1802,7 +1802,7 @@ MAKE PANO (MULTIRES) 文件夹布局常为 `tiles/%s/l%l/%v/l%l_%s_%v_%h.jpg`，
 
 `renderHotspots(scene)` 挂载一套共享热点，在完整双画面的两格各投影一次。操作、浮层和弹窗共用。内嵌 iframe 在两格各有独立文档。进入 WebVR 时整窗显示当前组的 `before` 来源，退出后恢复对比。
 
-[打开 Playground 对比示例](https://pano-view-playground.vercel.app/compare)。
+[打开 Playground 对比示例](https://www.pano-view.com/compare)。
 
 ## 场景加载进度
 
@@ -1897,7 +1897,7 @@ import "@ericchen1990/pano-view/styles.css";
 
 低端设备（内存不超过 4GB，或逻辑核心不超过 4）在自动内存预算下缩小瓦片预取，并限制同时解码的像素与每帧新提交的纹理字节。显式内存、并发和 `dpr` 配置保持不变。
 
-[打开 Playground 性能监视器示例](https://pano-view-playground.vercel.app/performance)。
+[打开 Playground 性能监视器示例](https://www.pano-view.com/performance)。
 
 ## Scenes
 
@@ -2268,7 +2268,7 @@ export function FilterExample() {
 
 `compare` 在查看器内显示可拖动的分割线，左侧为未调色的全景，右侧为最终效果。两侧共用同一视角和视频帧。进入 VR 时暂停分割，退出后恢复。使用 `PanoCompare` 比较两份全景源时，以该组件的分割线为准。
 
-可选的 `PanoFilterControls` 支持通过 `thumbnails` 按预设 ID 提供预览图，通过 `translate` 本地化文案，以及通过 `className` 和 `--pano-filter-*` CSS 变量定制外观。可通过 `showPreviewModes={false}` 隐藏面板内的预览按钮，再将 `PanoFilterPreviewModes` 放在查看器旁边。查看 [Playground 创意滤镜](https://pano-view-playground.vercel.app/filters)。
+可选的 `PanoFilterControls` 支持通过 `thumbnails` 按预设 ID 提供预览图，通过 `translate` 本地化文案，以及通过 `className` 和 `--pano-filter-*` CSS 变量定制外观。可通过 `showPreviewModes={false}` 隐藏面板内的预览按钮，再将 `PanoFilterPreviewModes` 放在查看器旁边。查看 [Playground 创意滤镜](https://www.pano-view.com/filters)。
 
 ### 实时调色
 
@@ -2348,7 +2348,7 @@ import { PanoViewer, PanoWeather, Sphere } from "@ericchen1990/pano-view";
 
 设置 `enabled={false}` 或 `intensity={0}` 可关闭效果。组件也遵循系统的减少动态效果偏好。多场景项目可通过 `Scenes.onSceneReady` 更新天气属性，离场快照会保留当时的天气，新场景采用更新后的属性。粒子覆盖整个全景，适合按室内外场景控制开关。
 
-在 [天气 Playground](https://pano-view-playground.vercel.app/weather) 体验九种预设。
+在 [天气 Playground](https://www.pano-view.com/weather) 体验九种预设。
 
 ## PanoSun
 
@@ -2384,7 +2384,7 @@ import { PanoSun, PanoViewer, Sphere } from "@ericchen1990/pano-view";
 
 两组样式可独立搭配。可用 `PANO_SUN_LIGHT_STYLES` 和 `PANO_SUN_FLARE_STYLES` 构建选择器。显式选择镜头光斑样式时，会用 RGB 三个波段近似不同波长下的反射与色差，让单个光斑内部也有渐变和分色边缘，可传入 `color` 统一着色。省略 `flareStyle` 或使用无法识别的样式时，会显示原来的单色圆形光斑。设置 `flare={0}` 可隐藏镜头光斑。
 
-在 [太阳光效 Playground](https://pano-view-playground.vercel.app/sun) 选择「编辑太阳」会打开一套编辑面板，并保留当前视角。拖动中心标记即可移动太阳，也可以勾选「点击画面放置太阳」，点击画面放置并用日轮轮廓对齐。用「显示原图」对比效果，选择「完成」应用设置，再复制生成的参数。多场景项目可在 `Scenes.onSceneReady` 更新太阳参数。照片中的遮挡可通过 `enabled` 或 `intensity` 控制，阴影和反光来自全景源。
+在 [太阳光效 Playground](https://www.pano-view.com/sun) 选择「编辑太阳」会打开一套编辑面板，并保留当前视角。拖动中心标记即可移动太阳，也可以勾选「点击画面放置太阳」，点击画面放置并用日轮轮廓对齐。用「显示原图」对比效果，选择「完成」应用设置，再复制生成的参数。多场景项目可在 `Scenes.onSceneReady` 更新太阳参数。照片中的遮挡可通过 `enabled` 或 `intensity` 控制，阴影和反光来自全景源。
 
 ## PanoGrid
 
@@ -2414,7 +2414,7 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
 | `levelCorrection` | — | 可选 `{ pitch, roll }`，与做过水平校正的全景源保持一致 |
 | `radius` | 共享全景半径 | 世界空间壳体半径 |
 
-球面线条跟随查看器的 yaw/pitch（yaw `0` 为正前方）。六面体线条复用与 `Tile` 相同的面变换。可在 [网格 Playground](https://pano-view-playground.vercel.app/grid) 试用两种投影。
+球面线条跟随查看器的 yaw/pitch（yaw `0` 为正前方）。六面体线条复用与 `Tile` 相同的面变换。可在 [网格 Playground](https://www.pano-view.com/grid) 试用两种投影。
 
 ## BackgroundAudio
 
@@ -3286,7 +3286,7 @@ import { VideoHotspot } from "@ericchen1990/pano-view";
 
 在图片或视频热点上设置 `chromaKey={{ color: "#00B140", threshold: 0.12, smoothing: 0.08 }}`，可将选中的背景色变为透明。项目 schema v1 中的图片与视频热点定义也接受同样的 `chromaKey` 对象。颜色使用六位 sRGB HEX 值。阈值和平滑度的范围是 0–1，默认分别为 0.12 和 0.08。阈值控制透明范围，平滑度控制过渡宽度，设为 0 时边缘为硬切。
 
-WebGL 和 WebGPU 都支持矩形热点、四角热点和视频封面的抠像。图片和封面按可见像素响应指针，播放中的视频按矩形响应指针。`@ericchen1990/pano-view/ui` 提供 `ChromaKeyColorSampler`，可传入 `src`、`kind`、可选 `crossOrigin` 和 `onPick(color)`。远程素材需允许跨域读取纹理及像素。可在 [Playground](https://pano-view-playground.vercel.app/chroma-key) 试用。
+WebGL 和 WebGPU 都支持矩形热点、四角热点和视频封面的抠像。图片和封面按可见像素响应指针，播放中的视频按矩形响应指针。`@ericchen1990/pano-view/ui` 提供 `ChromaKeyColorSampler`，可传入 `src`、`kind`、可选 `crossOrigin` 和 `onPick(color)`。远程素材需允许跨域读取纹理及像素。可在 [Playground](https://www.pano-view.com/chroma-key) 试用。
 
 ## AudioHotspot
 
@@ -3329,7 +3329,7 @@ import { AudioHotspot } from "@ericchen1990/pano-view";
 
 为每个音频热点单独管理 `playing`，访客就能独立播放或暂停该声源。
 
-编辑器和 `project.json` 的音频热点均可配置这两个字段（`"spatialAudio": true, "soundDistance": 3`）。省略 `spatialAudio` 时沿用立体声定位。HRTF 不可用时降级为立体声定位，Web Audio 不可用时尝试普通音频播放。可体验 [Directional 3D Sound 示例](https://pano-view-playground.vercel.app/directional-3d-sound)。
+编辑器和 `project.json` 的音频热点均可配置这两个字段（`"spatialAudio": true, "soundDistance": 3`）。省略 `spatialAudio` 时沿用立体声定位。HRTF 不可用时降级为立体声定位，Web Audio 不可用时尝试普通音频播放。可体验 [Directional 3D Sound 示例](https://www.pano-view.com/directional-3d-sound)。
 
 ## TextHotspot
 

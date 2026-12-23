@@ -4,7 +4,7 @@
 
 PanoVideo 会把 2:1 等距圆柱视频映射到全景球面。它提供可选播放控制条，包括进度、
 音量、速度、清晰度、字幕和全屏。可在[360 视频
-Playground](https://pano-view-playground.vercel.app/video?utm_source=github&utm_medium=docs&utm_campaign=react-360-video&utm_content=video-demo)
+Playground](https://www.pano-view.com/video?utm_source=github&utm_medium=docs&utm_campaign=react-360-video&utm_content=video-demo)
 中试用。
 
 ## 从静音内联播放开始

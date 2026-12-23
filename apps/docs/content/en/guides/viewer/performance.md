@@ -34,4 +34,4 @@ To compare the first visible frame with the sharp frame, create a `createPanoQua
 
 On a constrained device (at most 4 GB of memory, or at most four logical cores) the automatic memory budget narrows tile prefetch and limits in-flight decode pixels and the newly committed texture bytes in one frame. Explicit memory, concurrency, and `dpr` settings stay as given.
 
-[Open the Playground performance example](https://pano-view-playground.vercel.app/performance).
+[Open the Playground performance example](https://www.pano-view.com/performance).

@@ -98,4 +98,4 @@ import "@ericchen1990/pano-view/styles.css";
 由 `onSceneReady(id)` 通知显示成功。加载失败时触发
 `onSceneError({ sceneId, side, error })`，并提供重试。
 
-[打开 Playground 平面图片对比示例](https://pano-view-playground.vercel.app/planar-compare)。
+[打开 Playground 平面图片对比示例](https://www.pano-view.com/planar-compare)。

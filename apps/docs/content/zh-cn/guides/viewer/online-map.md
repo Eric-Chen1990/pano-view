@@ -67,4 +67,4 @@ export function Tour({ project }: { project: LoadedPanoProject }) {
 
 将手工定位写入 `positions.wgs84`、`positions.gcj02` 或 `positions.bd09`。地图优先使用保存的同坐标系位置。高德可将 WGS84 或 BD-09 转为 GCJ-02，百度可将 WGS84 或 GCJ-02 转为 BD-09。缺少位置且无法转换时不显示该点。编辑器中可选择已有点位并补充当前底图位置。
 
-[Playground 在线地图](https://pano-view-playground.vercel.app/geo-map)可用于验证。商业底图本地测试使用 `VITE_GEO_GOOGLE_KEY`、`VITE_GEO_AMAP_KEY`、`VITE_GEO_AMAP_SERVICE_HOST` 和 `VITE_GEO_BAIDU_AK`。
+[Playground 在线地图](https://www.pano-view.com/geo-map)可用于验证。商业底图本地测试使用 `VITE_GEO_GOOGLE_KEY`、`VITE_GEO_AMAP_KEY`、`VITE_GEO_AMAP_SERVICE_HOST` 和 `VITE_GEO_BAIDU_AK`。

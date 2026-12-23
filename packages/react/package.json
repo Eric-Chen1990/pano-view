@@ -28,7 +28,7 @@
   "bugs": {
     "url": "https://github.com/Eric-Chen1990/pano-view/issues"
   },
-  "homepage": "https://pano-view-playground.vercel.app/",
+  "homepage": "https://www.pano-view.com/",
   "sideEffects": [
     "*.css"
   ],

@@ -397,7 +397,7 @@ Hotspot mapping covers images, SVG image URLs, audio source arrays, video poster
 
 `PanoDataError` exposes stable codes: `INVALID_OPTIONS`, `FETCH_FAILED`, `HTTP_ERROR`, `INVALID_JSON`, `INVALID_CONFIG`, `UNSUPPORTED_SCHEMA_VERSION`, `UNSUPPORTED_PROJECTION`, `INVALID_PROJECT`, `INVALID_REFERENCE`, `ABORTED`. HTTP errors carry `status`; project errors include `sceneId` and `field` where available. Successful loading means metadata is ready, not that textures have loaded; use `onSceneReady` for render readiness.
 
-See the `/project` playground route and its [sample project.json](https://pano-view-playground.vercel.app/fixtures/projects/tour/project.json) for a complete static example. `/map` shows the floor-plan overlay on that tour.
+See the `/project` playground route and its [sample project.json](https://www.pano-view.com/fixtures/projects/tour/project.json) for a complete static example. `/map` shows the floor-plan overlay on that tour.
 
 ## Validate JSON authored by an agent
 

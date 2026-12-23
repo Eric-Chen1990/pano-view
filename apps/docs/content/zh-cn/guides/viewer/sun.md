@@ -32,4 +32,4 @@ import { PanoSun, PanoViewer, Sphere } from "@ericchen1990/pano-view";
 
 两组样式可独立搭配。可用 `PANO_SUN_LIGHT_STYLES` 和 `PANO_SUN_FLARE_STYLES` 构建选择器。显式选择镜头光斑样式时，会用 RGB 三个波段近似不同波长下的反射与色差，让单个光斑内部也有渐变和分色边缘，可传入 `color` 统一着色。省略 `flareStyle` 或使用无法识别的样式时，会显示原来的单色圆形光斑。设置 `flare={0}` 可隐藏镜头光斑。
 
-在 [太阳光效 Playground](https://pano-view-playground.vercel.app/sun) 选择「编辑太阳」会打开一套编辑面板，并保留当前视角。拖动中心标记即可移动太阳，也可以勾选「点击画面放置太阳」，点击画面放置并用日轮轮廓对齐。用「显示原图」对比效果，选择「完成」应用设置，再复制生成的参数。多场景项目可在 `Scenes.onSceneReady` 更新太阳参数。照片中的遮挡可通过 `enabled` 或 `intensity` 控制，阴影和反光来自全景源。
+在 [太阳光效 Playground](https://www.pano-view.com/sun) 选择「编辑太阳」会打开一套编辑面板，并保留当前视角。拖动中心标记即可移动太阳，也可以勾选「点击画面放置太阳」，点击画面放置并用日轮轮廓对齐。用「显示原图」对比效果，选择「完成」应用设置，再复制生成的参数。多场景项目可在 `Scenes.onSceneReady` 更新太阳参数。照片中的遮挡可通过 `enabled` 或 `intensity` 控制，阴影和反光来自全景源。

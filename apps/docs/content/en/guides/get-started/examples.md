@@ -78,7 +78,7 @@ export function TourVideo() {
 
 Variants, captions, and custom controls are in the [360 video
 guide](./docs/react-360-video.md) and the [PanoVideo
-reference](./packages/react/README.md#panovideo). Try it in the [playground](https://pano-view-playground.vercel.app/video?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=video).
+reference](./packages/react/README.md#panovideo). Try it in the [playground](https://www.pano-view.com/video?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=video).
 
 ## Multiple scenes
 
@@ -113,5 +113,5 @@ export function Tour() {
 
 Scene props, transition presets, and hotspots are in the [Scenes
 reference](./packages/react/README.md#scenes). The [scene transition
-playground](https://pano-view-playground.vercel.app/scene-transitions?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=scenes)
+playground](https://www.pano-view.com/scene-transitions?utm_source=github&utm_medium=readme&utm_campaign=repository&utm_content=scenes)
 runs the same component.

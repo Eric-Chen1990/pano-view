@@ -4,4 +4,4 @@ Store display blur in `project.json` under `scenes[].blurRegions`. `ProjectScene
 
 Import `PanoBlurEditor` from `@ericchen1990/pano-view/blur-editor` and its `blur-editor/styles.css` separately. Mount it inside `PanoOverlay`, pass the scene ID, viewer ref, source calibration and the same region list you give the panorama, then update that list in `onChange`. The host owns edit access and persistence. In `PanoEditor`, pass `blurRegionEditor={PanoBlurEditor}` to expose the editing tools through the existing project workflow.
 
-The [Playground blur demo](https://pano-view-playground.vercel.app/blur) shows both integrations. Preview images and tiles remain original assets. Project packages include those assets.
+The [Playground blur demo](https://www.pano-view.com/blur) shows both integrations. Preview images and tiles remain original assets. Project packages include those assets.
