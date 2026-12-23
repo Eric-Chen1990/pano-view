@@ -1,4 +1,6 @@
-# 命令行
+# 用 Converter 命令行生成全景瓦片
+
+用 `pano-convert` 将 2:1 全景图转换为查看器可读取的多级立方体或球面瓦片。先按[安装指南](/@lang/guides/converter/install)准备环境，再运行下方转换示例并检查[输出文件与选项](/@lang/guides/converter/output)。
 
 在项目中安装后，用你的包管理器运行：
 

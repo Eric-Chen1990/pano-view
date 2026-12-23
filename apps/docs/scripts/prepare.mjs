@@ -13,20 +13,15 @@ import stringify from "rehype-stringify";
 import { visit } from "unist-util-visit";
 import { playgroundPages } from "./playground.mjs";
 import { guideExamples } from "./guide-examples.mjs";
+import { legacyPlaygroundOrigin, publicOrigin, demoGuides, topicEntries } from "../../../shared/pano-site-links.mts";
 import { referencePages } from "./reference.mjs";
 
 const languages = ["en", "zh-cn"];
 const sections = ["guides", "api", "config", "changelog"];
 const repository = "https://github.com/Eric-Chen1990/pano-view";
 const repoFiles = repository + "/blob/main/";
-const normalizeOrigin = (input, name) => {
-  const url = new URL(input);
-  assert(["https:", "http:"].includes(url.protocol) && url.pathname === "/" && !url.search && !url.hash,
-    name + " must be an HTTP(S) origin");
-  return url.origin;
-};
-const origin = process.env.PANO_DOCS_ORIGIN ? normalizeOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
-const playground = normalizeOrigin(process.env.PANO_DOCS_PLAYGROUND ?? "https://pano-view-playground.vercel.app", "PANO_DOCS_PLAYGROUND");
+const origin = process.env.PANO_DOCS_ORIGIN ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
+const playground = publicOrigin(process.env.PANO_DOCS_PLAYGROUND ?? legacyPlaygroundOrigin, "PANO_DOCS_PLAYGROUND");
 const migration = JSON.parse(await readFile("content/migration.json", "utf8"));
 const sourceByPage = new Map();
 for (const [file, rows] of Object.entries(migration)) {
@@ -35,7 +30,7 @@ for (const [file, rows] of Object.entries(migration)) {
 }
 
 const reference = await referencePages(languages);
-const inputs = [...reference.pages, ...await guideExamples(), ...await playgroundPages(languages, playground)];
+const inputs = [...reference.pages, ...await guideExamples(playground), ...await playgroundPages(languages, playground)];
 for (const language of languages) {
   for await (const file of glob("**/*.md", { cwd: "content/" + language })) {
     const slug = file.slice(0, -3);
@@ -110,7 +105,14 @@ for (const input of inputs) {
     return repoFiles + repoPath + (fragment ? "#" + fragment : "");
   };
   visit(document, (node) => {
-    if (["link", "image", "definition"].includes(node.type)) node.url = navigate(node.url);
+    if (["link", "image", "definition"].includes(node.type)) {
+      node.url = navigate(node.url);
+      if (node.url.startsWith(legacyPlaygroundOrigin + "/")) {
+        const target = new URL(node.url);
+        if (target.searchParams.get("utm_source") === "github") target.search = "";
+        node.url = playground + target.pathname + target.search + target.hash;
+      }
+    }
     if (node.type === "heading") {
       const text = plain(node);
       heading = slugger.slug(text);
@@ -121,7 +123,9 @@ for (const input of inputs) {
       if (text) contents.push({ heading, content: text.slice(0, 4000) });
     }
   });
-  const description = contents.find((item) => !item.heading)?.content.slice(0, 165).replace(/\s+/g, " ");
+  const introduction = document.children.find((node) => node.type === "paragraph" &&
+    node.children.some((child) => child.type === "text" && child.value.trim() && !/^[|\s]*$/.test(child.value)));
+  const description = introduction && plain(introduction).trim().replace(/\s+/g, " ").slice(0, 165);
   const pipeline = unified()
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(raw)
@@ -146,12 +150,12 @@ for (const input of inputs) {
     })
     .use(stringify);
   const html = pipeline.stringify(await pipeline.run(document));
-  const summary = { slug, title, description: description ?? "" };
+  const summary = { slug, title, description: description || (language === "en" ? `Read ${title} in the Pano View documentation.` : `查阅 Pano View 的「${title}」。`) };
   pages[url] = { ...summary, html, anchors, alternateAnchors: {} };
   navigation[language].push(summary);
   search[language].push({
     url, id: url, title,
-    description,
+    description: summary.description,
     breadcrumbs: [slug.split("/").slice(0, 2).join(" / "), title],
     structuredData: { headings: anchors.map(({ title, id }) => ({ content: title, id })), contents },
   });
@@ -166,6 +170,9 @@ for (const input of inputs) {
 }
 const paths = ["/", "/404", ...languages.flatMap((lang) => ["/" + lang, ...sections.map((path) => "/" + lang + "/" + path)]), ...Object.keys(pages)];
 const available = new Set(paths);
+for (const target of new Set([...Object.values(demoGuides), ...topicEntries.map((entry) => entry.slug)])) {
+  for (const language of languages) assert(available.has(`/${language}/guides/${target}`), "Missing demo guide " + target);
+}
 const pairedHeadings = {
   "guides/editor/two-scene-tour": [
     ["Connect entrance to hall", "连接入口和大厅"],

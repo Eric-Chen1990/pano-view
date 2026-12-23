@@ -1,3 +1,5 @@
+import { Analytics } from "@vercel/analytics/react";
+import { analyticsEnabled, filterAnalytics, trackDocsLink } from "./analytics";
 import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation } from "react-router";
 import "./styles.css";
@@ -8,7 +10,8 @@ const initializeTheme = `try {
 } catch {}`;
 
 export function Layout({ children }: { children: ReactNode }) {
-  const chinese = useLocation().pathname.split("/")[1] === "zh-cn";
+  const { pathname } = useLocation();
+  const chinese = pathname.split("/")[1] === "zh-cn";
   return <html lang={chinese ? "zh-CN" : "en"} suppressHydrationWarning>
     <head>
       <meta charSet="utf-8" />
@@ -17,7 +20,11 @@ export function Layout({ children }: { children: ReactNode }) {
       <Meta />
       <Links />
     </head>
-    <body>
+    <body onClick={analyticsEnabled ? (event) => {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (anchor instanceof HTMLAnchorElement) trackDocsLink(anchor, pathname);
+    } : undefined}>
+      {analyticsEnabled && <Analytics beforeSend={filterAnalytics} />}
       {children}
       <ScrollRestoration />
       <Scripts />

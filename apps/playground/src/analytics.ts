@@ -1,4 +1,17 @@
-import { track } from "@vercel/analytics";
+import { track, type BeforeSend } from "@vercel/analytics";
+import { SITE_URL } from "./page-meta";
+
+const sources = new Set(["github", "chatgpt", "x", "docs", "playground"]);
+const campaigns = new Set([
+  "repository", "package-readme", "krpano-migration", "react-360-video",
+  "react-panorama-guide", "react-virtual-tour-guide",
+]);
+
+export const filterAnalytics: BeforeSend = (event) => {
+  const url = new URL(event.url, window.location.origin);
+  if (window.location.origin !== SITE_URL || url.origin !== SITE_URL) return null;
+  return { ...event, url: url.origin + url.pathname };
+};
 
 type EntrySource = {
   entry_path: string;
@@ -26,8 +39,8 @@ export function captureEntrySource(): EntrySource {
   const referrer = document.referrer ? new URL(document.referrer) : undefined;
   entry = {
     entry_path: window.location.pathname,
-    utm_source: search.get("utm_source") ?? referralSource(referrer),
-    utm_campaign: search.get("utm_campaign") ?? undefined,
+    utm_source: sources.has(search.get("utm_source") ?? "") ? search.get("utm_source")! : referralSource(referrer),
+    utm_campaign: campaigns.has(search.get("utm_campaign") ?? "") ? search.get("utm_campaign")! : undefined,
   };
 
   try {
@@ -45,17 +58,23 @@ export function captureEntrySource(): EntrySource {
 }
 
 function eventContext() {
-  return { ...captureEntrySource(), source_path: window.location.pathname };
+  return { ...captureEntrySource(), site: "playground", language: document.documentElement.lang, source_path: window.location.pathname };
 }
 
 export function trackCta(cta: string, destination: string) {
-  track("pano_view_cta_clicked", { ...eventContext(), cta, destination });
+  const url = new URL(destination, window.location.origin);
+  track("pano_view_cta_clicked", { ...eventContext(), cta, destination: url.origin === window.location.origin
+    ? url.pathname + url.hash : url.origin + url.pathname });
 }
 
-export function trackDemoOpened(demo: string) {
-  track("pano_view_demo_opened", { ...eventContext(), demo });
+export function trackDemoOpened(demo: string, topic?: string) {
+  track("pano_view_demo_opened", { ...eventContext(), demo, topic });
 }
 
 export function trackInstallCopied(packageManager: string) {
   track("pano_view_install_copied", { ...eventContext(), package_manager: packageManager });
+}
+
+export function trackExampleCopied(format: string) {
+  track("pano_view_example_copied", { ...eventContext(), format });
 }

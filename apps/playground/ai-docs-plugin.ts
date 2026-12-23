@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Connect, Plugin } from "vite";
 import { guidesForLocale } from "./src/guides/content";
-import type { PlaygroundLocale } from "./src/i18n/locale";
-import { AI_DOC_PATHS } from "./src/links";
-import { SITE_URL, type PlaygroundPath } from "./src/page-meta";
+import { translateMessage, type PlaygroundLocale } from "./src/i18n/locale";
+import { demoGuides, topicEntries } from "../../shared/pano-site-links.mjs";
+import { AI_DOC_PATHS, docsGuide, docsPage, legacyGuideDestination } from "./src/links";
+import { PAGE_META, SITE_URL } from "./src/page-meta";
 
 type LocalizedText = Record<PlaygroundLocale, string>;
 
@@ -30,33 +31,28 @@ const quickstarts = [
     label: { en: "Image converter quickstart", "zh-CN": "图像转换器快速入门（英文）" },
     note: { en: "Convert and restore panoramic and flat images with the CLI or Node.js API.", "zh-CN": "使用 CLI 或 Node.js API 转换和还原全景图与平面图。" },
   },
-];
+] as const;
 
 const references = [
   {
     path: "packages/react/README",
+    docs: "api/viewer/index",
     label: { en: "Viewer and project data reference", "zh-CN": "查看器与项目数据参考" },
     note: { en: "Public React APIs, project.json, viewer.json, and the /data entry point.", "zh-CN": "React 公共 API、project.json、viewer.json 和 /data 入口。" },
   },
   {
     path: "packages/editor/README",
+    docs: "api/editor/index",
     label: { en: "Editor reference", "zh-CN": "编辑器参考" },
     note: { en: "Embedding, local projects, export, and host integration.", "zh-CN": "嵌入、本地项目、导出和宿主集成。" },
   },
   {
     path: "packages/converter/README",
+    docs: "api/converter/index",
     label: { en: "Converter reference", "zh-CN": "转换器参考" },
     note: { en: "Node.js API, CLI flags, output formats, and troubleshooting.", "zh-CN": "Node.js API、CLI 参数、输出格式和故障排查。" },
   },
 ];
-
-const examples = [
-  { path: "/basics", label: { en: "Panorama sources", "zh-CN": "全景图源" } },
-  { path: "/project", label: { en: "Static JSON tour", "zh-CN": "静态 JSON 漫游" } },
-  { path: "/editor", label: { en: "Tour editor", "zh-CN": "漫游编辑器" } },
-  { path: "/planar-image", label: { en: "Tiled flat image", "zh-CN": "平面瓦片图" } },
-  { path: "/video", label: { en: "360° video", "zh-CN": "360° 视频" } },
-] satisfies { path: PlaygroundPath; label: LocalizedText }[];
 
 const guides = [
   { path: "docs/react-360-video", label: { en: "360° video guide", "zh-CN": "360° 视频指南" } },
@@ -67,7 +63,7 @@ const guides = [
 const indexCopy = {
   en: {
     summary: "Pano View is an open-source React viewer for panoramas, 360° video, and tiled flat images, with an embeddable tour editor and a Node.js image converter.",
-    version: "Check the installed version of @ericchen1990/pano-view, @ericchen1990/pano-editor, or @ericchen1990/pano-converter and use its public types and matching release documentation. The linked references track the main branch.",
+    version: "Check the installed version of @ericchen1990/pano-view, @ericchen1990/pano-editor, or @ericchen1990/pano-converter and use its public types and matching release documentation. The documentation site describes published releases. Source links on GitHub track the main branch.",
     guides: "Integration Guides",
     quickstarts: "Quickstarts",
     reference: "API Reference",
@@ -77,7 +73,7 @@ const indexCopy = {
   },
   "zh-CN": {
     summary: "Pano View 是面向全景图、360° 视频和平面瓦片图的开源 React 查看器，配套可嵌入的漫游编辑器与 Node.js 图像转换器。",
-    version: "先确认已安装的 @ericchen1990/pano-view、@ericchen1990/pano-editor 或 @ericchen1990/pano-converter 版本，再核对该版本的公共类型和发行文档。下方参考文档随 main 分支更新。",
+    version: "先确认已安装的 @ericchen1990/pano-view、@ericchen1990/pano-editor 或 @ericchen1990/pano-converter 版本，再核对该版本的公共类型和发行文档。文档站说明已发布版本。GitHub 源码链接随 main 分支更新。",
     guides: "接入指南",
     quickstarts: "快速入门",
     reference: "API 参考",
@@ -111,7 +107,12 @@ function renderIndex(locale: PlaygroundLocale): string {
     "",
     `## ${copy.guides}`,
     "",
-    ...guidesForLocale(locale).map(([path, guide]) => siteLink(guide.title, path, guide.description)),
+    ...guidesForLocale(locale).map(([path, guide]) => link(guide.title, new URL(legacyGuideDestination(locale, path), SITE_URL).href, guide.description)),
+    "",
+    ...topicEntries.flatMap(({ slug }) => {
+      const url = docsGuide(locale, slug);
+      return url ? [link(slug, url)] : [];
+    }),
     "",
     `## ${copy.quickstarts}`,
     "",
@@ -120,11 +121,14 @@ function renderIndex(locale: PlaygroundLocale): string {
     "",
     `## ${copy.reference}`,
     "",
-    ...references.map(({ path, label, note }) => link(label[locale], rawDocs + path + suffix, note[locale])),
+    ...references.map(({ path, docs, label, note }) => link(label[locale], docsPage(locale, docs) || rawDocs + path + suffix, note[locale])),
     "",
     `## ${copy.examples}`,
     "",
-    ...examples.map(({ path, label }) => siteLink(label[locale], path)),
+    ...Object.keys(demoGuides).map((key) => {
+      const path = key as keyof typeof demoGuides;
+      return siteLink(translateMessage(locale, PAGE_META[path].title), path, translateMessage(locale, PAGE_META[path].description));
+    }),
     "",
     "## Optional",
     "",
@@ -136,8 +140,17 @@ function renderIndex(locale: PlaygroundLocale): string {
   ].join("\n");
 }
 
-function readQuickstart(topic: string): Promise<string> {
-  return readFile(new URL(`../../skills/pano-view-${topic}/references/quickstart.md`, import.meta.url), "utf8");
+const quickstartDocs = {
+  react: "viewer/react-panorama",
+  project: "viewer/tour",
+  editor: "editor/two-scene-tour",
+  converter: "converter/cli",
+} as const;
+
+async function readQuickstart(topic: keyof typeof quickstartDocs): Promise<string> {
+  const source = await readFile(new URL(`../../skills/pano-view-${topic}/references/quickstart.md`, import.meta.url), "utf8");
+  const guide = docsGuide("en", quickstartDocs[topic]);
+  return guide ? source.trimEnd() + "\n\n" + link("Guide for the published version", guide) + "\n" : source;
 }
 
 async function renderFull(): Promise<string> {

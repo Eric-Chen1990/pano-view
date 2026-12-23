@@ -1,4 +1,6 @@
-# CLI
+# Generate panorama tiles with the Converter CLI
+
+Use `pano-convert` to turn a 2:1 panorama into multiresolution cube or spherical tiles for the viewer. Follow the [installation guide](/@lang/guides/converter/install), run one of the conversion examples below, and check the [output files and options](/@lang/guides/converter/output).
 
 After a project install, run it with your package manager:
 

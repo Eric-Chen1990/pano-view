@@ -1,7 +1,9 @@
 import type { Translate } from "./i18n/locale";
 import { homeDescription, homeTitle } from "./public-content";
 
-export const SITE_URL = "https://pano-view-playground.vercel.app";
+import { legacyPlaygroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mjs";
+
+export const SITE_URL = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || legacyPlaygroundOrigin, "PANO_PLAYGROUND_ORIGIN");
 
 export function getHomePageMeta(t: Translate) {
   return {

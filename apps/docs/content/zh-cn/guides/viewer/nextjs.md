@@ -8,4 +8,4 @@
 import "@ericchen1990/pano-view/styles.css";
 ```
 
-见 [样式表（HTML 叠加层）](#样式表html-叠加层)。
+参照 [React 全景图入门](/@lang/guides/viewer/react-panorama)准备全景图和预览图。如果查看器白屏，请检查客户端边界、容器高度以及浏览器中的资源响应。

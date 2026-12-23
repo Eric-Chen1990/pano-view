@@ -1,4 +1,6 @@
-import { copy, localPath, navigation, settings, type Language } from "./model";
+import { copy, localPath, navigation, type Language } from "./model";
+import { topicEntries } from "../../../shared/pano-site-links.mjs";
+import { PageMetadata } from "./seo";
 import { SearchIcon, Site } from "./site";
 
 const guides = [
@@ -9,18 +11,8 @@ const guides = [
 
 export function Home({ language }: { language: Language }) {
   const message = copy[language];
-  const destinations = [
-    { label: message.developers, title: message.developerTitle, description: message.developerBody, slug: "guides/viewer/react-panorama", art: "globe" },
-    { label: message.creators, title: message.creatorTitle, description: message.creatorBody, slug: "guides/editor/two-scene-tour", art: "route" },
-  ];
   return <Site language={language}>{(openSearch) => <main id="main">
-    <title>{message.home}</title>
-    <meta name="description" content={message.description} />
-    {settings.origin && <>
-      <link rel="canonical" href={settings.origin + localPath(language)} />
-      <link rel="alternate" hrefLang="en" href={settings.origin + "/en"} />
-      <link rel="alternate" hrefLang="zh-CN" href={settings.origin + "/zh-cn"} />
-    </>}
+    <PageMetadata language={language} title={message.home} description={message.description} />
     <section className="hero">
       <h1>{message.home}</h1>
       <p>{message.description}</p>
@@ -36,12 +28,15 @@ export function Home({ language }: { language: Language }) {
       <div className="section-heading"><h2>{message.getStarted}</h2>
         <a href={localPath(language, "guides")}>{message.allGuides} →</a></div>
       <div className="entry-grid">
-        {destinations.map((entry) => <a key={entry.slug} className="entry-card" href={localPath(language, entry.slug)}>
-          <span className="entry-label">{entry.label}</span>
-          <h3>{entry.title}</h3><p>{entry.description}</p>
-          <span className="entry-action">{message.read} →</span>
-          <span className={`entry-art ${entry.art}`} aria-hidden="true" />
-        </a>)}
+        {topicEntries.map(({ id, slug }) => {
+          const entry = message.topics[id];
+          return <a key={id} className="entry-card" href={localPath(language, "guides/" + slug)}>
+            <span className="entry-label">{entry.label}</span>
+            <h3>{entry.title}</h3><p>{entry.description}</p>
+            <span className="entry-action">{message.read} →</span>
+            {(id === "react" || id === "tour") && <span className={`entry-art ${id === "react" ? "globe" : "route"}`} aria-hidden="true" />}
+          </a>;
+        })}
       </div>
       <div className="section-heading"><h2>{message.browse}</h2>
         <a href={localPath(language, "guides/viewer/troubleshooting")}>{message.help} →</a></div>

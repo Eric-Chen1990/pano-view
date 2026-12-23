@@ -3,10 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { demoGuides, legacyGuides, legacyPlaygroundOrigin, publicOrigin } from "../../../shared/pano-site-links.mts";
 
 const app = fileURLToPath(new URL("../", import.meta.url));
-const dist = join(app, "dist");
-const origin = "https://pano-view-playground.vercel.app";
+const dist = process.env.PANO_SEO_DIST ? resolve(process.env.PANO_SEO_DIST) : join(app, "dist");
+const origin = publicOrigin(process.env.PANO_PLAYGROUND_ORIGIN || legacyPlaygroundOrigin, "PANO_PLAYGROUND_ORIGIN");
+const docsOrigin = process.env.PANO_DOCS_ORIGIN
+  ? publicOrigin(process.env.PANO_DOCS_ORIGIN, "PANO_DOCS_ORIGIN") : "";
 const read = (file) => readFileSync(join(dist, file), "utf8");
 const pageFile = (path) => path === "/" ? "index.html" : `${path.slice(1)}.html`;
 const sitemap = read("sitemap.xml");
@@ -26,9 +29,17 @@ assert.match(read("404.html"), /<meta name="robots" content="noindex"/);
 assert.match(read("404.html"), /Page not found/);
 assert.doesNotMatch(read("404.html"), /<script[^>]*type="module"/);
 
-const requiredStatic = new Set(["/", "/zh-cn", "/basics", "/project", "/video", "/editor"]);
+const requiredStatic = new Set(["/", "/zh-cn", ...Object.keys(demoGuides)]);
 for (const path of requiredStatic) assert.ok(pages.has(path), `Missing static page ${path}`);
-assert.equal(paths.filter((path) => /^(?:\/zh-cn)?\/guides\//.test(path)).length, 6);
+const guides = paths.filter((path) => /^(?:\/zh-cn)?\/guides\//.test(path));
+assert.equal(guides.length, 6);
+assert.equal(paths.length, requiredStatic.size + guides.length);
+for (const file of ["llms.txt", "llms.zh-CN.txt", "llms-full.txt", ...["react", "project", "editor", "converter"].map((topic) => `ai-docs/${topic}.md`)]) {
+  assert.match(read(file), /^# .+/m, file);
+}
+for (const path of Object.keys(demoGuides)) {
+  for (const file of ["llms.txt", "llms.zh-CN.txt"]) assert.ok(read(file).includes(origin + path + ")"), path);
+}
 const snippets = new Set();
 
 for (const path of paths) {
@@ -60,13 +71,17 @@ for (const path of paths) {
     const target = new URL(href, origin).pathname;
     assert.ok(pages.has(target) || existsSync(join(dist, target)), `${path} links to missing ${href}`);
   }
+  if (Object.hasOwn(demoGuides, path) && docsOrigin) {
+    assert.ok(body.includes(`href="${docsOrigin}/en/guides/${demoGuides[path]}"`), path);
+  }
   if (!guide) continue;
   assert.match(body, /data-demo-link/);
   assert.match(body, /data-reference-link/);
   assert.match(html, /\/assets\/guide-[^"]+\.js/);
   assert.doesNotMatch(html, /\/assets\/(?:three|index-.*\.js)/);
   const llms = read(language === "en" ? "llms.txt" : "llms.zh-CN.txt");
-  assert.ok(llms.includes(canonical), `${path} is missing from the AI documentation index`);
+  const guideDestination = docsOrigin ? `${docsOrigin}/${path.startsWith("/zh-cn") ? "zh-cn" : "en"}/guides/${legacyGuides[path.split("/").at(-1)]}` : canonical;
+  assert.ok(llms.includes(guideDestination), `${path} is missing from the AI documentation index`);
   for (const [, code] of body.matchAll(/<code data-language="tsx">([\s\S]*?)<\/code>/g)) {
     snippets.add(code.replace(/&(quot|amp|lt|gt|#x27);/g, (_, entity) => ({
       quot: '"', amp: "&", lt: "<", gt: ">", "#x27": "'",

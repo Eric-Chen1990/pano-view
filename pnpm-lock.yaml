@@ -14,6 +14,9 @@ importers:
 
   apps/docs:
     dependencies:
+      '@vercel/analytics':
+        specifier: ^2.0.1
+        version: 2.0.1(react@19.2.8)
       fumadocs-core:
         specifier: 16.20.6
         version: 16.20.6(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react-router@7.13.2(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)

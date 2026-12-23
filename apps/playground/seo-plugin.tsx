@@ -6,7 +6,8 @@ import { DemoFallback, HomeFallback, NotFoundPage } from "./src/StaticPage";
 import { guidePages } from "./src/guides/content";
 import { GuidePage } from "./src/guides/GuidePage";
 import { translateMessage, type PlaygroundLocale } from "./src/i18n/locale";
-import { chineseHome, demoContent } from "./src/public-content";
+import { demoGuides } from "../../shared/pano-site-links.mjs";
+import { chineseHome } from "./src/public-content";
 import { AI_DOC_PATHS } from "./src/links";
 import { getHomePageMeta, PAGE_META, SITE_URL, type PlaygroundPath } from "./src/page-meta";
 
@@ -107,8 +108,8 @@ function renderPage(html: string, path: string): string {
     body = renderToStaticMarkup(<HomeFallback locale={pageLocale(path)} />);
   } else if (guidePages[path]) {
     body = renderToStaticMarkup(<GuidePage path={path} version={exampleSdkVersion} />);
-  } else if (Object.prototype.hasOwnProperty.call(demoContent, path)) {
-    body = renderToStaticMarkup(<DemoFallback path={path as keyof typeof demoContent} />);
+  } else if (Object.hasOwn(demoGuides, path)) {
+    body = renderToStaticMarkup(<DemoFallback path={path as keyof typeof demoGuides} />);
   } else if (path === notFoundPath) {
     body = renderToStaticMarkup(<NotFoundPage />);
   }

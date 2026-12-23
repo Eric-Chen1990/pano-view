@@ -3,6 +3,7 @@ import { copyFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
+import { topicEntries } from "../../../shared/pano-site-links.mts";
 import { slug } from "github-slugger";
 
 const site = "build/client";
@@ -22,11 +23,45 @@ for (const [product, entries] of Object.entries(coverage)) {
     .filter(({ title }) => /^\d+\.\d+\.\d+$/.test(title)).map(({ title }) => title);
   assert.deepEqual(releaseHeadings("en"), releaseHeadings("zh-cn"), "Missing localized release entry for " + product);
 }
+const indexablePaths = paths.filter((path) => /^\/(en|zh-cn)(\/|$)/.test(path));
+const published = Boolean(settings.published && settings.origin);
+const descriptions = new Map();
 for (const path of paths) {
   const filename = join(site, path, "index.html");
   const html = await readFile(filename, "utf8");
   assert.match(html, /<main\b[^>]*id="main"/, filename);
   assert.match(html, path.startsWith("/zh-cn") ? /<html lang="zh-CN"/ : /<html lang="en"/, filename);
+  assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, filename);
+  if (path !== "/404") {
+    assert.equal((html.match(/<title>[^<]+<\/title>/g) ?? []).length, 1, filename);
+    const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+    assert.ok(description?.trim(), "Missing description " + path);
+    descriptions.set(path, description);
+    assert.match(html, /property="og:title"/, filename);
+    if (published) {
+      const canonical = settings.origin + (path === "/" ? "/en" : path);
+      assert.deepEqual([...html.matchAll(/rel="canonical" href="([^"]+)"/g)].map((match) => match[1]), [canonical]);
+      const slug = path.replace(/^\/(?:en|zh-cn)(?=\/|$)/, "").replace(/^\/$/, "");
+      for (const [locale, language] of [["en", "en"], ["zh-cn", "zh-CN"]]) {
+        assert.ok(html.replaceAll("hrefLang=", "hreflang=").includes(`hreflang="${language}" href="${settings.origin}/${locale}${slug}"`), path);
+      }
+      assert.doesNotMatch(html, /name="robots" content="noindex"/);
+      if (pages[path]) {
+        const breadcrumb = html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1];
+        const entries = JSON.parse(breadcrumb).itemListElement;
+        assert.equal(entries.length, 2, path);
+        assert.equal(entries.at(-1).item, canonical, path);
+      }
+    } else {
+      assert.doesNotMatch(html, /rel="canonical"/);
+      assert.match(html, /name="robots" content="noindex"/);
+    }
+  } else {
+    assert.match(html, /name="robots" content="noindex"/);
+  }
+  if (path === "/en" || path === "/zh-cn") {
+    for (const { slug } of topicEntries) assert.ok(html.includes(`href="${path}/guides/${slug}"`), path);
+  }
   if (pages[path]) {
     assert.ok(html.includes('<div class="prose">'), "Missing pre-rendered article at " + path);
     for (const { id } of pages[path].anchors) assert.ok(html.includes('id="' + id + '"'), "Missing anchor " + path + "#" + id);
@@ -61,7 +96,18 @@ try {
   globalThis.fetch = oldFetch;
 }
 const sitemap = await readFile(join(site, "sitemap.xml"), "utf8");
-if (settings.published && settings.origin) {
-  assert.ok(sitemap.includes(settings.origin + "/zh-cn/guides/viewer/tour"));
+const robots = await readFile(join(site, "robots.txt"), "utf8");
+const listed = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]).sort();
+assert.deepEqual(listed, published ? indexablePaths.map((path) => settings.origin + path).sort() : []);
+assert.equal(robots, published
+  ? `User-agent: *\nAllow: /\nSitemap: ${settings.origin}/sitemap.xml\n`
+  : "User-agent: *\nDisallow: /\n");
+assert.equal(descriptions.size, indexablePaths.length + 1);
+for (const [path, article] of Object.entries(pages)) {
+  if (!["viewer/react-panorama", "viewer/tour", "viewer/video-quick-start", "viewer/krpano-quick-start"]
+    .some((slug) => path.endsWith("/guides/" + slug))) continue;
+  if (path.startsWith("/zh-cn") && /video-quick-start|krpano-quick-start/.test(path)) continue;
+  assert.match(article.html, /pnpm add @ericchen1990\/pano-view/, path);
+  if (path.endsWith("/tour")) assert.ok(article.html.includes(`href="${settings.playground}/editor"`), path);
 }
 console.log("Verified " + paths.length + " pre-rendered routes.");

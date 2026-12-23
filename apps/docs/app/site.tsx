@@ -1,3 +1,4 @@
+import { trackDocsCopy } from "./analytics";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { copy, localPath, navigation, otherLanguage, sections, settings,
   type ArticlePage, type Language, type PageSummary, type Section } from "./model";
@@ -219,8 +220,10 @@ export function Article({ language, page }: { language: Language; page: ArticleP
       button.textContent = message.copy;
       button.onclick = async () => {
         try {
-          await navigator.clipboard.writeText(code.textContent ?? "");
+          const value = code.textContent ?? "";
+          await navigator.clipboard.writeText(value);
           setStatus(message.copied);
+          if (code instanceof HTMLElement) trackDocsCopy(code, value, localPath(language, page.slug));
         } catch {
           setStatus(message.copyError);
         }
@@ -229,7 +232,7 @@ export function Article({ language, page }: { language: Language; page: ArticleP
       return button;
     });
     return () => buttons.forEach((button) => button.remove());
-  }, [page.html, message]);
+  }, [page.html, page.slug, language, message]);
 
   return <Site language={language} slug={page.slug} alternateAnchors={page.alternateAnchors}>{() => <>
     <div className={`reading-layout${reference ? " reference" : ""}`}>

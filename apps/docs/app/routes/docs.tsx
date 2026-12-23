@@ -1,9 +1,10 @@
 import { data } from "react-router";
 import type { Route } from "./+types/docs";
 import pages from "../../.generated/pages.json";
+import { PageMetadata } from "../seo";
 import { Home } from "../home";
 import { Article, NotFound, Sections } from "../site";
-import { isLanguage, isSection, localPath, otherLanguage, settings, type ArticlePage } from "../model";
+import { isLanguage, isSection, localPath, copy, type Section, type ArticlePage } from "../model";
 
 export function loader({ params }: Route.LoaderArgs) {
   const language = isLanguage(params.language) ? params.language : "en";
@@ -16,26 +17,19 @@ export function loader({ params }: Route.LoaderArgs) {
   return { language, kind: "article", page } as const;
 }
 
-export function meta({ data: result }: Route.MetaArgs) {
-  if (!result || result.kind !== "article") return [];
-  return [
-    { title: `${result.page.title} | Pano View Docs` },
-    { name: "description", content: result.page.description },
-  ];
-}
-
 export default function Docs({ loaderData }: Route.ComponentProps) {
   const { language, kind } = loaderData;
   if (kind === "missing") return <NotFound language={language} />;
   if (kind === "home") return <Home language={language} />;
-  if (kind === "section") return <Sections language={language} section={loaderData.section} />;
+  if (kind === "section") return <>
+    <PageMetadata language={language} slug={loaderData.section} title={copy[language].sections[loaderData.section]}
+      description={copy[language].sectionDescriptions[loaderData.section]} />
+    <Sections language={language} section={loaderData.section} />
+  </>;
   const { page } = loaderData;
-  const alternate = otherLanguage(language);
   return <>
-    {settings.origin && <>
-      <link rel="canonical" href={settings.origin + localPath(language, page.slug)} />
-      <link rel="alternate" hrefLang={alternate === "zh-cn" ? "zh-CN" : "en"} href={settings.origin + localPath(alternate, page.slug)} />
-    </>}
+    <PageMetadata language={language} slug={page.slug} title={page.title}
+      description={page.description} section={page.slug.split("/")[0] as Section} />
     <Article language={language} page={page} />
   </>;
 }

@@ -11,4 +11,4 @@ Import the stylesheet once from a Client Component or a global CSS file:
 import "@ericchen1990/pano-view/styles.css";
 ```
 
-See [Stylesheet (HTML chrome)](#stylesheet-html-chrome).
+Use the [React panorama quickstart](/@lang/guides/viewer/react-panorama) for the image, preview and viewer example. If it renders blank, check the client boundary, the container height and the asset response in the browser.
