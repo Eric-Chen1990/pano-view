@@ -26,11 +26,18 @@ function ThemeSelect({ language, theme, setTheme }: {
   </select>;
 }
 
+const sectionEntries: Record<Section, string> = {
+  guides: "guides/viewer/react-panorama",
+  api: "api/viewer/index",
+  config: "config/project",
+  changelog: "changelog/viewer",
+};
+
 function SiteLinks({ language, slug }: { language: Language; slug: string }) {
   return <>
     {sections.map((section) => <a key={section}
       aria-current={slug.split("/")[0] === section ? "true" : undefined}
-      href={localPath(language, section)}>{copy[language].sections[section]}</a>)}
+      href={localPath(language, sectionEntries[section])}>{copy[language].sections[section]}</a>)}
     <a href={settings.playground + (language === "zh-cn" ? "/zh-cn" : "/")}>Playground ↗</a>
   </>;
 }
