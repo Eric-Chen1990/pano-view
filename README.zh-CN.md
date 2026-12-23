@@ -275,6 +275,8 @@ pnpm install
 pnpm dev
 ~~~
 
+上传 Playground 静态资源时，将 `.env.example` 复制为 `.env`。本地测试商业地图底图时，将 `apps/playground/.env.example` 复制为 `apps/playground/.env`。
+
 ## 验证
 
 ~~~bash
