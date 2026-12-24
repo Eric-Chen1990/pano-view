@@ -2,7 +2,7 @@
 
 This private pnpm app pre-renders the guides, API and configuration reference, and changelogs. Markdown lives under `content/en` and `content/zh-cn`. Both locales use the same slugs. Each document starts with a single level-one heading. Link to another documentation topic with `/@lang/guides/…` to resolve it in the current language.
 
-From the workspace root with Node 24 and pnpm 10.29.2:
+From the workspace root with Node 26 and pnpm 10.29.2:
 
 ~~~sh
 pnpm install --frozen-lockfile
@@ -25,6 +25,6 @@ Docs only includes Vercel Web Analytics in a published build with a canonical or
 
 - Add each new topic to both locale directories. Check the [original-to-topic mapping](content/migration.json) when moving or splitting an existing section.
 - Public exports and CLI help come from the package artifacts. Add behavior and version notes in `scripts/reference.mjs` and update both changelogs alongside package Changesets entries. Follow repository review and release procedures.
-- `scripts/playground.mjs` maps every registered Playground example to a guide. Four quick-start examples and the tour JSON come from the same source as the Playground guides.
+- `scripts/playground.mjs` maps every registered Playground example to a guide. Four quick-start examples and the introductory tour JSON come from the same source as the Playground guides. Local validation also checks the bilingual filter and sun components and the v2 guided-tour project.
 - CI verifies the static output, code examples, route and anchor links, and sample searches. The generated API coverage report is available at `apps/docs/.generated/coverage.json`.
 - Verify the new site's deep URLs, content types, old targets, and bilingual links before switching public entry points. To roll back a link switch, restore its prior mapping and serve the previous complete static build, including its search data and assets.

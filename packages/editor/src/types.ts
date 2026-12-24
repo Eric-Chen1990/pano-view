@@ -41,7 +41,7 @@ export type PanoEditorProps = {
   geoMapSources?: readonly PanoGeoMapSource[];
   customActions?: readonly PanoCustomActionDefinition[];
   onPreviewCustomAction?: (event: ProjectCustomActionEvent) => void | Promise<void>;
-  /** Controlled document. Empty scenes are allowed while authoring, but cannot be exported. */
+  /** Controlled document. An empty list is valid for host save and project ZIP export. */
   value?: PanoProjectDefinition;
   /**
    * Opt-in IndexedDB draft for an uncontrolled editor.

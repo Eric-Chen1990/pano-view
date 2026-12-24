@@ -1,6 +1,6 @@
 # Viewer 概览
 
-[在 React 中显示 360° 全景图](https://www.pano-view.com/zh-cn/guides/react-360-panorama-viewer) · [AI 快速入门（英文）](https://www.pano-view.com/ai-docs/react.md)
+[在 React 中显示 360° 全景图](/@lang/guides/viewer/react-panorama) · [AI 快速入门（英文）](https://www.pano-view.com/ai-docs/react.md)
 
 用于等距圆柱（equirectangular）与 krpano 风格多分辨率全景查看器的可组合 React 组件。
 

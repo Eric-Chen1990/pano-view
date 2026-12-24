@@ -4,7 +4,7 @@ Prefer `PanoOverlay` for ordinary DOM UI outside the Three.js tree. It mounts on
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
-  <Sphere src="/pano.jpg" />
+  <Sphere src="/pano.jpg" previewUrl="/pano-preview.jpg" />
   <PanoOverlay>
     <PanoSceneMenu items={items} activeId={id} onSelect={setId} />
     <button

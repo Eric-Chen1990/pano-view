@@ -10,7 +10,12 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
   <PanoGrid projection="sphere" divisions={16} color="#7dffe1" />
 </PanoViewer>
 
-// 在立方体瓦片上叠加六面网格。
+```
+
+若已配置立方体瓦片，可用下方写法叠加六面网格。
+
+```tsx
+import { PanoGrid, PanoViewer, Tile } from "@ericchen1990/pano-view";
 <PanoViewer style={{ height: 480 }}>
   <Tile {...cubeTileProps} />
   <PanoGrid projection="cube" divisions={8} color="#ffffff" opacity={0.45} />

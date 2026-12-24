@@ -1,6 +1,6 @@
 # 包
 
-[可嵌入的漫游编辑器](./packages/editor/README.zh-CN.md) 支持读取本地项目目录、编辑场景、热点与平面图并导出 JSON。运行 `pnpm dev` 后访问 `/editor`，文件不上传、不持久保存；嵌入时通过回调接入宿主的保存、素材库和转换服务。
+[可嵌入的漫游编辑器](./packages/editor/README.zh-CN.md) 支持读取本地项目目录、编辑场景、热点与平面图并导出 JSON。运行 `pnpm dev` 后访问 `/editor`，源文件留在本机，演示的 [IndexedDB 草稿](/@lang/guides/editor/local-editor)可在刷新后恢复；嵌入时通过回调接入宿主的保存、素材库和转换服务。
 
 | 包 | 作用 |
 | --- | --- |

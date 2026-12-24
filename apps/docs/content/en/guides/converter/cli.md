@@ -154,6 +154,8 @@ Tile templates use relative paths inside the output directory:
 
 The extension must match `--format` (`.jpg` also works for JPEG). Templates must produce unique, safe paths for every tile. For example, keep `%s` for multiple cube faces and `%l` for multiple levels. Quote templates as shown above; in Windows `.bat` files, escape literal `%` as `%%`.
 
+For GPano and calibrated lens flags, see [partial panoramas and fisheye](/@lang/guides/converter/fisheye).
+
 ## Restore examples and options
 
 Keep the manifest/DZI and its referenced tiles in their original relative layout. Restore reads local files; it does not download missing tiles. `viewer.json` contains rendering fields and cannot replace `manifest.json` as restore input.

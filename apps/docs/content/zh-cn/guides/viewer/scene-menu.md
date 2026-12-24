@@ -74,7 +74,11 @@ export function Tour() {
   activeId={activeSceneId}
   onSelect={setActiveSceneId}
 />
+```
 
+若需要在角落显示竖列菜单，可改用下面的配置。
+
+```tsx
 <PanoSceneMenu
   anchor={{
     align: "top-left",
@@ -105,8 +109,11 @@ export function Tour() {
   activeId={activeSceneId}
   onSelect={setActiveSceneId}
 />
+```
 
-// 受控
+如需由宿主控制展开状态，使用下面的受控写法。
+
+```tsx
 <PanoSceneMenu
   collapsible
   expanded={menuOpen}

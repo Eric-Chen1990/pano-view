@@ -77,7 +77,7 @@ export function FilterExample() {
     <>
       <PanoViewer style={{ height: 560 }}>
         <PanoFilter {...filter} />
-        <Sphere src="/panorama.webp" />
+        <Sphere src="/panorama.webp" previewUrl="/panorama-preview.webp" />
       </PanoViewer>
       <PanoFilterControls value={filter} onChange={setFilter} />
     </>

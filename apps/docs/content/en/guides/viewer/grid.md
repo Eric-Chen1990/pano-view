@@ -10,7 +10,12 @@ import { PanoGrid, PanoViewer } from "@ericchen1990/pano-view";
   <PanoGrid projection="sphere" divisions={16} color="#7dffe1" />
 </PanoViewer>
 
-// Overlay a cube face grid on tiled cube content.
+```
+
+For cube tiles, use this alternative with your existing `Tile` props.
+
+```tsx
+import { PanoGrid, PanoViewer, Tile } from "@ericchen1990/pano-view";
 <PanoViewer style={{ height: 480 }}>
   <Tile {...cubeTileProps} />
   <PanoGrid projection="cube" divisions={8} color="#ffffff" opacity={0.45} />

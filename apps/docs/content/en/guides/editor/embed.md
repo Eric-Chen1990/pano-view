@@ -27,6 +27,6 @@ export function Authoring({ project }: { project: PanoProjectDefinition }) {
 }
 ```
 
-Use `value` and `onChange` for a controlled document, or `defaultValue` for an internally owned document. Do not supply both. `onChange` returns authoring snapshots, including an empty `scenes` list after removing the last scene. Save/export validate the document and require at least one scene. Camera browsing, selection, media playback and unfinished geometry are not saved in the document.
+Use `value` and `onChange` for a controlled document, or `defaultValue` for an internally owned document. Do not supply both. `onChange` returns authoring snapshots, including an empty `scenes` list after removing the last scene. Host save and project ZIP export accept an empty scene list. Standalone JSON and website ZIP exports require at least one scene. Camera browsing, selection, media playback and unfinished geometry are not saved in the document.
 
 Changing the host's project should remount the editor with a React `key` for that project. External controlled document replacements reset history. Acknowledging an `onChange` snapshot preserves history. Editor instances have separate state, local file maps and cancellation.

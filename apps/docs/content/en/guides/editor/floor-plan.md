@@ -1,6 +1,6 @@
 # Floor plan
 
-Switch the left sidebar to **Map** to add one floor plan for the project. Choose a floor image, select the scene for the next click, then click the map to place a spot. Drag a spot to move it. Selecting a spot also shows that spot's scene. The sector is drawn on the active scene's first matching spot; drag that sector to set its heading. A new spot's heading is the negation of the current yaw, so the sector points image-up while the camera stays at that yaw.
+Switch the left sidebar to **Map** to manage the project map and individual floors. Choose a floor image, select the scene for the next click, then click the map to place a spot. Drag a spot to move it. Selecting a spot also shows that spot's scene. The sector is drawn on the active scene's first matching spot; drag that sector to set its heading. A new spot's heading is the negation of the current yaw, so the sector points image-up while the camera stays at that yaw.
 
 Edit mode on the Map tab shows a large authoring panel instead of the saved visitor placement. Preview and the other sidebar tabs use that saved presentation, and clicking a spot switches scenes. Delete a spot from the list, from the inspector, or with Delete or Backspace while the Map tab is open and a spot is selected. Spot deletion does not ask for confirmation. Undo restores placement, moves, heading changes, inspector edits, and deletion. Removing a scene also removes spots that point at that scene. Removing the floor plan deletes the whole `map`.
 
@@ -18,3 +18,7 @@ In a host-managed session, `onPickAsset` supplies the floor image and spot icons
 Project packages copy the floor image and spot icons and rewrite them to package-relative paths. JSON-only export keeps the paths as authored. Playback of the saved `map` is described in the [viewer floor-plan section](../react/README.md#floor-plan-maps): mount `PanoMapOverlay` inside `PanoOverlay` and switch scenes from `onSelectScene`.
 
 Hotspot placement and tooltip sizing follow the viewer rules: floating point hotspots default to fixed screen size, surface hotspots always scale with FOV, and polygon/polyline geometry only supports surface attachment. Tooltips default to floating and inherit the hotspot scale behavior; `tooltipMode` and `tooltipScaleMode` provide independent overrides. Surface tooltips always scale with FOV. Existing omitted settings use these defaults without rewriting project data.
+
+## Multiple floors
+
+Add and name each floor in **Map**, then choose its floor plan and image. Assign a floor under **Scene settings → Floor plan** before placing scene spots. The player shows the scene’s floor map when available and falls back to the project map. Project ZIP and website ZIP exports include the floor images and marker icons. To reopen a project package, unpack it and select its root folder.
