@@ -93,7 +93,11 @@ use `appearance.labelAlign` for `"center"` or `"end"` alignment.
   activeId={activeSceneId}
   onSelect={setActiveSceneId}
 />
+```
 
+For a vertical menu in a corner, use this alternative.
+
+```tsx
 <PanoSceneMenu
   anchor={{
     align: "top-left",
@@ -129,8 +133,11 @@ its size plus that edge's inset, and leaves the expand button on the viewer edge
   activeId={activeSceneId}
   onSelect={setActiveSceneId}
 />
+```
 
-// Controlled
+To manage expansion in the host, use the controlled form.
+
+```tsx
 <PanoSceneMenu
   collapsible
   expanded={menuOpen}

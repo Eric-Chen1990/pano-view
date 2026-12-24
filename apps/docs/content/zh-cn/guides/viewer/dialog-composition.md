@@ -6,16 +6,16 @@
 
 ## 目录
 
-- [选择接入方式](#choose-an-approach)
-- [快速开始](#quick-start)
-- [按热点选择内容](#choose-content-by-hotspot)
-- [定制默认弹窗外观](#customize-the-default-appearance)
-- [组合自己的布局](#compose-a-different-layout)
-- [接入已有 Dialog](#use-an-existing-dialog)
-- [二级 Portal](#nested-portals)
-- [全屏与生命周期](#fullscreen-and-lifecycle)
-- [API 参考](#api-reference)
-- [常见问题](#troubleshooting)
+- [选择接入方式](/@lang/guides/viewer/dialog-composition#选择接入方式)
+- [快速开始](/@lang/guides/viewer/dialog-composition#快速开始)
+- [按热点选择内容](/@lang/guides/viewer/dialog-composition#按热点选择内容)
+- [定制默认弹窗外观](/@lang/guides/viewer/dialog-composition#定制默认弹窗外观)
+- [组合自己的布局](/@lang/guides/viewer/dialog-composition#组合自己的布局)
+- [接入已有 Dialog](/@lang/guides/viewer/dialog-composition#接入已有-dialog)
+- [二级 Portal](/@lang/guides/viewer/dialog-composition#二级-portal)
+- [全屏与生命周期](/@lang/guides/viewer/dialog-composition#全屏与生命周期)
+- [API 参考](/@lang/guides/viewer/dialog-composition#api-参考)
+- [常见问题](/@lang/guides/viewer/dialog-composition#常见问题)
 
 <a id="choose-an-approach"></a>
 ## 选择接入方式

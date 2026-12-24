@@ -6,13 +6,21 @@ Place `PanoSun` beside a `Sphere`, `Tile`, `SphereTile`, `PanoVideo`, or `Scenes
 import { PanoSun, PanoViewer, Sphere } from "@ericchen1990/pano-view";
 
 // Add a sun to the sky.
-<PanoViewer style={{ height: 480 }}>
-  <Sphere src="/outdoors.webp" />
-  <PanoSun position={{ yaw: 140, pitch: 55 }} angularSize={0.55}
-    glowAngularSize={22} raysAngularSize={14} />
-</PanoViewer>
+export function SunExample() {
+  return (
+    <PanoViewer style={{ height: 480 }}>
+      <Sphere src="/outdoors.webp" previewUrl="/outdoors-preview.webp" />
+      <PanoSun position={{ yaw: 140, pitch: 55 }} angularSize={0.55}
+        glowAngularSize={22} raysAngularSize={14} />
+    </PanoViewer>
+  );
+}
 
-// Enhance an existing sun using its photographed disc.
+```
+
+To enhance the sun already visible in the panorama, replace the previous `PanoSun` element with this one.
+
+```tsx
 <PanoSun position={{ yaw: -81, pitch: 63 }} disc={0}
   glowAngularSize={26} glow={0.3} />
 ```

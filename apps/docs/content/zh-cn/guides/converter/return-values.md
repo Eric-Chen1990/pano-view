@@ -7,6 +7,7 @@
 | `outputDir`    | `string`               | 转换成功后的最终绝对输出目录。                                                         |
 | `manifest`     | `ConversionManifest`   | 完整清单，与输出目录中的 `manifest.json` 内容一致。                              |
 | `viewerConfig` | `ViewerConfig \| null` | 全景的精简查看器参数；普通大图为 `null`。                                        |
+| `calibration` | 可选 PanoramaCalibration | GPano 姿态和初始视角，有数据时也写入 calibration.json。 |
 | `assets`       | `OutputAsset[]`        | 所有已生成文件的元数据，包含 `manifest.json`。并发产生的数组顺序不作为业务约定。 |
 
 `restoreImage(descriptionPath, options): Promise<RestorationResult>`

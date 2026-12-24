@@ -23,3 +23,16 @@ React 的自定义 `onClick` 可替换默认进入行为，项目的热点事件
 `frame.color` 设置边框颜色，`frame.thickness` 按短边比例设置粗细，取值为 `0` 到 `0.25`。
 `frame.src` 可以使用门洞透明的 PNG 或 WebP。图片会填满边框外侧矩形，请将门洞形状和粗细调到与图片开口一致。
 这些设置可以在编辑器修改，也会随项目 JSON 保存。
+
+在 `Scenes.renderHotspots` 中返回下方 JSX，目标 ID 对应场景列表里的大厅。
+
+```tsx
+<PortalHotspot
+  id="door"
+  ariaLabel="Enter the hall"
+  position={{ yaw: 20, pitch: 0 }}
+  targetSceneId="hall"
+  width={10}
+  height={16}
+/>
+```

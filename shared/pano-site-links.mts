@@ -7,7 +7,7 @@ export const demoGuides = {
   "/video": "viewer/video-integration", "/background-audio": "viewer/background-audio",
   "/directional-3d-sound": "viewer/audio-hotspot", "/filters": "viewer/filters", "/chroma-key": "editor/chroma-key",
   "/weather": "viewer/weather", "/sun": "viewer/sun", "/webvr": "viewer/webvr", "/vr-scene-menu": "viewer/vr-scene-menu",
-  "/spatial-controls": "viewer/vr-controls", "/project": "viewer/tour", "/guided-tour": "viewer/static-projects",
+  "/spatial-controls": "viewer/vr-controls", "/project": "viewer/tour", "/guided-tour": "viewer/scenes",
   "/immersive-tour": "viewer/static-projects", "/editor": "editor/two-scene-tour", "/blur": "viewer/blur",
   "/annotations": "viewer/annotations", "/screenshot": "viewer/pano-viewer", "/grid": "viewer/grid", "/performance": "viewer/performance",
 } as const;

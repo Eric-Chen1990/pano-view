@@ -6,16 +6,16 @@ This guide covers hotspot dialogs with text/images, video, galleries and iframes
 
 ## Contents
 
-- [Choose an approach](#choose-an-approach)
-- [Quick start](#quick-start)
-- [Choose content by hotspot](#choose-content-by-hotspot)
-- [Customize the default appearance](#customize-the-default-appearance)
-- [Compose a different layout](#compose-a-different-layout)
-- [Use an existing Dialog](#use-an-existing-dialog)
-- [Nested portals](#nested-portals)
-- [Fullscreen and lifecycle](#fullscreen-and-lifecycle)
-- [API reference](#api-reference)
-- [Troubleshooting](#troubleshooting)
+- [Choose an approach](/@lang/guides/viewer/dialog-composition#choose-an-approach)
+- [Quick start](/@lang/guides/viewer/dialog-composition#quick-start)
+- [Choose content by hotspot](/@lang/guides/viewer/dialog-composition#choose-content-by-hotspot)
+- [Customize the default appearance](/@lang/guides/viewer/dialog-composition#customize-the-default-appearance)
+- [Compose a different layout](/@lang/guides/viewer/dialog-composition#compose-a-different-layout)
+- [Use an existing Dialog](/@lang/guides/viewer/dialog-composition#use-an-existing-dialog)
+- [Nested portals](/@lang/guides/viewer/dialog-composition#nested-portals)
+- [Fullscreen and lifecycle](/@lang/guides/viewer/dialog-composition#fullscreen-and-lifecycle)
+- [API reference](/@lang/guides/viewer/dialog-composition#api-reference)
+- [Troubleshooting](/@lang/guides/viewer/dialog-composition#troubleshooting)
 
 <a id="choose-an-approach"></a>
 ## Choose an approach

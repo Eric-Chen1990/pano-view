@@ -13,6 +13,10 @@
 | `customActions` | Inject configurable custom-action definitions (`id`, `label`, `fields`, …). |
 | `onPreviewCustomAction` | Host dispatcher when testing a custom action inside the editor. |
 | `locale` | `"en"` (default) or `"zh-CN"`. |
+| `draftKey` | IndexedDB recovery for [uncontrolled local sessions](/@lang/guides/editor/local-editor). |
+| `geoMapSources` | Runtime [basemap sources](/@lang/guides/editor/online-map). |
+| `blurRegionEditor` | Optional [blur editor](/@lang/guides/editor/blur) supplied by the host. |
+| `renderer` | Defaults to `auto`; use `webgl` to force WebGL. |
 | `className`, `style` | Host layout and dimensions. |
 
 Override `--pne-bg`, `--pne-panel`, `--pne-text`, `--pne-muted`, `--pne-border`, `--pne-accent`, and `--pne-brand` on the component to theme it. The fullscreen action expands the entire editor so its dialogs remain inside the fullscreen element.
@@ -51,4 +55,6 @@ A project package can store an empty authoring project, including its asset libr
 
 The Asset library accepts local images, video, and audio and HTTP(S) asset URLs. Organize entries by folder, inspect their references, or replace a referenced entry with an existing asset of the same type. The project package includes unused library entries. Import local files in a local editor session, or use persistent URLs when a React host manages its own files.
 
-For online maps in an exported website, create `map-sources.json` in the deployment directory. Its value is a JSON array of [map sources](../react/docs/geo-map.md#basemaps). Provide browser-facing provider settings for that website. Editor session credentials are excluded from ZIPs. If map services are unavailable, visitors can still use the floor plan and scene menu.
+## map-sources.json
+
+For online maps in an exported website, create `map-sources.json` in the deployment directory. Its value is a JSON array of [map sources](/@lang/guides/viewer/online-map). Provide browser-facing provider settings for that website. Editor session credentials are excluded from ZIPs. If map services are unavailable, visitors can still use the floor plan and scene menu.

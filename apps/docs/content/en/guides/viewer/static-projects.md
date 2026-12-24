@@ -48,7 +48,7 @@ Deploy this `project.json`, both panorama output directories and your React app 
 }
 ```
 
-`source` must contain exactly one of `viewerUrl` or inline `viewerConfig`; optional `baseUrl` overrides panorama assets for that scene. `title`, `initialView` and `hotspots` are optional. The first scene is the default initial scene. Scene IDs must be unique, hotspot IDs unique within a scene, and scene-action targets must exist.
+For tiled scenes, choose `source.viewerUrl` or inline `source.viewerConfig`. A direct media scene instead uses `source.type: "sphere"` with `src` and `previewUrl`, or `source.type: "video"` with `src` or `variants`. Viewer accepts these sources in v1 and v2. Editor ZIP export requires tile scenes. The first scene is the default entry. Scene IDs are unique, and scene targets must exist in the project. The optional `source.baseUrl` overrides the scene asset directory.
 
 `loadPanoProject` loads metadata with at most four concurrent requests and rejects the whole project if one scene fails. It loads textures as scenes are displayed. Its `LoadedPanoProject` contains `initialSceneId` and `scenes`; each entry has a runtime `scene`, title, initial view and hotspots with resolved asset URLs. Pass it to `ProjectScenes`.
 
@@ -58,7 +58,7 @@ For tours with hundreds or thousands of scenes, pass `{ mode: "lazy" }`. The cal
 
 `sceneLinks` reads interactive click targets from the manifest, including portals, and ignores invalid targets. It does not invent reverse edges or treat list order as a route. `findProjectScenePath` uses breadth-first search for the fewest hops and returns the scene ids from start to goal, or `null` when no path exists. `avoid` bypasses a scene after a failure. This is hop count, not walking distance. The host should move one step at a time and wait for `onSceneReady` before advancing.
 
-These fields use schemaVersion 1 and require a viewer newer than 6.4.0. Older viewers reject the unknown fields. The current editor packages only the top-level `map` and `geoMap`. Opening or saving a project with `floors` can drop floor membership and does not package each floor image. Do not round-trip this format through the editor until the editor supports it.
+Editor 5.0+ preserves floor membership and includes each floor image in project and website ZIP exports. See [authoring multiple floors](/@lang/guides/editor/floor-plan).
 
 The Playground performance page compares manifest size and index time for 100, 1,000, and 3,000 linked or embedded scenes, then times the first visible frame and scene changes for two real panoramas inside a large catalog. Indexing does not request scene descriptions. Visible-route times are renderer commit times and vary by device and network.
 
@@ -94,7 +94,7 @@ export function Tour() {
 }
 ```
 
-`ProjectScenes` belongs inside `PanoViewer` and reuses all nine existing hotspot types. A `scene` action navigates on click. Without an action, audio/video/sequence hotspots toggle playback. Media unmounts on leaving a scene and starts from its JSON settings on re-entry; browser autoplay restrictions still apply.
+`ProjectScenes` belongs inside `PanoViewer` and reuses all eleven supported hotspot types. A `scene` action navigates on click. Without an action, audio/video/sequence hotspots toggle playback. Media unmounts on leaving a scene and starts from its JSON settings on re-entry; browser autoplay restrictions still apply.
 
 Configured `initialView` values apply at `onSceneReady`, defaulting missing fields to yaw 0, pitch 0, fov 75. With no view configured, the current view is retained. Hotspots hide during transitions. Control selection with `activeSceneId` / `onActiveSceneIdChange`. When uncontrolled, internal state starts at `project.initialSceneId`; a new `project` reference resets that selection. Call `event.preventDefault()` in `onHotspotClick` to cancel the default action. `onHotspotError` receives `sceneId`, the hotspot, and the original error (media errors may be events containing an `error` field). `renderHotspot(hotspot, context)` returns `undefined` for the default renderer or `null` to hide an item. Context includes `sceneId`, `playing`, `onClick`, `onHoverChange`, `togglePlayback`, `reportError`, and `renderDefault`.
 
@@ -102,7 +102,7 @@ Beyond project-specific props, `ProjectScenes` accepts the `Scenes` transition a
 
 ## Hotspot actions and shared popup content
 
-`ProjectHotspotAction` is a discriminated union. Keep `{ type: "scene", sceneId }` for navigation. Use `{ type: "view", view: { yaw, pitch, fov }, duration?: number }` to animate the current scene (automatic FOV-aware duration by default, `0` for immediate movement), or `{ type: "popup", popupId }` to request shared content. Narrow `action.type` before reading `sceneId`. Explicit actions take priority over media playback and can all be cancelled with `onHotspotClick(event).preventDefault()`.
+Use `events.click` for scene, view, popup, custom, or a single-level branch action. It takes precedence over legacy `action`. Branches test whether a scene has been visited or a tour is playing. See [events and custom actions](/@lang/guides/editor/hotspot-actions) for payloads and cancellation.
 
 Add an optional project-level `popups: ProjectPopupDefinition[]`. Each entry has a unique `id`, a nonempty `title`, and ordered `blocks` with unique IDs within that popup:
 
@@ -141,51 +141,53 @@ export function Tour({ project }: { project: LoadedPanoProject }) {
 }
 ```
 
-`ProjectPopupDialog` accepts `popup` (or `null` to close), `onOpenChange`, optional `closeLabel` and `onMediaError(block)`. It renders text as text, uses native audio/video controls without autoplay, and releases media when content closes or changes. It inherits `PanoDialog` fullscreen, sizing and focus behavior. Replace this component with your own overlay to customize rendering.
+`ProjectPopupDialog` accepts `popup` (or `null` to close), `onOpenChange`, optional `closeLabel` and `onMediaError(block)`. It renders text as text, uses native audio/video controls. Autoplay is off by default and can be requested per media block, subject to browser policy. Blocks also support headings, rich text, separators, galleries and buttons. It releases media when content closes or changes. It inherits `PanoDialog` fullscreen, sizing and focus behavior. Replace this component with your own overlay to customize rendering.
 
 ## Online scene maps
 
-Use `PanoGeoMap` or `PanoGeoMapOverlay` to place tour scenes on a Google, AMap, Baidu or standard XYZ basemap. See [Online scene maps](docs/geo-map.md).
+Use `PanoGeoMap` or `PanoGeoMapOverlay` to place tour scenes on a Google, AMap, Baidu or standard XYZ basemap. See [Online scene maps](/@lang/guides/viewer/online-map).
 
 ## Floor plan maps
 
-An optional project-level `map` places scene spots on one floor image. Projects without `map` stay valid, and `schemaVersion` remains 1. `loadPanoProject` returns the map with the floor image and spot icons resolved from the project directory. `parsePanoMap` and `resolvePanoMapAssets` are also exported from `/data` for custom loaders.
+An optional project-level `map` places scene spots on one floor image. Projects without `map` stay valid, and both project versions support this field. `loadPanoProject` returns the map with the floor image and spot icons resolved from the project directory. `parsePanoMap` and `resolvePanoMapAssets` are also exported from `/data` for custom loaders.
 
 ```json
-"map": {
-  "image": "assets/map/floor.webp",
-  "interaction": "zoom",
-  "maxScale": 4,
-  "iconSize": 28,
-  "presentation": {
-    "mode": "panel",
-    "anchor": {
-      "align": "bottom-left",
-      "axis": "horizontal",
-      "inset": 16
+{
+  "map": {
+    "image": "assets/map/floor.webp",
+    "interaction": "zoom",
+    "maxScale": 4,
+    "iconSize": 28,
+    "presentation": {
+      "mode": "panel",
+      "anchor": {
+        "align": "bottom-left",
+        "axis": "horizontal",
+        "inset": 16
+      },
+      "width": 240,
+      "height": 180
     },
-    "width": 240,
-    "height": 180
-  },
-  "controls": { "collapse": true, "zoom": true },
-  "sector": {
-    "angle": 70,
-    "radius": 56,
-    "followFov": false,
-    "color": "#38bdf8",
-    "opacity": 0.55,
-    "strokeColor": "#ffffff",
-    "strokeWidth": 1.5,
-    "strokeOpacity": 0.9
-  },
-  "spots": [{
-    "id": "entrance-spot",
-    "sceneId": "entrance",
-    "x": 0.31,
-    "y": 0.5,
-    "heading": 20,
-    "icon": "assets/map/pin.webp"
-  }]
+    "controls": { "collapse": true, "zoom": true },
+    "sector": {
+      "angle": 70,
+      "radius": 56,
+      "followFov": false,
+      "color": "#38bdf8",
+      "opacity": 0.55,
+      "strokeColor": "#ffffff",
+      "strokeWidth": 1.5,
+      "strokeOpacity": 0.9
+    },
+    "spots": [{
+      "id": "entrance-spot",
+      "sceneId": "entrance",
+      "x": 0.31,
+      "y": 0.5,
+      "heading": 20,
+      "icon": "assets/map/pin.webp"
+    }]
+  }
 }
 ```
 
@@ -341,13 +343,13 @@ These props override the map document for the current mount:
 
 Run `pnpm dev` and open `/map` for the playground. Authoring the same document is described in the [editor floor-plan section](../editor/README.md#floor-plan).
 
-The schema remains version 1 and old projects remain valid. Projects using new actions or a floor-plan map require a viewer that supports them. `parsePanoProject(input, { draft: true })` is for authoring only: it permits empty scene lists, unfinished popup titles/media, and an empty floor-plan image. Loading, saving and package export validate strictly. Host applications may save the same document in a database or map it to tables; the viewer has no database connection.
+Viewer reads both project versions. New Editor saves use v2. An authoring draft may contain incomplete fields. Host save and project ZIP support zero scenes, while playback, JSON download and website ZIP require a playable scene.
 
 For individual panoramas and existing configs use the pure data entry. Next.js viewer components need a client boundary; server-side data loading uses `/data`:
 
 ```ts
 import {
-  sceneFromViewerConfig, loadSceneFromJson, loadPanoProject,
+  sceneFromViewerConfig, loadSceneFromJson, viewerDocument,
 } from "@ericchen1990/pano-view/data";
 
 // A JSON API and a different asset/CDN origin.
@@ -356,17 +358,15 @@ const scene = await loadSceneFromJson(
   { id: "room", baseUrl: "https://cdn.example.com/rooms/123/" },
 );
 
-// Existing Node.js conversion results need no extra JSON request.
-const inlineScene = sceneFromViewerConfig(result.viewerConfig, {
+// result is the Node.js conversion result. Planar conversions have no viewerConfig.
+if (!result.viewerConfig) throw new Error("Expected a panorama");
+const config = viewerDocument(result.viewerConfig);
+const sceneFromResult = sceneFromViewerConfig(config, {
   id: "room", baseUrl: "https://cdn.example.com/rooms/123/",
 });
-
-// Use source.viewerConfig instead of source.viewerUrl to inline scene data.
-const project = await loadPanoProject({
-  schemaVersion: 1,
-  scenes: [{ id: "room", source: { viewerConfig: result.viewerConfig } }],
-}, { baseUrl: "https://cdn.example.com/rooms/123/" });
 ```
+
+Use `source.viewerUrl` for cropped panoramas in a project. The current project loader can normalize an inline cropped descriptor before loading it and then reject the normalized form. Use `viewerDocument` when serializing a standalone descriptor, and `loadSceneFromJson` to load the written file.
 
 ## URLs and upload mapping
 
@@ -379,7 +379,7 @@ const project = await loadPanoProject({
 
 URL inputs use the final response directory after redirects. Object inputs require `baseUrl`; it can also override the project directory. Directory trailing slashes are normalized. Domains and cloud prefixes stay outside converter JSON. Browsers accept relative entry URLs; Node.js requires absolute HTTP(S) entry URLs. Full resource URLs remain intact; leading `/` paths resolve against the resource base origin.
 
-If uploads rename files or scatter directories, provide synchronous `resolveAssetUrl(path, context)`. Context has `defaultUrl`, `kind` (`tile`, `preview`, `hotspot`, `map`), `sceneId` and optional `hotspotId`. Return a final absolute URL or site-root path; it is not joined again. `uploadedUrls` below is application-owned:
+If uploads rename files or scatter directories, provide synchronous `resolveAssetUrl(path, context)`. Context has `defaultUrl`, `kind` (`tile`, `preview`, `hotspot`, `map`, `player`), `sceneId` and optional `hotspotId`. Return a final absolute URL or site-root path; it is not joined again. `uploadedUrls` below is application-owned:
 
 ```ts
 const project = await loadPanoProject("/tour/project.json", {

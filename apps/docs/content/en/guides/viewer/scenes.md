@@ -87,6 +87,81 @@ While a detail wait or transition runs, panorama drag/zoom input is locked and
 is still being prepared. `maxTextureMemoryMb` and `maxConcurrentTileLoads`
 apply to the whole `Scenes` viewer rather than to each tile scene.
 
+## Guided tour keyframes
+
+Save this v2 project next to the two converted scene folders. Pass it to the [PanoPlayer loader](/@lang/guides/viewer/static-projects) and start the guided tour. The first scene holds for six seconds. Its first keyframe eases toward the second, and its hotspot fades in and out inside seconds 1–4. In the editor, set these values in the [tour timeline](/@lang/guides/editor/hotspot-actions#guided-tour). Use Viewer 6.8+ and Editor 5.1+ for the timing options shown.
+
+```json
+{
+  "schemaVersion": 2,
+  "scenes": [
+    {
+      "id": "entrance",
+      "source": {
+        "viewerUrl": "./entrance/viewer.json"
+      },
+      "timeline": {
+        "duration": 6,
+        "keyframes": [
+          {
+            "time": 0,
+            "yaw": 0,
+            "pitch": 0,
+            "easing": "easeInOut"
+          },
+          {
+            "time": 4,
+            "yaw": 45,
+            "pitch": 0
+          }
+        ]
+      },
+      "hotspots": [
+        {
+          "id": "info",
+          "type": "text",
+          "position": {
+            "yaw": 30,
+            "pitch": 0
+          },
+          "text": "Entrance",
+          "timeRange": {
+            "start": 1,
+            "end": 4,
+            "enter": {
+              "effect": "fade",
+              "duration": 0.3
+            },
+            "exit": {
+              "effect": "fade",
+              "duration": 0.3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "hall",
+      "source": {
+        "viewerUrl": "./hall/viewer.json"
+      }
+    }
+  ],
+  "tour": {
+    "steps": [
+      {
+        "sceneId": "entrance",
+        "duration": 6
+      },
+      {
+        "sceneId": "hall",
+        "duration": 5
+      }
+    ]
+  }
+}
+```
+
 ## Props
 
 - `scenes` — required. Supports `type: "sphere" | "tile" | "sphereTile"`.

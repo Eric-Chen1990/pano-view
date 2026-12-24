@@ -45,6 +45,7 @@
 - [`TextHotspot`](#texthotspot) — 球面位置上的栅格化纯文本
 - [`IframeHotspot`](#iframehotspot) — 球面位置上的嵌入文档叠加层
 - [`CalloutHotspot`](#callouthotspot) — 带动画引线卡片的圆点标注
+- [`PortalHotspot`](/@lang/guides/viewer/portal-hotspot) — 门洞预览和场景跳转
 - [`PolygonHotspot`](#polygonhotspot) — 闭合球面区域
 - [`PolylineHotspot`](#polylinehotspot) — 开放球面路径
 

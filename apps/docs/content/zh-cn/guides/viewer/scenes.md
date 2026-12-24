@@ -44,6 +44,81 @@ const scenes: Scene[] = [
 
 细节加载等待或转场进行时，全景拖拽/缩放输入被锁定，`renderHotspots` 被隐藏。新的 `activeSceneId` 会取代仍在准备中的目标。`maxTextureMemoryMb` 与 `maxConcurrentTileLoads` 作用于整个 `Scenes` 查看器，而非每个瓦片场景单独计算。
 
+## 关键帧
+
+将下面的 v2 工程保存到两个转换目录旁边，用 [PanoPlayer 加载](/@lang/guides/viewer/static-projects)后开始导览。第一个场景停留 6 秒，相机从第一个关键帧缓动至第二个。热点在第 1–4 秒的区间内淡入淡出。在编辑器中可通过[导览时间线](/@lang/guides/editor/hotspot-actions#导览)设置这些值。此示例所用的时间参数需要 Viewer 6.8+ 和 Editor 5.1+。
+
+```json
+{
+  "schemaVersion": 2,
+  "scenes": [
+    {
+      "id": "entrance",
+      "source": {
+        "viewerUrl": "./entrance/viewer.json"
+      },
+      "timeline": {
+        "duration": 6,
+        "keyframes": [
+          {
+            "time": 0,
+            "yaw": 0,
+            "pitch": 0,
+            "easing": "easeInOut"
+          },
+          {
+            "time": 4,
+            "yaw": 45,
+            "pitch": 0
+          }
+        ]
+      },
+      "hotspots": [
+        {
+          "id": "info",
+          "type": "text",
+          "position": {
+            "yaw": 30,
+            "pitch": 0
+          },
+          "text": "Entrance",
+          "timeRange": {
+            "start": 1,
+            "end": 4,
+            "enter": {
+              "effect": "fade",
+              "duration": 0.3
+            },
+            "exit": {
+              "effect": "fade",
+              "duration": 0.3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "hall",
+      "source": {
+        "viewerUrl": "./hall/viewer.json"
+      }
+    }
+  ],
+  "tour": {
+    "steps": [
+      {
+        "sceneId": "entrance",
+        "duration": 6
+      },
+      {
+        "sceneId": "hall",
+        "duration": 5
+      }
+    ]
+  }
+}
+```
+
 ## 属性
 
 - `scenes` — 必填。支持 `type: "sphere" | "tile" | "sphereTile"`。

@@ -1,6 +1,6 @@
 # Viewer overview
 
-[Display a 360° panorama in React](https://www.pano-view.com/guides/react-360-panorama-viewer) · [AI quickstart](https://www.pano-view.com/ai-docs/react.md)
+[Display a 360° panorama in React](/@lang/guides/viewer/react-panorama) · [AI quickstart](https://www.pano-view.com/ai-docs/react.md)
 
 Composable React components for equirectangular and krpano-style multiresolution panorama viewers.
 

@@ -48,7 +48,7 @@ export async function loadTour() {
 }
 ```
 
-`source` 必须在 `viewerUrl` 与内嵌 `viewerConfig` 中二选一，可加 `baseUrl` 覆盖该场景的全景资源根目录。`title`、`initialView`、`hotspots` 可省略。未指定 `initialSceneId` 时使用第一项。场景 ID 全项目唯一，热点 ID 在各场景内唯一，跳转目标必须存在。
+瓦片场景使用 `source.viewerUrl` 或内嵌 `source.viewerConfig`。直接媒体场景使用 `source.type: "sphere"` 配合 `src`、`previewUrl`，或使用 `source.type: "video"` 配合 `src` 或 `variants`。两类媒体在 v1 和 v2 都可播放，编辑器 ZIP 导出要求瓦片场景。未设置入口时使用第一场景，场景 ID 必须唯一，热点跳转目标必须存在。可用 `source.baseUrl` 覆盖场景资源目录。
 
 `loadPanoProject` 读取项目及各场景的轻量配置，以最多四个并发请求加载元数据；任一失败会整体报错，不加载所有纹理。返回的 `LoadedPanoProject` 包含 `initialSceneId` 和 `scenes`；每项保存运行时 `scene`、标题、初始视角和已解析资源地址的热点。可直接传给 `ProjectScenes`。
 
@@ -58,7 +58,7 @@ export async function loadTour() {
 
 `sceneLinks` 从清单读取可交互的点击跳转，包括传送门，并忽略无效目标；它不合成反向边，也不把场景列表当成路线。`findProjectScenePath` 用广度优先搜索最少跳转次数，返回包含起点和终点的场景 ID，不可达时返回 `null`。`avoid` 可在失败后绕开一个场景。这不是步行距离。宿主应逐步切换，并等 `onSceneReady` 后再前进一步。
 
-这些字段属于 schemaVersion 1，需要比 6.4.0 更新的查看器。更早的版本会因未知字段拒绝文档。当前编辑器只打包顶层 `map` 和 `geoMap`，打开或重新保存带 `floors` 的项目可能丢掉楼层归属，也不会打包各层平面图资源。在编辑器支持该格式前，不要用它往返保存这类项目。
+Editor 5.0 起保留场景的楼层归属，工程包和静态网站 ZIP 都包含各层平面图。参见[编辑多楼层平面图](/@lang/guides/editor/floor-plan)。
 
 Playground 性能页可对 100、1,000、3,000 场景比较外链与内嵌配置的清单大小和索引时间，并测量两个真实场景在大目录中的首个可见帧与切场时间。索引不产生场景描述请求；可见路线的时间是渲染提交时间，随设备和网络变化。
 
@@ -94,7 +94,7 @@ export function Tour() {
 }
 ```
 
-`ProjectScenes` 放在 `PanoViewer` 内，复用全部九类现有热点。`action: { type: "scene", sceneId }` 点击后切换场景；没有 action 的音频、视频、序列热点点击切换播放。离开场景时卸载媒体，再次进入恢复 JSON 初始播放配置。浏览器仍可能阻止自动播放。
+`ProjectScenes` 放在 `PanoViewer` 内，复用全部十一类热点。`action: { type: "scene", sceneId }` 点击后切换场景；没有 action 的音频、视频、序列热点点击切换播放。离开场景时卸载媒体，再次进入恢复 JSON 初始播放配置。浏览器仍可能阻止自动播放。
 
 配置了 `initialView` 的场景在 `onSceneReady` 时应用视角，缺省字段为 yaw 0、pitch 0、fov 75；未配置时保持当前视角。过渡期间热点隐藏。使用 `activeSceneId` / `onActiveSceneIdChange` 可控制当前场景。未受控时内部状态从 `project.initialSceneId` 开始；`project` 引用变化会重置该选择。`onHotspotClick(event)` 中调用 `event.preventDefault()` 可取消默认动作；`onHotspotError` 提供 `sceneId`、热点和原始错误；媒体的原始错误可能是带有 `error` 字段的事件。`renderHotspot(hotspot, context)` 返回 `undefined` 使用默认渲染，返回 `null` 隐藏；context 包含 `sceneId`、`playing`、`onClick`、`onHoverChange`、`togglePlayback`、`reportError` 和 `renderDefault`。
 
@@ -102,7 +102,7 @@ export function Tour() {
 
 ## 热点动作与共享弹窗内容
 
-`ProjectHotspotAction` 是可辨别联合类型。场景跳转保持 `{ type: "scene", sceneId }`；`{ type: "view", view: { yaw, pitch, fov }, duration?: number }` 调整当前场景视角，默认按时长自动估算（随角距离与 FOV 变化），`0` 表示立即应用；`{ type: "popup", popupId }` 请求共享内容。读取 `sceneId` 前先判断 `action.type`。显式动作优先于媒体播放，三种动作均可由 `onHotspotClick(event).preventDefault()` 取消。
+用 `events.click` 设置场景跳转、视角、弹窗、自定义或单层条件动作。它优先于旧 `action`。条件可判断场景是否已访问或导览是否正在播放。参数和取消方式见[事件和自定义动作](/@lang/guides/editor/hotspot-actions)。
 
 项目新增可选 `popups: ProjectPopupDefinition[]`。每项包含唯一 `id`、非空 `title` 和有序 `blocks`；内容块 ID 在弹窗内唯一：
 
@@ -141,51 +141,53 @@ export function Tour({ project }: { project: LoadedPanoProject }) {
 }
 ```
 
-`ProjectPopupDialog` 接收 `popup`（null 关闭）、`onOpenChange`，以及可选 `closeLabel` 和 `onMediaError(block)`。文字按纯文本展示，音视频使用原生控件且不自动播放；关闭或切换内容时释放媒体。全屏、尺寸和焦点行为复用 `PanoDialog`。需要自定义渲染时可替换成自己的 Overlay。
+`ProjectPopupDialog` 接收 `popup`（null 关闭）、`onOpenChange`，以及可选 `closeLabel` 和 `onMediaError(block)`。文字按纯文本展示，音视频使用原生控件，默认关闭自动播放。可在媒体块上请求自动播放，最终受浏览器策略限制。内容块还支持标题、富文本、分隔线、画廊和按钮；关闭或切换内容时释放媒体。全屏、尺寸和焦点行为复用 `PanoDialog`。需要自定义渲染时可替换成自己的 Overlay。
 
 ## 在线场景地图
 
-通过 `PanoGeoMap` 或 `PanoGeoMapOverlay` 将导览场景标记在 Google、高德、百度或标准 XYZ 底图上。配置方式见[在线场景地图](docs/geo-map.md)。
+通过 `PanoGeoMap` 或 `PanoGeoMapOverlay` 将导览场景标记在 Google、高德、百度或标准 XYZ 底图上。配置方式见[在线场景地图](/@lang/guides/viewer/online-map)。
 
 ## 平面图地图
 
 项目可选字段 `map` 把场景点位放在一张平面图上。没有 `map` 的旧项目仍然有效，v1 和 v2 都支持这个字段。`loadPanoProject` 返回的地图已按项目目录解析平面图和点位图标。自定义加载器也可使用 `/data` 导出的 `parsePanoMap` 与 `resolvePanoMapAssets`。
 
 ```json
-"map": {
-  "image": "assets/map/floor.webp",
-  "interaction": "zoom",
-  "maxScale": 4,
-  "iconSize": 28,
-  "presentation": {
-    "mode": "panel",
-    "anchor": {
-      "align": "bottom-left",
-      "axis": "horizontal",
-      "inset": 16
+{
+  "map": {
+    "image": "assets/map/floor.webp",
+    "interaction": "zoom",
+    "maxScale": 4,
+    "iconSize": 28,
+    "presentation": {
+      "mode": "panel",
+      "anchor": {
+        "align": "bottom-left",
+        "axis": "horizontal",
+        "inset": 16
+      },
+      "width": 240,
+      "height": 180
     },
-    "width": 240,
-    "height": 180
-  },
-  "controls": { "collapse": true, "zoom": true },
-  "sector": {
-    "angle": 70,
-    "radius": 56,
-    "followFov": false,
-    "color": "#38bdf8",
-    "opacity": 0.55,
-    "strokeColor": "#ffffff",
-    "strokeWidth": 1.5,
-    "strokeOpacity": 0.9
-  },
-  "spots": [{
-    "id": "entrance-spot",
-    "sceneId": "entrance",
-    "x": 0.31,
-    "y": 0.5,
-    "heading": 20,
-    "icon": "assets/map/pin.webp"
-  }]
+    "controls": { "collapse": true, "zoom": true },
+    "sector": {
+      "angle": 70,
+      "radius": 56,
+      "followFov": false,
+      "color": "#38bdf8",
+      "opacity": 0.55,
+      "strokeColor": "#ffffff",
+      "strokeWidth": 1.5,
+      "strokeOpacity": 0.9
+    },
+    "spots": [{
+      "id": "entrance-spot",
+      "sceneId": "entrance",
+      "x": 0.31,
+      "y": 0.5,
+      "heading": 20,
+      "icon": "assets/map/pin.webp"
+    }]
+  }
 }
 ```
 
@@ -341,13 +343,13 @@ export function Tour({ project }: { project: LoadedPanoProject }) {
 
 运行 `pnpm dev` 并打开 `/map` 可查看示例。同一份文档的编辑方式见[编辑器平面图](../editor/README.zh-CN.md#平面图)。
 
-继续使用 schemaVersion 1，旧项目仍可读取。包含新动作或平面图的项目需使用支持它们的查看器。`parsePanoProject(input, { draft: true })` 仅用于编辑草稿，允许空场景列表、未完成的弹窗标题/媒体，以及空的平面图路径；加载、保存和导出仍严格校验。宿主可将同一份文档存入数据库或映射到表，查看器不直接连接数据库。
+Viewer 可读取 v1 和 v2，编辑器统一保存为 v2。草稿可包含未完成字段。宿主保存和工程 ZIP 允许零场景，播放、单独下载 JSON 和网站 ZIP 需要有效场景。
 
 单图和已有配置可用纯数据入口；Next.js 的查看器组件需位于客户端边界，服务端加载数据则使用 `/data`：
 
 ```ts
 import {
-  sceneFromViewerConfig, loadSceneFromJson, loadPanoProject,
+  sceneFromViewerConfig, loadSceneFromJson, viewerDocument,
 } from "@ericchen1990/pano-view/data";
 
 // A JSON API and a different asset/CDN origin.
@@ -356,17 +358,15 @@ const scene = await loadSceneFromJson(
   { id: "room", baseUrl: "https://cdn.example.com/rooms/123/" },
 );
 
-// Existing Node.js conversion results need no extra JSON request.
-const inlineScene = sceneFromViewerConfig(result.viewerConfig, {
+// result 来自 Node.js 转换。平面图没有 viewerConfig。
+if (!result.viewerConfig) throw new Error("需要全景转换结果");
+const config = viewerDocument(result.viewerConfig);
+const sceneFromResult = sceneFromViewerConfig(config, {
   id: "room", baseUrl: "https://cdn.example.com/rooms/123/",
 });
-
-// Use source.viewerConfig instead of source.viewerUrl to inline scene data.
-const project = await loadPanoProject({
-  schemaVersion: 1,
-  scenes: [{ id: "room", source: { viewerConfig: result.viewerConfig } }],
-}, { baseUrl: "https://cdn.example.com/rooms/123/" });
 ```
+
+工程中的局部全景请用 `source.viewerUrl` 引用外部描述文件。当前工程加载器可能先归一化内嵌裁切配置，再拒绝归一化后的格式。自行写出独立描述文件时使用 `viewerDocument`，加载文件时可用 `loadSceneFromJson`。
 
 ## 地址与上传映射
 
@@ -379,7 +379,7 @@ const project = await loadPanoProject({
 
 URL 入口以重定向后最终地址所在目录为默认根目录；对象入口必须提供 `baseUrl`，可用它覆盖项目根目录。目录末尾斜杠自动统一，域名和云前缀无需写回转换 JSON。浏览器接受相对入口地址，Node.js 需要绝对 HTTP(S) 地址。完整资源 URL 不重新拼接，`/` 开头的地址相对资源基准的 origin 解析。
 
-上传时若改名或打散目录，使用同步 `resolveAssetUrl(path, context)`。context 提供 `defaultUrl`、`kind`（`tile`、`preview`、`hotspot` 或 `map`）、`sceneId` 和可选 `hotspotId`。返回最终的完整 URL 或站点根路径；不会再次拼接。`uploadedUrls` 由业务提供：
+上传时若改名或打散目录，使用同步 `resolveAssetUrl(path, context)`。context 提供 `defaultUrl`、`kind`（`tile`、`preview`、`hotspot`、`map` 或 `player`）、`sceneId` 和可选 `hotspotId`。返回最终的完整 URL 或站点根路径；不会再次拼接。`uploadedUrls` 由业务提供：
 
 ```ts
 const project = await loadPanoProject("/tour/project.json", {

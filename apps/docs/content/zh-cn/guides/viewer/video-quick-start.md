@@ -1,5 +1,15 @@
 # 在 React 中播放 360° 视频
 
+## 安装查看器
+
+<!-- viewer-install -->
+
+## 播放带字幕的 360° 视频
+
+准备 2:1 视频、预览海报和 WebVTT 字幕，并替换示例中的路径。
+
+<!-- videoExample -->
+
 用 `PanoViewer` 和 `PanoVideo` 播放等距柱状视频。视频、预览海报和字幕可分别使用不同地址。完整示例见 [React 360° 视频专题](/@lang/guides/viewer/video-integration)。
 
 ## 播放与排查

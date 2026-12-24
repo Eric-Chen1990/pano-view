@@ -1,7 +1,7 @@
 import { useStaticSearch, type SearchResultRecord } from "fumadocs-core/search/client";
 import { useEffect, useRef, useState } from "react";
 import { copy, localPath, navigation, tasks, taskLocation, type Language } from "./model";
-import referenceTargets from "../.generated/reference-targets.json";
+import exactTargets from "../.generated/exact-targets.json";
 
 type Result = Pick<SearchResultRecord, "id" | "url" | "type" | "content" | "breadcrumbs">;
 
@@ -9,13 +9,13 @@ function selectResults(records: SearchResultRecord[], query: string, language: L
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
   const matches = new Map<string, { item: Result; rank: number }>();
-  // Short, exact technical names should survive the full-text engine's per-page result limit.
-  for (const target of referenceTargets[language]) {
+  // Exact headings should survive the full-text engine's per-page result limit.
+  for (const target of exactTargets[language]) {
     if (target.title.toLowerCase() !== normalized) continue;
-    const section = target.url.includes("/config/") ? "config" : "api";
+    const section = target.url.includes("/config/") ? "config" : target.url.includes("/api/") ? "api" : "guides";
     const item: Result = { id: target.url, url: target.url, type: "heading",
       content: target.title, breadcrumbs: [copy[language].sections[section], target.page] };
-    matches.set(target.url, { item, rank: 5 });
+    matches.set(section === "guides" ? target.url.split("#")[0] : target.url, { item, rank: 5 });
   }
   for (const task of tasks[language]) {
     if (normalized.length < 2 || !task.title.toLowerCase().includes(normalized)) continue;

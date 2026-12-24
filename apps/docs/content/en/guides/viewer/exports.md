@@ -45,6 +45,7 @@
 - [`TextHotspot`](#texthotspot) — rasterized plain text at a position
 - [`IframeHotspot`](#iframehotspot) — embedded document overlay at a position
 - [`CalloutHotspot`](#callouthotspot) — marker with an animated leader-line card
+- [`PortalHotspot`](/@lang/guides/viewer/portal-hotspot) — doorway preview and scene entry
 - [`PolygonHotspot`](#polygonhotspot) — closed spherical area
 - [`PolylineHotspot`](#polylinehotspot) — open spherical path
 

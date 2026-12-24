@@ -7,6 +7,7 @@
 | `outputDir`    | string               | Final absolute output directory after successful conversion.                                                  |
 | `manifest`     | ConversionManifest   | Full description, matching manifest.json in the output directory.                                         |
 | `viewerConfig` | ViewerConfig \| null | Compact panorama viewer props; null for planar images.                                                    |
+| `calibration` | PanoramaCalibration, optional | GPano pose and initial view, also saved as calibration.json when available. |
 | `assets`       | OutputAsset[]        | Metadata for generated files, including manifest.json. Concurrent array order is not a business contract. |
 
 `restoreImage(descriptionPath, options): Promise<RestorationResult>`

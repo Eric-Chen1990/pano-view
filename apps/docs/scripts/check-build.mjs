@@ -23,6 +23,15 @@ for (const [product, entries] of Object.entries(coverage)) {
     .filter(({ title }) => /^\d+\.\d+\.\d+$/.test(title)).map(({ title }) => title);
   assert.deepEqual(releaseHeadings("en"), releaseHeadings("zh-cn"), "Missing localized release entry for " + product);
 }
+const exactTargets = JSON.parse(await readFile(".generated/exact-targets.json", "utf8"));
+for (const [title, url] of [
+  ["map-sources.json", "/zh-cn/guides/editor/customization#map-sourcesjson"],
+  ["关键帧", "/zh-cn/guides/viewer/scenes#" + encodeURIComponent("关键帧")],
+]) {
+  assert.ok(exactTargets["zh-cn"].some((target) => target.title === title && target.url === url),
+    "Missing exact guide search target: " + title);
+}
+assert.equal(pages["/zh-cn/guides/viewer/static-projects"].alternateAnchors["平面图地图"], "floor-plan-maps");
 const indexablePaths = paths.filter((path) => /^\/(en|zh-cn)(\/|$)/.test(path));
 const published = Boolean(settings.published && settings.origin);
 const descriptions = new Map();
@@ -82,7 +91,7 @@ globalThis.fetch = async (url) => new Response(await readFile(join(site, new URL
 try {
   for (const [language, samples] of Object.entries({
     en: [["PanoViewer", "/api/viewer/index"], ["events.click", "/config/project"], ["pano-convert restore", "/guides/converter/cli"]],
-    "zh-cn": [["热点", "/guides/"], ["draftKey", "/api/editor/index"], ["timeRange.enter", "/config/project"], ["鱼眼", "/guides/converter/"]],
+    "zh-cn": [["map-sources.json", "/guides/editor/customization"], ["关键帧", "/guides/viewer/scenes"], ["热点", "/guides/"], ["draftKey", "/api/editor/index"], ["timeRange.enter", "/config/project"], ["鱼眼", "/guides/converter/"]],
   })) {
     const from = "http://localhost/search/" + language + ".json";
     const client = staticClient({ from });
@@ -112,7 +121,6 @@ assert.equal(descriptions.size, indexablePaths.length + 1);
 for (const [path, article] of Object.entries(pages)) {
   if (!["viewer/react-panorama", "viewer/tour", "viewer/video-quick-start", "viewer/krpano-quick-start"]
     .some((slug) => path.endsWith("/guides/" + slug))) continue;
-  if (path.startsWith("/zh-cn") && /video-quick-start|krpano-quick-start/.test(path)) continue;
   assert.match(article.html.replace(/<[^>]+>/g, ""), /pnpm add @ericchen1990\/pano-view/, path);
   if (path.endsWith("/tour")) assert.ok(article.html.includes(`href="${settings.playground}/editor"`), path);
 }
