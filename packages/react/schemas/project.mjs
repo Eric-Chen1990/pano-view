@@ -83,6 +83,10 @@ const definitions = {
     hintPosition: choice("top", "center", "bottom"), introPosition: choice("top", "center", "bottom"), coverOpacity: unit,
   }),
   Player: object({
+    adjustments: object({
+      exposure: range(-2, 2), saturation: range(-1, 1), contrast: range(-1, 1),
+      clarity: range(-1, 1), sharpen: unit, blur: unit,
+    }),
     ...playbackSettings, brandTitle: nonblank, brandSubtitle: nonblank, logo: resource, brandUrl: nonblank, copyright: nonblank,
     cover: resource, introTitle: nonblank, introButton: nonblank, startScreen: boolean, introAnimation: boolean,
     startTour: boolean, hint: nonblank, gyro: boolean, vr: boolean, audioAutoplay: boolean, zoomStep: range(1, 40), directionStep: range(1, 90),

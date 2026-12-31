@@ -91,7 +91,10 @@ export function PanoFilter({
 
   useLayoutEffect(() => host.split.subscribe(() => invalidate()), [host, invalidate]);
 
-  if (!snapshot.enabled || !snapshot.adjustments?.clarity) return null;
-  return gpu ? <WebGPUClarityPass host={host} passes={gpu.passes} />
-    : <PanoClarityPass views={host.clarityViews} />;
+  const blur = Boolean(snapshot.adjustments?.blur);
+  const clarity = Boolean(snapshot.adjustments?.clarity) && !blur;
+  const detail = Boolean(snapshot.adjustments?.sharpen) || blur;
+  if (!snapshot.enabled || (!clarity && !detail)) return null;
+  return gpu ? <WebGPUClarityPass host={host} passes={gpu.passes} clarity={clarity} detail={detail} blur={blur} />
+    : <PanoClarityPass host={host} clarity={clarity} detail={detail} blur={blur} />;
 }

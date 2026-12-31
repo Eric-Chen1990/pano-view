@@ -16,9 +16,13 @@ export type PanoFilterHost = {
   revision: number;
   listeners: Set<() => void>;
   webgpuClaritySources: WeakSet<Material>;
-  webgpuClarityViews: Map<Camera, { target: RenderTarget; viewport: Vector4; texel: Vector2 }>;
+  webgpuClarityViews: Map<Camera, PanoWebGPUDetailView>;
+  webgpuDetailViews: Map<Camera, PanoWebGPUDetailView>;
   clarityViews: Map<Camera, PanoClarityView>;
+  detailViews: Map<Camera, PanoClarityView>;
 };
+
+export type PanoWebGPUDetailView = { target: RenderTarget; viewport: Vector4; texel: Vector2 };
 
 export const PanoFilterHostContext = createContext<PanoFilterHost | null>(null);
 
@@ -30,8 +34,10 @@ export function createPanoFilterHost(): PanoFilterHost {
     revision: 0,
     listeners: new Set(),
     clarityViews: new Map(),
+    detailViews: new Map(),
     webgpuClaritySources: new WeakSet(),
     webgpuClarityViews: new Map(),
+    webgpuDetailViews: new Map(),
   };
 }
 

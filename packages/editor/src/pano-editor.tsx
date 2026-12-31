@@ -223,6 +223,7 @@ export function PanoEditor(props: PanoEditorProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const selectedAsset = project.assetLibrary?.find((asset) => asset.id === selectedAssetId);
   const [playerPanel, setPlayerPanel] = useState<PlayerPanel>("theme");
+  const [showOriginalPicture, setShowOriginalPicture] = useState(false);
   const [playerDevice, setPlayerDevice] = useState<PanoPlayerDevice>("desktop");
   const [previewHotspotTest, setPreviewHotspotTest] = useState(false);
   const [projectCheck, setProjectCheck] = useState(false);
@@ -337,6 +338,11 @@ export function PanoEditor(props: PanoEditorProps) {
     !preview &&
     sidebarMode === "appearance" &&
     (!compact || focusLayout || compactSheet !== undefined);
+  const picturePanelOpen = sidebarMode === "appearance" && playerPanel === "viewing" && !preview;
+  const hasPictureAdjustments = Boolean(project.player?.adjustments);
+  useEffect(() => {
+    if (!picturePanelOpen || !hasPictureAdjustments) setShowOriginalPicture(false);
+  }, [picturePanelOpen, hasPictureAdjustments]);
   useEffect(() => {
     if (sidebarMode === "appearance") {
       if (!appearanceOrigin.current && active) {
@@ -2781,6 +2787,7 @@ export function PanoEditor(props: PanoEditorProps) {
               appearancePreview={appearancePreview}
               appearanceDevice={playerDevice}
               appearancePanel={appearancePreview ? playerPanel : undefined}
+              showOriginalPicture={picturePanelOpen && showOriginalPicture}
               onAppearanceScene={(id) => navigate(id, { keepSheet: true })}
               testRequest={testRequest}
               arrivalPreviewSlot={arrivalPreviewSlot}
@@ -3138,6 +3145,7 @@ export function PanoEditor(props: PanoEditorProps) {
               ) : (
                 <PlayerSettingsPanel panel={playerPanel} settings={project.player} assets={project.assetLibrary}
                   device={playerDevice} onDevice={setPlayerDevice}
+                  showOriginalPicture={showOriginalPicture} onShowOriginalPicture={setShowOriginalPicture}
                   onBegin={begin} onEnd={end} t={t}
                   onChange={(player) => publish({ ...history.current, player })} />
               );

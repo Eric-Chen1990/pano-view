@@ -52,6 +52,6 @@ test("device texture budgets remain the mobile-safe defaults", () => {
 });
 
 test("natural look resolves without changing exposure, saturation, or contrast", () => {
-  assert.deepEqual(resolvePanoColorAdjustments(NATURAL_PANO_LOOK), NATURAL_PANO_LOOK);
+  assert.deepEqual(resolvePanoColorAdjustments(NATURAL_PANO_LOOK), { ...NATURAL_PANO_LOOK, sharpen: 0, blur: 0 });
   assert.equal(NATURAL_PANO_LOOK.clarity > 0 && NATURAL_PANO_LOOK.clarity <= 0.1, true);
 });

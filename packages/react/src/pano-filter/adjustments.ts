@@ -7,7 +7,22 @@ export type PanoColorAdjustments = Readonly<{
   contrast?: number;
   /** Local midtone contrast, from -1 (softer) to 1 (stronger). */
   clarity?: number;
+  /** Fine-edge sharpening, from 0 (off) to 1. */
+  sharpen?: number;
+  /** Screen-space Gaussian blur, from 0 (off) to 1 (strong background blur). */
+  blur?: number;
 }>;
+
+export const PANO_ADJUSTMENT_RANGES = {
+  exposure: [-2, 2],
+  saturation: [-1, 1],
+  contrast: [-1, 1],
+  clarity: [-1, 1],
+  sharpen: [0, 1],
+  blur: [0, 1],
+} as const satisfies Record<keyof PanoColorAdjustments, readonly [number, number]>;
+
+export const SHARPEN_DELTA_LIMIT = 0.08;
 
 /**
  * Optional midtone clarity for a slightly clearer look without shifting color.
@@ -19,11 +34,11 @@ export const NATURAL_PANO_LOOK = {
   saturation: 0,
   contrast: 0,
   clarity: 0.08,
-} as const satisfies Required<PanoColorAdjustments>;
+} as const satisfies PanoColorAdjustments;
 
-function normalize(value: number | undefined, limit: number): number {
+function normalize(value: number | undefined, [min, max]: readonly [number, number]): number {
   return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(-limit, Math.min(limit, value))
+    ? Math.max(min, Math.min(max, value))
     : 0;
 }
 
@@ -31,9 +46,11 @@ export function resolvePanoColorAdjustments(
   adjustments?: PanoColorAdjustments,
 ): Required<PanoColorAdjustments> {
   return {
-    exposure: normalize(adjustments?.exposure, 2),
-    saturation: normalize(adjustments?.saturation, 1),
-    contrast: normalize(adjustments?.contrast, 1),
-    clarity: normalize(adjustments?.clarity, 1),
+    exposure: normalize(adjustments?.exposure, PANO_ADJUSTMENT_RANGES.exposure),
+    saturation: normalize(adjustments?.saturation, PANO_ADJUSTMENT_RANGES.saturation),
+    contrast: normalize(adjustments?.contrast, PANO_ADJUSTMENT_RANGES.contrast),
+    clarity: normalize(adjustments?.clarity, PANO_ADJUSTMENT_RANGES.clarity),
+    sharpen: normalize(adjustments?.sharpen, PANO_ADJUSTMENT_RANGES.sharpen),
+    blur: normalize(adjustments?.blur, PANO_ADJUSTMENT_RANGES.blur),
   };
 }

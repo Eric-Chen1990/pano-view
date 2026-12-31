@@ -20,6 +20,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   PanoViewer,
+  PanoFilter,
   resolvePlayerChrome,
   resolvePlayerAssets,
   resolvePlayerAppearance,
@@ -189,6 +190,7 @@ export function EditorViewer({
   appearancePreview = false,
   appearanceDevice,
   appearancePanel,
+  showOriginalPicture,
   onAppearanceScene,
 }: {
   project: PanoProjectDefinition;
@@ -255,6 +257,7 @@ export function EditorViewer({
   appearancePreview?: boolean;
   appearanceDevice?: PanoPlayerDevice;
   appearancePanel?: PlayerPanel;
+  showOriginalPicture?: boolean;
   onAppearanceScene?: (sceneId: string) => void;
 }) {
   const [popupSelection, setPopupSelection] = useState<{ id?: string; sceneId?: string; preview: boolean }>({ sceneId: activeId, preview });
@@ -712,6 +715,7 @@ export function EditorViewer({
               );
             } : undefined}
           >
+            {project.player?.adjustments ? <PanoFilter adjustments={project.player.adjustments} enabled={!showOriginalPicture} /> : null}
             <PanoVisitSession enabled={preview} />
             {!preview ? (
               <PanoEvents onResize={({ height }) => {

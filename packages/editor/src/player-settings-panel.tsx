@@ -2,6 +2,7 @@ import {
   PLAYER_BUTTONS, PLAYER_CORNERS, PLAYER_EDGES, PLAYER_FONTS, PLAYER_LOAD_STYLES, PLAYER_TRANSITIONS,
   type PanoPlaybackSettings, type PanoPlayerDevice, type PanoPlayerSettings, type PlayerAppearance, type ProjectAsset,
 } from "@ericchen1990/pano-view/data";
+import { PanoColorAdjustmentSliders } from "@ericchen1990/pano-view/ui";
 import { Field, type FieldSpec } from "./fields";
 import type { Translate } from "./i18n";
 
@@ -157,7 +158,9 @@ function ConfigFields<T extends object>({ fields, value, inherited, assets, onCh
   })}</div>;
 }
 
-export function PlayerSettingsPanel({ panel, settings, assets, device, onDevice, onChange, onBegin, onEnd, t }: {
+export function PlayerSettingsPanel({
+  panel, settings, assets, device, onDevice, onChange, onBegin, onEnd, showOriginalPicture, onShowOriginalPicture, t,
+}: {
   panel: PlayerPanel;
   settings?: PanoPlayerSettings;
   assets?: readonly ProjectAsset[];
@@ -166,6 +169,8 @@ export function PlayerSettingsPanel({ panel, settings, assets, device, onDevice,
   onChange: (value: PanoPlayerSettings) => void;
   onBegin: () => void;
   onEnd: () => void;
+  showOriginalPicture?: boolean;
+  onShowOriginalPicture?: (show: boolean) => void;
   t: Translate;
 }) {
   const layout = device === "desktop" ? settings?.appearance : settings?.devices?.[device];
@@ -185,6 +190,25 @@ export function PlayerSettingsPanel({ panel, settings, assets, device, onDevice,
   };
   return <>
     {fields ? <ConfigFields fields={fields} value={settings} assets={assets} onChange={onChange} onBegin={onBegin} onEnd={onEnd} t={t} /> : null}
+    {panel === "viewing" ? <fieldset className="pne-content-style">
+      <legend>{t("Picture adjustments")}</legend>
+      <div className="pne-fields">
+        <PanoColorAdjustmentSliders value={settings?.adjustments} translate={t} onFocus={onBegin} onBlur={onEnd}
+          onChange={(adjustments) => {
+            onShowOriginalPicture?.(false);
+            onChange({ ...settings, adjustments });
+          }} />
+        <div className="pne-segmented" role="group" aria-label={t("Picture preview")}>
+          <button type="button" aria-pressed={Boolean(showOriginalPicture)} disabled={!settings?.adjustments}
+            onClick={() => onShowOriginalPicture?.(!showOriginalPicture)}>{t("Original preview")}</button>
+          <button type="button" disabled={!settings?.adjustments} onClick={() => {
+            onEnd();
+            onShowOriginalPicture?.(false);
+            onChange({ ...settings, adjustments: undefined });
+          }}>{t("Reset adjustments")}</button>
+        </div>
+      </div>
+    </fieldset> : null}
     {layoutFields ? <fieldset className="pne-content-style">
       <legend>{t("Device appearance")}</legend>
       <div className="pne-fields">

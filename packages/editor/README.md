@@ -171,6 +171,12 @@ Known defaults display their effective values directly. Reset appears only for o
 
 **Player appearance** contains 12 panels for theme, brand, toolbar, scene menu, navigation, maps, guided tour, viewing features, audio, opening screen, loading and transitions, and hints. General appearance values are inherited by tablet and phone unless explicitly overridden. Selected settings are used by the editor preview, exported site, and the React `PanoPlayer`. The primary Preview button starts in the current scene at the current view. Its menu also offers Preview from start, which begins a new visitor session.
 
+Under **Viewing features → Picture adjustments**, authors can preview and save
+project-wide exposure, saturation, contrast, clarity, sharpening, and blur. **Original
+preview** temporarily shows the source. **Reset adjustments** clears the saved
+values. The exported player applies `player.adjustments` from `project.json` to
+every scene.
+
 **Style library** stores named styles for compatible content. A project default supplies inherited values for its type. Named device values and object overrides are resolved per property. Applying a style can preserve chosen local properties. Removing it can replace the reference or preserve the current appearance across devices.
 
 **Project settings** includes the project title and initial scene. A scene's Playback overrides can replace project viewing, audio and transition defaults.
