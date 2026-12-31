@@ -3,7 +3,13 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef } from "rea
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { getMaxTextureSize } from "../renderer-capabilities";
 import { PanoramaViewContext } from "../panorama-view-runtime";
-import { automaticPixelRatio, canReduceLargeDrawingBuffer, createDprAdaptor, DPR_SETTLE_MS } from "./device";
+import {
+  automaticPixelRatio,
+  canReduceLargeDrawingBuffer,
+  DPR_SETTLE_MS,
+  syncAdaptiveDprViewport,
+  type AdaptiveDprSyncState,
+} from "./device";
 
 const MOTION_SAMPLE_GRACE_MS = 120;
 
@@ -32,16 +38,7 @@ export function AdaptiveDpr({
     projection: new Matrix4(),
     viewValid: false,
   }), []);
-  const runtime = useRef<{
-    adaptor: ReturnType<typeof createDprAdaptor>;
-    target: number;
-    previous: number;
-    width: number;
-    height: number;
-    movingAt: number;
-    published: number;
-    pointerMotionAt: number;
-  } | null>(null);
+  const runtime = useRef<AdaptiveDprSyncState | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const maxDimension = useMemo(() => getMaxTextureSize(gl), [gl]);
 
@@ -80,32 +77,32 @@ export function AdaptiveDpr({
     if (document.hidden || size.width <= 0 || size.height <= 0) return;
     const now = performance.now();
     const target = automaticPixelRatio(window.devicePixelRatio, size.width, size.height, maxDimension, multiPass);
+    const sizeChanged = runtime.current !== null && (
+      runtime.current.width !== size.width || runtime.current.height !== size.height
+    );
     const moving = scratch.viewValid && (
       scratch.position.distanceToSquared(camera.position) > 1e-12 ||
       1 - Math.abs(scratch.rotation.dot(camera.quaternion)) > 1e-10 ||
-      !scratch.projection.equals(camera.projectionMatrix)
+      (!sizeChanged && !scratch.projection.equals(camera.projectionMatrix))
     );
     scratch.position.copy(camera.position);
     scratch.rotation.copy(camera.quaternion);
     scratch.projection.copy(camera.projectionMatrix);
     scratch.viewValid = true;
 
-    let state = runtime.current;
-    if (!state || state.target !== target || state.width !== size.width || state.height !== size.height) {
+    const synced = syncAdaptiveDprViewport(runtime.current, {
+      now,
+      target,
+      width: size.width,
+      height: size.height,
+    });
+    runtime.current = synced.state;
+    if (synced.created || synced.notify) {
       cancelRecovery();
-      runtime.current = {
-        adaptor: createDprAdaptor(target, target > 2 ? 1.5 : 1),
-        target,
-        previous: now,
-        width: size.width,
-        height: size.height,
-        movingAt: -Infinity,
-        pointerMotionAt: -Infinity,
-        published: target,
-      };
-      onChange({ ratio: target, target });
-      return;
+      onChange({ ratio: synced.state.published, target: synced.state.target });
+      if (synced.created) return;
     }
+    const state = synced.state;
 
     const interval = now - state.previous;
     state.previous = now;

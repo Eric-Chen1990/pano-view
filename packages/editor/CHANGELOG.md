@@ -1,5 +1,13 @@
 # @ericchen1990/pano-editor
 
+## 6.0.0
+
+### Patch Changes
+
+- Updated dependencies [3327ebf]
+- Updated dependencies
+  - @ericchen1990/pano-view@7.0.0
+
 ## 5.1.0
 
 ### Minor Changes

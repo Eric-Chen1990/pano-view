@@ -637,7 +637,7 @@ settings. Install any missing peers explicitly using the ranges below.
 | --- | --- |
 | `react` | `^19.0.0` |
 | `react-dom` | `^19.0.0` |
-| `three` | `^0.185.1` |
+| `three` | `^0.188.0` |
 | `@react-three/fiber` | `^9.7.0` |
 | `@react-three/drei` | `^10.0.0` |
 | `@react-three/xr` | `^6.6.0` |

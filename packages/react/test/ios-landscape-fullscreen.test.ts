@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   computeChromeOverlapPx,
   computeIphoneFullscreenState,
+  createFrameCoalescer,
   isIphoneLandscapeFullscreenCandidate,
   type IphoneFullscreenViewport,
 } from "../src/ios-landscape-fullscreen";
@@ -202,4 +203,45 @@ test("embedded viewers do not ask for a document swipe even with visible bars", 
     computeIphoneFullscreenState(viewport({ inIframe: true, visualViewportHeight: 320 })),
     0,
   );
+});
+
+test("same-frame fullscreen viewport events collapse into one layout pass", () => {
+  const frames: FrameRequestCallback[] = [];
+  let nextId = 1;
+  const cancelled = new Set<number>();
+  const coalescer = createFrameCoalescer(
+    (callback) => {
+      const id = nextId++;
+      frames.push((time) => {
+        if (!cancelled.has(id)) callback(time);
+      });
+      return id;
+    },
+    (id) => {
+      cancelled.add(id);
+    },
+  );
+  let runs = 0;
+  coalescer.schedule(() => {
+    runs += 1;
+  });
+  coalescer.schedule(() => {
+    runs += 10;
+  });
+  coalescer.schedule(() => {
+    runs += 100;
+  });
+  assert.equal(coalescer.scheduled, true);
+  assert.equal(frames.length, 1);
+  frames[0]!(0);
+  assert.equal(runs, 100);
+  assert.equal(coalescer.scheduled, false);
+
+  coalescer.schedule(() => {
+    runs += 1;
+  });
+  coalescer.cancel();
+  frames[1]!(0);
+  assert.equal(runs, 100);
+  assert.equal(coalescer.scheduled, false);
 });

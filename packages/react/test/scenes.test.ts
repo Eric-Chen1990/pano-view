@@ -14,7 +14,7 @@ import {
 } from "../src/scene-transition-policy";
 import { Sphere } from "../src/sphere";
 import { SphereTile, sphereTileViewShouldRefresh } from "../src/sphere-tile/sphere-tile";
-import { Tile, decideTileLodUpdate } from "../src/tile/tile";
+import { Tile, cubeViewportLodIsImmediate, decideTileLodUpdate } from "../src/tile/tile";
 import {
   TileTextureManager,
   type TextureAddress,
@@ -284,6 +284,34 @@ test("cube tiles refresh LOD immediately when loadMode changes with a fixed came
       fovDelta: 0,
     }),
     false,
+  );
+});
+
+test("cube tiles coalesce small viewport changes and still catch the final size", () => {
+  assert.equal(cubeViewportLodIsImmediate({ width: 0, height: 0 }, { width: 1200, height: 800 }), true);
+  assert.equal(cubeViewportLodIsImmediate({ width: 1200, height: 800 }, { width: 1188, height: 794 }), false);
+  assert.equal(cubeViewportLodIsImmediate({ width: 1200, height: 800 }, { width: 800, height: 1200 }), true);
+  assert.equal(cubeViewportLodIsImmediate({ width: 1200, height: 800 }, { width: 900, height: 800 }), true);
+
+  const small = {
+    loadMode: "full" as const,
+    trackedLoadMode: "full" as const,
+    visibilityDirty: false,
+    viewportChanged: true,
+    viewportImmediate: false,
+    rotationDelta: 0,
+    fovDelta: 0,
+  };
+  assert.equal(decideTileLodUpdate({ ...small, now: 50, lastUpdateAt: 40 }), false);
+  assert.equal(decideTileLodUpdate({ ...small, now: 150, lastUpdateAt: 40 }), true);
+  assert.equal(
+    decideTileLodUpdate({
+      ...small,
+      viewportImmediate: true,
+      now: 50,
+      lastUpdateAt: 40,
+    }),
+    true,
   );
 });
 

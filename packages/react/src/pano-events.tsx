@@ -173,6 +173,7 @@ export function usePanoEvents({
     onVRUnknownDevice,
   };
 
+  const watchResize = onResize != null;
   const idleElapsedRef = useRef(0);
   const isIdleRef = useRef(false);
   const idleTimerRef = useRef<number | null>(null);
@@ -355,6 +356,9 @@ export function usePanoEvents({
   }, [gl]);
 
   useEffect(() => {
+    if (!watchResize) {
+      return;
+    }
     const element = gl.domElement;
     if (typeof ResizeObserver === "undefined") {
       return;
@@ -372,7 +376,7 @@ export function usePanoEvents({
     return () => {
       observer.disconnect();
     };
-  }, [gl]);
+  }, [gl, watchResize]);
 
   useFrame((_, deltaSeconds) => {
     const interacting = controlsRef.current?.isUserInteracting() ?? false;

@@ -81,9 +81,77 @@ export function canReduceLargeDrawingBuffer(width: number, height: number, targe
  * Reduce resolution only during camera motion. Keep a trial reduction if it
  * improves frame pacing, since scheduling and display caps can also cause slow frames.
  */
-export function createDprAdaptor(ceiling: number, floor = 1) {
+export function adaptiveDprFloor(target: number) {
+  return target > 2 ? 1.5 : 1;
+}
+
+export type AdaptiveDprSyncState = {
+  adaptor: ReturnType<typeof createDprAdaptor>;
+  target: number;
+  previous: number;
+  width: number;
+  height: number;
+  movingAt: number;
+  published: number;
+  pointerMotionAt: number;
+};
+
+export function createAdaptiveDprState(
+  target: number,
+  width: number,
+  height: number,
+  now: number,
+  published = target,
+): AdaptiveDprSyncState {
+  const ratio = Math.min(published, target);
+  return {
+    adaptor: createDprAdaptor(target, adaptiveDprFloor(target), ratio),
+    target,
+    previous: now,
+    width,
+    height,
+    movingAt: -Infinity,
+    published: ratio,
+    pointerMotionAt: -Infinity,
+  };
+}
+
+/**
+ * Keep the current drawing ratio across size-only changes. A new target
+ * reclamps the published ratio without bouncing back to the ceiling.
+ */
+export function syncAdaptiveDprViewport(
+  state: AdaptiveDprSyncState | null,
+  input: { now: number; target: number; width: number; height: number },
+): { state: AdaptiveDprSyncState; notify: boolean; created: boolean } {
+  if (!state) {
+    return {
+      state: createAdaptiveDprState(input.target, input.width, input.height, input.now),
+      notify: true,
+      created: true,
+    };
+  }
+  const sizeChanged = state.width !== input.width || state.height !== input.height;
+  const targetChanged = state.target !== input.target;
+  if (!sizeChanged && !targetChanged) {
+    return { state, notify: false, created: false };
+  }
+  state.width = input.width;
+  state.height = input.height;
+  if (!targetChanged) {
+    return { state, notify: false, created: false };
+  }
+  const published = Math.min(state.published, input.target);
+  const notify = published !== state.published || state.target !== input.target;
+  state.adaptor = createDprAdaptor(input.target, adaptiveDprFloor(input.target), published);
+  state.target = input.target;
+  state.published = published;
+  return { state, notify, created: false };
+}
+
+export function createDprAdaptor(ceiling: number, floor = 1, initial = ceiling) {
   const low = Math.min(ceiling, floor);
-  let ratio = ceiling;
+  let ratio = Number.isFinite(initial) ? Math.min(ceiling, initial) : ceiling;
   let windowStart = 0;
   let count = 0;
   let slow = 0;
