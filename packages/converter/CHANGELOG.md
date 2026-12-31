@@ -1,5 +1,11 @@
 # @ericchen1990/pano-converter
 
+## 0.5.0
+
+### Minor Changes
+
+- 09cac75: Add optional sharpen and clarity strengths for conversion. Both default to off and, when enabled, are baked into tiles, previews, and thumbnails.
+
 ## 0.4.0
 
 ### Minor Changes
