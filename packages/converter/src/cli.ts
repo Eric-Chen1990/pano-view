@@ -42,6 +42,10 @@ Conversion options (not accepted by restore):
   --lens-pitch <degrees>        Lens pitch, default 0
   --lens-roll <degrees>         Lens roll, default 0
   --secondary-yaw <degrees>     Second lens yaw for dual-fisheye, default 180
+  --sharpen <0..1>              Edge sharpening baked into output; default 0 (off)
+                               Suggested start 0.10-0.30; near 1 can halo and boost noise
+  --clarity <0..1>              Midtone local contrast; default 0 (off)
+                               Suggested start 0.05-0.15; near 1 can look harsh
 
 Restore options (not accepted by conversion):
   --level <number>              Actual stored level, not array offset; default highest
@@ -109,6 +113,8 @@ async function main(): Promise<void> {
       "lens-pitch": { type: "string" },
       "lens-roll": { type: "string" },
       "secondary-yaw": { type: "string" },
+      sharpen: { type: "string" },
+      clarity: { type: "string" },
       concurrency: { type: "string" },
       timeout: { type: "string" },
       "limit-input-pixels": { type: "string" },
@@ -157,6 +163,8 @@ async function main(): Promise<void> {
         "lens-pitch",
         "lens-roll",
         "secondary-yaw",
+        "sharpen",
+        "clarity",
       ]
     : ["level", "output-width", "export-faces"];
   for (const key of invalid)
@@ -236,6 +244,8 @@ async function main(): Promise<void> {
         levels,
         ignoreGPano: values["ignore-gpano"],
         lens,
+        sharpen: number(values.sharpen),
+        clarity: number(values.clarity),
       });
     }
     if (!values.quiet && process.stderr.isTTY) process.stderr.write("\n");

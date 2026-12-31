@@ -124,6 +124,9 @@ pano-convert ./scan.png --projection planar --layout custom --format png \
 
 # Automatic custom pyramid with a different reduction factor; do not add --levels.
 pano-convert ./room.jpg --pyramid-downscale 3 --output ./output/room-factor3
+
+# Optional mild sharpening and clarity; both default to off. Compare against the source.
+pano-convert ./room.jpg --sharpen 0.2 --clarity 0.1 --output ./output/room-enhanced
 ```
 
 ## Conversion options
@@ -139,6 +142,8 @@ These flags are rejected by `restore`.
 | `--pyramid-downscale <factor>` | Custom layout only; finite number >1, default 2. Automatically generates levels by dividing and rounding upward. Cannot be combined with `--levels`. |
 | `--tile-template <template>` | Custom layout only. Cube default: `tiles/%s/l%l/%v/l%l_%s_%v_%h.%e`; other custom modes: `tiles/%l/%h_%v.%e`. See placeholders below. |
 | `--face-size <pixels>` | Cubemap only; even integer 2–12288. Default approximately input width / 4, rounded to an even edge and capped at 12288. Custom cube levels cannot exceed this edge. |
+| `--sharpen <0..1>` | Default `0` (off). Suggested start `0.10–0.30`. Higher values can amplify noise and leave bright edge halos. |
+| `--clarity <0..1>` | Default `0` (off). Suggested start `0.05–0.15`. Higher values can create wide halos and a harsh texture. If both are enabled, start at the low end of each range and compare with the source. |
 
 Deep Zoom fixes its levels, scale and tile paths: do not pass `--levels`, `--pyramid-downscale` or `--tile-template`, even with their usual defaults. Choose `--projection planar --layout custom` to customize them. Custom output uses 1-based level/row/column indices; standard Deep Zoom uses 0-based indices. Read the actual layout from `manifest.json`.
 
