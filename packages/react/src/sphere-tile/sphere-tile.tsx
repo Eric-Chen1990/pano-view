@@ -1,5 +1,6 @@
 import { PanoBlurLayer } from "../blur/layer";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
+import { detailPixelRatio, PanoramaDetailDpr } from "../performance/adaptive-dpr";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -269,6 +270,7 @@ function SphereTileSource({
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
   const qualityTrace = useContext(PanoQualityContext);
+  const detailTarget = useContext(PanoramaDetailDpr);
   const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
@@ -479,7 +481,7 @@ function SphereTileSource({
     if (!(worldCamera instanceof PerspectiveCamera)) return;
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now(),
-      dpr = portalViewport ? 1 : gl.getPixelRatio();
+      dpr = portalViewport ? 1 : detailPixelRatio(gl.getPixelRatio(), compareSide ? null : detailTarget);
     manager.sampleFrame(state.clock.elapsedTime * 1000, frame?.session.frameRate);
     const priority = portalViewport ? portalViewport.priority() : visible ? 3 : 2;
     const budget = manager.selectionBudget(owner, priority, budgetShare);

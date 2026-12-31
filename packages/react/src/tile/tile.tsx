@@ -1,5 +1,6 @@
 import { PanoBlurLayer } from "../blur/layer";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
+import { detailPixelRatio, PanoramaDetailDpr } from "../performance/adaptive-dpr";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CompareHostContext, CompareSourceSideContext } from "../compare/view";
@@ -502,6 +503,7 @@ export function Tile({
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
   const qualityTrace = useContext(PanoQualityContext);
+  const detailTarget = useContext(PanoramaDetailDpr);
   const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
@@ -745,7 +747,8 @@ export function Tile({
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now();
     manager.sampleFrame(state.clock.elapsedTime * 1000, frame?.session.frameRate);
-    const pixelRatio = portalViewport ? 1 : gl.getPixelRatio();
+    const renderDpr = gl.getPixelRatio();
+    const pixelRatio = portalViewport ? 1 : detailPixelRatio(renderDpr, compareSide ? null : detailTarget);
     const priority = portalViewport ? portalViewport.priority() : visible ? 3 : 2;
     const budget = manager.selectionBudget(owner, priority, budgetShare);
     const padding = manager.prefetchPadding;

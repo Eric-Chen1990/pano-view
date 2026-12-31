@@ -6,6 +6,7 @@ import {
   PERFORMANCE_IDLE_INTERVAL_MS,
 } from "../src/performance/host";
 import {
+  automaticPixelRatio,
   canCommitTextureUpload,
   canStartTextureDecode,
   createDprAdaptor,
@@ -25,20 +26,36 @@ test("automatic budgets stay standard without device hints and respect data save
   assert.ok(high.slowNetwork);
 });
 
-test("automatic pixel ratio steps down after sustained slow frames and recovers only while idle", () => {
-  const adaptor = createDprAdaptor(2, 1);
-  for (let now = 0; now <= 1200; now += 40) adaptor.sample(now, 40, true);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 1240; now < 4000; now += 16) adaptor.sample(now, 16, false);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 4000; now < 8000; now += 16) adaptor.sample(now, 16, true);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 8000; now < 12_000; now += 16) adaptor.sample(now, 16, false);
-  assert.equal(adaptor.ratio, 2);
-  const hidden = createDprAdaptor(2, 1);
-  hidden.sample(0, 16, true);
-  hidden.sample(5000, 5000, true);
-  assert.equal(hidden.ratio, 2);
+test("automatic resolution budgets high density without changing the ordinary Retina target", () => {
+  assert.equal(automaticPixelRatio(3, 367, 579, 8192, false), 3);
+  assert.equal(automaticPixelRatio(2, 1440, 900, 8192, false), 2);
+  assert.equal(automaticPixelRatio(3, 1000, 500, 8192, true), 2);
+  assert.ok(Math.abs(automaticPixelRatio(3, 800, 800, 8192, false) - Math.sqrt(3_000_000 / 640_000)) < 0.001);
+  assert.equal(automaticPixelRatio(3, 1200, 600, 2048, false), 2048 / 1200);
+});
+
+test("stationary views hold their target and fixed frame pacing only causes a temporary trial", () => {
+  const idle = createDprAdaptor(2);
+  for (let now = 0; now <= 60_000; now += 40) idle.sample(now, 40, false);
+  assert.equal(idle.ratio, 2);
+
+  const fixedRate = createDprAdaptor(3, 1.5);
+  let lowest = 3;
+  for (let now = 0; now <= 20_000; now += 34) {
+    lowest = Math.min(lowest, fixedRate.sample(now, 34, true));
+  }
+  assert.equal(lowest, 2.75);
+  assert.equal(fixedRate.ratio, 3);
+});
+
+test("motion keeps a DPR reduction that helps and settling restores the target", () => {
+  const moving = createDprAdaptor(3, 1.5);
+  for (let now = 0; now <= 960; now += 40) moving.sample(now, 40, true);
+  assert.equal(moving.ratio, 2.75);
+  for (let now = 990; now <= 3000; now += 30) moving.sample(now, 30, true);
+  assert.equal(moving.ratio, 2.75);
+  assert.equal(moving.reset(3400), 3);
+  assert.equal(moving.sample(8400, 5000, true), 3);
 });
 
 test("decode and upload budgets keep one texture moving", () => {

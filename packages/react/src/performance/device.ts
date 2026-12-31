@@ -60,41 +60,76 @@ export function canCommitTextureUpload(usedBytes: number, bytes: number, budget:
   return usedBytes + bytes <= budget;
 }
 
+/** Cap high-density drawing buffers while retaining the ordinary DPR 1–2 baseline. */
+export function automaticPixelRatio(device: number, width: number, height: number, maxDimension: number, multiPass: boolean) {
+  const baseline = configuredPixelRatio([1, 2], device);
+  if (!(width > 0 && height > 0)) return baseline;
+  const pixelBudget = 3_000_000;
+  const extraDetail = Math.min(3, device, Math.sqrt(pixelBudget / (width * height)));
+  const target = multiPass || !Number.isFinite(extraDetail) ? baseline : Math.max(baseline, extraDetail);
+  return Math.min(target, maxDimension / Math.max(width, height));
+}
+
+export const DPR_SETTLE_MS = 350;
+
 /**
- * Lower an automatic pixel ratio only after a sustained run of slow frames.
- * Gaps of 250 ms or more are ignored so a hidden tab cannot drop the ratio.
+ * Reduce resolution only during camera motion. Keep a trial reduction if it
+ * improves frame pacing, since scheduling and display caps can also cause slow frames.
  */
 export function createDprAdaptor(ceiling: number, floor = 1) {
-  const high = Number.isFinite(ceiling) && ceiling > 0 ? ceiling : 1;
-  const low = Math.min(high, Number.isFinite(floor) && floor > 0 ? floor : 1);
-  let ratio = high;
-  let frames = 0;
+  const low = Math.min(ceiling, floor);
+  let ratio = ceiling;
+  let windowStart = 0;
+  let count = 0;
   let slow = 0;
-  let windowStart = -Infinity;
-  let cooldownUntil = -Infinity;
+  let total = 0;
+  let trial: { ratio: number; average: number } | null = null;
+  let blocked = false;
+  let nextTrialAt = 0;
+
+  function clearWindow(now: number) {
+    windowStart = now;
+    count = slow = total = 0;
+  }
+
+  function reset(now: number) {
+    ratio = ceiling;
+    trial = null;
+    blocked = false;
+    nextTrialAt = 0;
+    clearWindow(now);
+    return ratio;
+  }
+
   return {
     get ratio() { return ratio; },
-    sample(now: number, intervalMs: number, interacting: boolean) {
-      if (!Number.isFinite(intervalMs) || intervalMs <= 0 || intervalMs >= 250) {
-        frames = slow = 0;
-        windowStart = now;
+    reset,
+    sample(now: number, intervalMs: number, moving: boolean) {
+      if (!moving || !Number.isFinite(intervalMs) || intervalMs <= 0 || intervalMs >= 250) {
+        clearWindow(now);
         return ratio;
       }
-      if (windowStart === -Infinity) windowStart = now;
-      frames += 1;
-      if (intervalMs > 1000 / 30) slow += 1;
-      if (now - windowStart < 1000 || frames < 12) return ratio;
-      const slowRatio = slow / frames;
-      frames = slow = 0;
-      windowStart = now;
-      if (now < cooldownUntil) return ratio;
-      const step = 0.25;
-      if (slowRatio >= 0.25 && ratio - low > 0.01) {
-        ratio = Math.max(low, Math.round((ratio - step) * 4) / 4);
-        cooldownUntil = now + 3000;
-      } else if (!interacting && slowRatio <= 0.05 && high - ratio > 0.01) {
-        ratio = Math.min(high, Math.round((ratio + step) * 4) / 4);
-        cooldownUntil = now + 3000;
+      if (blocked || now < nextTrialAt) return ratio;
+      if (count === 0) windowStart = now;
+      count++;
+      total += intervalMs;
+      if (intervalMs > 1000 / 30) slow++;
+      if (now - windowStart < 900 || count < 12) return ratio;
+      const average = total / count;
+      const slowShare = slow / count;
+      clearWindow(now);
+      if (trial) {
+        if (average > trial.average * 0.9) {
+          ratio = trial.ratio;
+          blocked = true;
+        }
+        trial = null;
+        if (blocked) return ratio;
+      }
+      if (slowShare >= 0.25 && ratio > low + 0.01) {
+        trial = { ratio, average };
+        ratio = Math.max(low, ratio - 0.25);
+        nextTrialAt = now + 350;
       }
       return ratio;
     },

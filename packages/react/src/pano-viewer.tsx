@@ -124,7 +124,7 @@ import {
   PanoPerformanceHostContext,
 } from "./performance/host";
 import { PanoQualityContext, PanoQualityTraceBridge } from "./performance/quality-context";
-import { AdaptiveDpr } from "./performance/adaptive-dpr";
+import { AdaptiveDpr, PanoramaDetailDpr, type AdaptiveResolution } from "./performance/adaptive-dpr";
 import type { PanoQualityTrace } from "./performance/quality-trace";
 import { createMediaRecoveryRegistry } from "./media-recovery";
 import { createMediaLifecycle, MediaLifecycleContext } from "./media-lifecycle";
@@ -264,7 +264,7 @@ export type PanoViewerProps = Omit<
   onPanoramaPointerMove?: (event: PanoramaPointerEvent) => void;
   /** Reports a drop on the panorama canvas. Use onDragOver to allow dropping. */
   onPanoramaDrop?: (event: PanoramaDropEvent) => void;
-  /** Canvas pixel ratio. Defaults to a capped range of 1–2. */
+  /** Canvas pixel ratio. Omit for adaptive resolution with a budgeted target up to 3. */
   dpr?: number | [number, number];
   /**
    * Optional recorder for first-visible and sharp frame commits.
@@ -442,8 +442,13 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     const vrActive = vrMode !== null;
     const automaticDpr = dpr === undefined;
     const dprRange = useMemo(() => dpr ?? ([1, 2] as [number, number]), [dpr]);
-    const [adaptiveRatio, setAdaptiveRatio] = useState<number | null>(null);
-    const canvasDpr = automaticDpr && !vrActive && adaptiveRatio !== null ? adaptiveRatio : dprRange;
+    const [resolution, setResolution] = useState<AdaptiveResolution | null>(null);
+    const adaptResolution = automaticDpr && !vrActive;
+    const automaticResolution = adaptResolution ? resolution : null;
+    const canvasDpr = automaticResolution?.ratio ?? dprRange;
+    useLayoutEffect(() => {
+      if (!adaptResolution) setResolution(null);
+    }, [adaptResolution]);
     const waitingForVRLandscape = useSyncExternalStore(
       (listener) => subscribeWebVRHost(webVRHost, listener),
       () => isMobileVRWaitingForLandscape(webVRHost.snapshot),
@@ -1127,6 +1132,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         data-pano-viewer=""
         data-pano-vr-waiting-for-landscape={waitingForVRLandscape ? "" : undefined}
         data-pano-renderer={rendererRuntime.backend ?? undefined}
+        data-pano-target-dpr={automaticResolution?.target}
         ref={rootRef}
         aria-label={ariaLabel}
         style={rootStyle}
@@ -1223,6 +1229,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     <PanoContextMenu {...contextMenuChannel.props} />
                   ) : null}
                   <PanoQualityContext.Provider value={qualityTrace}>
+                  <PanoramaDetailDpr.Provider value={automaticResolution?.target ?? null}>
                   <ControlClaimsContext.Provider value={controlClaims}>
                     <SpatialPanels />
                     {vrActive && <PanoVideoVR />}
@@ -1241,10 +1248,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </ControlClaimsContext.Provider>
                   <ScreenshotFrame host={screenshot} gpuDraw={rendererRuntime.runtime?.passes.render} isComparing={isComparing} />
                   <PanoPerformanceCollector host={performanceHost} />
-                  {automaticDpr ? (
-                    <AdaptiveDpr dpr={dprRange} enabled={!vrActive} onChange={setAdaptiveRatio} />
+                  {adaptResolution ? (
+                    <AdaptiveDpr multiPass={compareActive || Boolean(spatialOpen) || viewProjection === "fisheye"} onChange={setResolution} />
                   ) : null}
-                  {qualityTrace ? <PanoQualityTraceBridge dpr={canvasDpr} trace={qualityTrace} /> : null}
+                  {qualityTrace ? <PanoQualityTraceBridge dpr={automaticResolution?.target ?? dprRange} trace={qualityTrace} /> : null}
+                  </PanoramaDetailDpr.Provider>
                   </PanoQualityContext.Provider>
                   </ScreenshotContext.Provider>
                   </CompareHostContext.Provider>
