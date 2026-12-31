@@ -126,6 +126,10 @@ export type ConvertOptions = JobOptions & {
   ignoreGPano?: boolean;
   /** Calibrated fisheye or back-to-back dual fisheye. Output remains an equirectangular image. */
   lens?: FisheyeLens;
+  /** Edge sharpening baked into tiles and previews. Finite 0–1, default 0 (off). Suggested start 0.10–0.30. */
+  sharpen?: number;
+  /** Midtone local contrast baked into tiles and previews. Finite 0–1, default 0 (off). Suggested start 0.05–0.15. */
+  clarity?: number;
 };
 export type ConversionResult = {
   outputDir: string;

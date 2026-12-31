@@ -450,6 +450,10 @@ test("invalid options, input errors, native dependencies, and path collisions ha
     [{ tilePathTemplate: "../%l_%h_%v.%e" }, "INVALID_OPTIONS"],
     [{ tilePathTemplate: "tiles/CON/%l_%h_%v.%e" }, "INVALID_OPTIONS"],
     [{ tilePathTemplate: "tiles/%s/%l.%e", tileSize: 8 }, "OUTPUT_CONFLICT"],
+    [{ sharpen: -0.1 }, "INVALID_OPTIONS"],
+    [{ sharpen: 1.1 }, "INVALID_OPTIONS"],
+    [{ clarity: Number.NaN }, "INVALID_OPTIONS"],
+    [{ clarity: "0.2" }, "INVALID_OPTIONS"],
     [{ limitInputPixels: 32 }, "PIXEL_LIMIT_EXCEEDED"],
     [{ ffmpegPath: join(root, "missing-ffmpeg") }, "FFMPEG_UNAVAILABLE"],
     [{ ffmpegPath: process.execPath }, "FFMPEG_FAILED"],
@@ -634,6 +638,9 @@ test("CLI help/version, machine-readable errors, conversion, and restore", async
   const help = await cli(["--help"]);
   assert.equal(help.status, 0);
   assert.match(help.stdout, /restore/);
+  assert.match(help.stdout, /--sharpen/);
+  assert.match(help.stdout, /--clarity/);
+  assert.match(help.stdout, /0\.10-0\.30/);
   const version = await cli(["--version"]);
   assert.equal(version.status, 0);
   const packageJson = JSON.parse(
@@ -841,4 +848,341 @@ test("calibrated fisheye input becomes a partial sphere and dual fisheye covers 
   assert.equal(full.viewerConfig.coverage, undefined);
   assert.deepEqual(full.manifest.source, { width: 64, height: 32 });
 });
+
+async function solid(width, height, color, alpha = 255) {
+  const data = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    data[i * 4] = color[0];
+    data[i * 4 + 1] = color[1];
+    data[i * 4 + 2] = color[2];
+    data[i * 4 + 3] = alpha;
+  }
+  return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
+}
+
+async function edgeRaster(width, height) {
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      const edge = x >= Math.floor(width / 2);
+      data[offset] = edge ? 210 : 40;
+      data[offset + 1] = edge ? 180 : 50;
+      data[offset + 2] = 70 + ((x + y) % 5) * 8;
+      data[offset + 3] = x < 4 && y < 4 ? 0 : 255;
+    }
+  return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
+}
+
+async function wrapRaster(width, height) {
+  const data = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      const wave = Math.round(128 + 80 * Math.sin((x / width) * Math.PI * 2));
+      data[i] = wave;
+      data[i + 1] = 90 + (y % 7) * 6;
+      data[i + 2] = 255 - wave;
+    }
+  return sharp(data, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
+async function restoredPixels(manifest, outputDir) {
+  const restored = await restoreImage(manifest, { outputDir, format: "png" });
+  return pixels(restored.assets[0].absolutePath);
+}
+
+function meanAbsDiff(actual, expected) {
+  assert.equal(actual.data.length, expected.data.length);
+  let total = 0;
+  for (let i = 0; i < actual.data.length; i++)
+    total += Math.abs(actual.data[i] - expected.data[i]);
+  return total / actual.data.length;
+}
+
+function alphaChannel(image) {
+  const alpha = Buffer.alloc(image.info.width * image.info.height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = image.data[i * 4 + 3];
+  return alpha;
+}
+
+test("optional sharpen and clarity stay off by default and bake into every conversion output", async (t) => {
+  const root = await workspace(t);
+  const planar = await edgeRaster(64, 48);
+  const baseline = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    outputDir: join(root, "planar-off"),
+  });
+  const zeros = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0,
+    clarity: 0,
+    outputDir: join(root, "planar-zero"),
+  });
+  const baselineRestored = await restoredPixels(
+    join(baseline.outputDir, "manifest.json"),
+    join(root, "planar-off-restored"),
+  );
+  const zeroRestored = await restoredPixels(
+    join(zeros.outputDir, "manifest.json"),
+    join(root, "planar-zero-restored"),
+  );
+  await equalPixels(baseline.assets.find((asset) => asset.kind === "preview").absolutePath, zeros.assets.find((asset) => asset.kind === "preview").absolutePath);
+  assert.deepEqual(baselineRestored.data, zeroRestored.data);
+  await equalPixels(
+    (await restoreImage(join(baseline.outputDir, "manifest.json"), {
+      outputDir: join(root, "planar-off-again"),
+    })).assets[0].absolutePath,
+    planar,
+  );
+
+  const sharpenOnly = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0.3,
+    outputDir: join(root, "planar-sharpen"),
+  });
+  const clarityOnly = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    clarity: 0.15,
+    outputDir: join(root, "planar-clarity"),
+  });
+  const both = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0.2,
+    clarity: 0.1,
+    outputDir: join(root, "planar-both"),
+  });
+  const sharpenPixels = await restoredPixels(
+    join(sharpenOnly.outputDir, "manifest.json"),
+    join(root, "planar-sharpen-restored"),
+  );
+  const clarityPixels = await restoredPixels(
+    join(clarityOnly.outputDir, "manifest.json"),
+    join(root, "planar-clarity-restored"),
+  );
+  const bothPixels = await restoredPixels(
+    join(both.outputDir, "manifest.json"),
+    join(root, "planar-both-restored"),
+  );
+  assert.ok(meanAbsDiff(sharpenPixels, baselineRestored) > 0.1);
+  assert.ok(meanAbsDiff(clarityPixels, baselineRestored) > 0.05);
+  assert.ok(meanAbsDiff(bothPixels, sharpenPixels) > 0.02);
+  assert.ok(meanAbsDiff(bothPixels, clarityPixels) > 0.02);
+  assert.deepEqual(alphaChannel(bothPixels), alphaChannel(baselineRestored));
+  assert.notDeepEqual(
+    (await pixels(join(both.outputDir, both.manifest.thumbnail.path))).data,
+    (await pixels(join(baseline.outputDir, baseline.manifest.thumbnail.path))).data,
+  );
+  assert.notDeepEqual(
+    (await pixels(join(both.outputDir, "previews/400.png"))).data,
+    (await pixels(join(baseline.outputDir, "previews/400.png"))).data,
+  );
+
+  const deepzoomOff = await convertImage(planar, {
+    projection: "planar",
+    format: "png",
+    tileSize: 16,
+    outputDir: join(root, "dz-off"),
+  });
+  const deepzoomOn = await convertImage(planar, {
+    projection: "planar",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0.25,
+    clarity: 0.1,
+    outputDir: join(root, "dz-on"),
+  });
+  const deepzoomOffPixels = await restoredPixels(
+    join(deepzoomOff.outputDir, "manifest.json"),
+    join(root, "dz-off-restored"),
+  );
+  const deepzoomOnPixels = await restoredPixels(
+    join(deepzoomOn.outputDir, "manifest.json"),
+    join(root, "dz-on-restored"),
+  );
+  await equalPixels(
+    (await restoreImage(join(deepzoomOff.outputDir, "image.dzi"), {
+      outputDir: join(root, "dz-off-dzi"),
+    })).assets[0].absolutePath,
+    planar,
+  );
+  assert.ok(meanAbsDiff(deepzoomOnPixels, deepzoomOffPixels) > 0.1);
+
+  const sphere = await wrapRaster(128, 64);
+  const sphereOff = await convertImage(sphere, {
+    projection: "equirectangular",
+    format: "png",
+    tileSize: 32,
+    outputDir: join(root, "sphere-off"),
+  });
+  const sphereOn = await convertImage(sphere, {
+    projection: "equirectangular",
+    format: "png",
+    tileSize: 32,
+    sharpen: 0.25,
+    clarity: 0.12,
+    outputDir: join(root, "sphere-on"),
+  });
+  const sphereOffPixels = await restoredPixels(
+    join(sphereOff.outputDir, "manifest.json"),
+    join(root, "sphere-off-restored"),
+  );
+  const sphereOnPixels = await restoredPixels(
+    join(sphereOn.outputDir, "manifest.json"),
+    join(root, "sphere-on-restored"),
+  );
+  assert.deepEqual(sphereOffPixels.data, (await pixels(sphere)).data);
+  assert.ok(meanAbsDiff(sphereOnPixels, sphereOffPixels) > 0.1);
+  assert.notDeepEqual(
+    (await pixels(join(sphereOn.outputDir, "previews/400.png"))).data,
+    (await pixels(join(sphereOff.outputDir, "previews/400.png"))).data,
+  );
+  const width = sphereOnPixels.info.width;
+  let wrapJump = 0;
+  let interiorJump = 0;
+  for (let y = 0; y < sphereOnPixels.info.height; y++) {
+    const left = (y * width) * 4;
+    const right = (y * width + width - 1) * 4;
+    wrapJump += Math.abs(sphereOnPixels.data[left] - sphereOnPixels.data[right]);
+    interiorJump += Math.abs(
+      sphereOnPixels.data[left] - sphereOnPixels.data[left + 4],
+    );
+  }
+  assert.ok(
+    wrapJump / sphereOnPixels.info.height <
+      interiorJump / sphereOnPixels.info.height + 8,
+    "full panoramas should keep a continuous left/right wrap after enhancement",
+  );
+
+  const flat = await solid(48, 32, [118, 118, 118]);
+  const flatOn = await convertImage(flat, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0.4,
+    clarity: 0.2,
+    outputDir: join(root, "flat"),
+  });
+  await equalPixels(
+    (await restoreImage(join(flatOn.outputDir, "manifest.json"), {
+      outputDir: join(root, "flat-restored"),
+    })).assets[0].absolutePath,
+    flat,
+  );
+
+  const inputPath = join(root, "cli.png");
+  await writeFile(inputPath, planar);
+  const nodeCli = await convertImage(planar, {
+    projection: "planar",
+    layout: "custom",
+    format: "png",
+    tileSize: 16,
+    sharpen: 0.2,
+    clarity: 0.1,
+    outputDir: join(root, "node-cli"),
+  });
+  const cliResult = await cli([
+    inputPath,
+    "--output",
+    join(root, "cli-enhanced"),
+    "--projection",
+    "planar",
+    "--layout",
+    "custom",
+    "--format",
+    "png",
+    "--tile-size",
+    "16",
+    "--sharpen",
+    "0.2",
+    "--clarity",
+    "0.1",
+    "--quiet",
+  ]);
+  assert.equal(cliResult.status, 0, cliResult.stderr);
+  const nodeCliPixels = await restoredPixels(
+    join(nodeCli.outputDir, "manifest.json"),
+    join(root, "node-cli-restored"),
+  );
+  const cliPixels = await restoredPixels(
+    join(root, "cli-enhanced", "manifest.json"),
+    join(root, "cli-enhanced-restored"),
+  );
+  assert.deepEqual(cliPixels.data, nodeCliPixels.data);
+  const restoreRejected = await cli([
+    "restore",
+    join(root, "cli-enhanced", "manifest.json"),
+    "--output",
+    join(root, "cli-restore-rejected"),
+    "--sharpen",
+    "0.2",
+    "--json-errors",
+  ]);
+  assert.equal(restoreRejected.status, 2);
+  assert.equal(JSON.parse(restoreRejected.stderr).code, "INVALID_OPTIONS");
+});
+
+test(
+  "cubemap enhancement changes faces and the vertical preview strip",
+  { skip: !ffmpegAvailable },
+  async (t) => {
+    const root = await workspace(t);
+    const input = await wrapRaster(128, 64);
+    const off = await convertImage(input, {
+      outputDir: join(root, "cube-off"),
+      format: "png",
+      faceSize: 32,
+      tileSize: 32,
+      levels: [32],
+    });
+    const on = await convertImage(input, {
+      outputDir: join(root, "cube-on"),
+      format: "png",
+      faceSize: 32,
+      tileSize: 32,
+      levels: [32],
+      sharpen: 0.25,
+      clarity: 0.1,
+    });
+    assert.notDeepEqual(
+      (await pixels(join(on.outputDir, "tiles/f/l1/1/l1_f_1_1.png"))).data,
+      (await pixels(join(off.outputDir, "tiles/f/l1/1/l1_f_1_1.png"))).data,
+    );
+    assert.notDeepEqual(
+      (await pixels(join(on.outputDir, "previews/cube-vertical.png"))).data,
+      (await pixels(join(off.outputDir, "previews/cube-vertical.png"))).data,
+    );
+    const restoredOff = await restoreImage(join(off.outputDir, "manifest.json"), {
+      outputDir: join(root, "cube-off-restored"),
+      outputWidth: 128,
+    });
+    const restoredOn = await restoreImage(join(on.outputDir, "manifest.json"), {
+      outputDir: join(root, "cube-on-restored"),
+      outputWidth: 128,
+    });
+    assert.ok(
+      meanAbsDiff(
+        await pixels(restoredOn.assets[0].absolutePath),
+        await pixels(restoredOff.assets[0].absolutePath),
+      ) > 0.05,
+    );
+  },
+);
+
 

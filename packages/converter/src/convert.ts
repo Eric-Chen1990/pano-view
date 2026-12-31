@@ -8,6 +8,7 @@ import {
   type EquirectCoverage,
 } from "../../../shared/equirect-coverage";
 import { viewerDocument } from "../../../shared/viewer-config";
+import { enhanceNormalized, resolveEnhanceAmounts } from "./enhance";
 import { ConverterError, failure, positiveInteger } from "./errors";
 import { checkProjectionDimensions, runFfmpeg } from "./ffmpeg";
 import { projectLens } from "./lens";
@@ -258,6 +259,7 @@ export async function convertImage(
   const format = options.format ?? (layout === "deepzoom" ? "jpeg" : "webp");
   validateFormat(format);
   const quality = positiveInteger(options.quality ?? 95, "quality", 100);
+  const enhance = resolveEnhanceAmounts(options.sharpen, options.clarity);
   let template = validateTemplate(
     options.tilePathTemplate ??
       (projection === "cubemap"
@@ -409,6 +411,12 @@ export async function convertImage(
         kernel: "lanczos3",
       });
     await context.native(image.png({ compressionLevel: 0 })).toFile(normalized);
+    if (enhance.sharpen > 0 || enhance.clarity > 0) {
+      const wrapX =
+        projection !== "planar" &&
+        (!coverage || isFullEquirectCoverage(coverage));
+      await enhanceNormalized(normalized, enhance, wrapX, context);
+    }
     const faces = new Map<string, string>();
     let tileImageSize = size;
     let faceSize = 0;

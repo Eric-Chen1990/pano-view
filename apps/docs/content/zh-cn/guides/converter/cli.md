@@ -124,6 +124,9 @@ pano-convert ./scan.png --projection planar --layout custom --format png \
 
 # 调整自动金字塔的缩小倍率，不要同时传 --levels。
 pano-convert ./room.jpg --pyramid-downscale 3 --output ./output/room-factor3
+
+# 可选轻度锐化和清晰度；默认关闭。建议先从较低值对照原图。
+pano-convert ./room.jpg --sharpen 0.2 --clarity 0.1 --output ./output/room-enhanced
 ```
 
 ## 转换专用参数
@@ -139,6 +142,8 @@ pano-convert ./room.jpg --pyramid-downscale 3 --output ./output/room-factor3
 | `--pyramid-downscale <factor>` | 仅限 custom；有限数值且 >1，默认 2。逐层相除并向上取整，自动生成金字塔。与 `--levels` 互斥。 |
 | `--tile-template <template>` | 仅限 custom。立方体默认 `tiles/%s/l%l/%v/l%l_%s_%v_%h.%e`；其他 custom 模式默认 `tiles/%l/%h_%v.%e`。占位符见下表。 |
 | `--face-size <pixels>` | 仅限 cubemap；2–12288 的偶数整数。默认约为输入宽度的 1/4，取偶数并限制在 12288 内；自定义立方体层级不能超过此边长。 |
+| `--sharpen <0..1>` | 默认 `0`（关闭）。建议起步 `0.10–0.30`。过强会放大噪点并产生边缘白边。 |
+| `--clarity <0..1>` | 默认 `0`（关闭）。建议起步 `0.05–0.15`。过强会出现宽光晕，纹理也会显得生硬。两者同时启用时从各自下限开始，并与原图对照。 |
 
 Deep Zoom 固定层级、缩小倍率和瓦片路径，不允许传入 `--levels`、`--pyramid-downscale` 或 `--tile-template`，即使传入的是常用默认值。需要自定义时使用 `--projection planar --layout custom`。Custom 的层、行、列从 1 开始；标准 Deep Zoom 从 0 开始。以 `manifest.json` 记录的实际布局为准。
 
