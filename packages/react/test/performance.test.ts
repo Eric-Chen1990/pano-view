@@ -8,11 +8,87 @@ import {
 import {
   automaticPixelRatio,
   canCommitTextureUpload,
+  canReduceLargeDrawingBuffer,
   canStartTextureDecode,
   createDprAdaptor,
   createLoadTuning,
   devicePerformance,
 } from "../src/performance/device";
+import { createStartupPresentation } from "../src/performance/startup-presentation";
+
+test("the large-buffer check uses drawing pixels, independently of display scaling", () => {
+  assert.equal(canReduceLargeDrawingBuffer(3840, 2160, 1), true);
+  assert.equal(canReduceLargeDrawingBuffer(1920, 1080, 2), true);
+  assert.equal(canReduceLargeDrawingBuffer(1920, 1080, 1), false);
+  assert.equal(canReduceLargeDrawingBuffer(7680, 4320, 0.9), false);
+});
+
+test("a 4K pointer drag steps below 1 only while the trial improves frame pacing", () => {
+  const adaptive = createDprAdaptor(1);
+  for (let now = 0; now <= 960; now += 40) adaptive.sample(now, 40, true);
+  assert.equal(adaptive.ratio, 1);
+  for (let now = 1000; now <= 1960; now += 40) adaptive.sample(now, 40, true, true);
+  assert.equal(adaptive.ratio, 0.875);
+  for (let now = 2000; now <= 3300; now += 34) adaptive.sample(now, 34, true, true);
+  assert.equal(adaptive.ratio, 0.75);
+  for (let now = 3334; now <= 4750; now += 34) adaptive.sample(now, 34, true, true);
+  assert.equal(adaptive.ratio, 0.875);
+  assert.equal(adaptive.sample(4800, 40, true), 1);
+});
+
+test("startup waits once for detail and releases on timeout or source replacement", () => {
+  const source = {};
+  const preview = { drawable: true, detail: false };
+  let waiting = false;
+  let timeout: (() => void) | undefined;
+  let count = 0;
+  const create = () => createStartupPresentation(
+    (active) => { waiting = active; },
+    (release) => {
+      timeout = release;
+      count++;
+      return () => { timeout = undefined; };
+    },
+  );
+  const first = create();
+  first.stage(source, { ...preview, drawable: false });
+  assert.equal(first.isPending(), true);
+  assert.equal(waiting, false);
+  first.stage(source, preview);
+  first.stage(source, preview);
+  assert.equal(count, 1);
+  assert.equal(waiting, true);
+  timeout?.();
+  assert.equal(waiting, false);
+  first.stage(source, preview);
+  assert.equal(first.isFinished(), true);
+  assert.equal(count, 1);
+
+  const second = create();
+  second.stage(source, preview);
+  second.stage({}, preview);
+  assert.equal(waiting, false);
+  assert.equal(timeout, undefined);
+  assert.equal(second.isPending(), false);
+});
+
+test("an already drawable original skips the startup wait", () => {
+  const presentation = createStartupPresentation(
+    (waiting) => assert.equal(waiting, false),
+    () => assert.fail("A complete frame needs no timer"),
+  );
+  presentation.stage({}, { drawable: true, detail: true });
+  assert.equal(presentation.isFinished(), true);
+});
+
+test("a preview is immediately visible when detail has not started arriving", () => {
+  const presentation = createStartupPresentation(
+    (waiting) => assert.equal(waiting, false),
+    () => assert.fail("A fixed delay cannot improve this preview"),
+  );
+  presentation.stage({}, { drawable: true, detail: false, detailStarted: false });
+  assert.equal(presentation.isFinished(), true);
+});
 
 test("automatic budgets stay standard without device hints and respect data saver", () => {
   assert.equal(devicePerformance({ hardwareConcurrency: 16 }).strong, false);

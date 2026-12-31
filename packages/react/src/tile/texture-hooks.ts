@@ -4,6 +4,7 @@ import type { Texture } from "three";
 import { getTextureAnisotropy } from "../renderer-capabilities";
 import { PortalTileViewportContext } from "../hotspot/portal-host";
 import type { TextureEntrySnapshot } from "./types";
+import { devicePerformance } from "../performance/device";
 import { configureMipmappedTexture, tileTextureKey, type TextureAddress, type TileTextureManager } from "./texture-manager";
 
 export function configureTilePreviewTexture(texture: Texture, gl: RootState["gl"]) {
@@ -48,6 +49,28 @@ export function useTileDisplay<A extends TextureAddress>(
     showDetail: display === "show",
     checkCoverage: checkLayers && display === "load" ? checkCoverage : undefined,
   };
+}
+
+/** Let the preview keep priority while reserving at most two requests for the center. */
+export function useStartupTileRequests<A extends TextureAddress>(
+  enabled: boolean,
+  layers: { addresses: A[] }[],
+  manager: Pick<TileTextureManager<A>, "acquire">,
+  resolveUrl: (address: A) => string,
+) {
+  const started = useRef(false);
+  const layer = layers.at(-1);
+  useEffect(() => {
+    if (!enabled || started.current || !layer?.addresses.length || devicePerformance().slowNetwork) return;
+    started.current = true;
+    const releases = layer.addresses.slice(0, 2).map((address) => {
+      const url = resolveUrl(address);
+      return manager.acquire(tileTextureKey(url, address), url, address, () => {});
+    });
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [enabled, layer, manager, resolveUrl]);
 }
 
 export function useManagedTexture<

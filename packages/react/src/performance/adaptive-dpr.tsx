@@ -1,8 +1,9 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { createContext, useLayoutEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { getMaxTextureSize } from "../renderer-capabilities";
-import { automaticPixelRatio, createDprAdaptor, DPR_SETTLE_MS } from "./device";
+import { PanoramaViewContext } from "../panorama-view-runtime";
+import { automaticPixelRatio, canReduceLargeDrawingBuffer, createDprAdaptor, DPR_SETTLE_MS } from "./device";
 
 const MOTION_SAMPLE_GRACE_MS = 120;
 
@@ -23,6 +24,7 @@ export function AdaptiveDpr({
   onChange: (resolution: AdaptiveResolution) => void;
 }) {
   const gl = useThree((state) => state.gl);
+  const controls = useContext(PanoramaViewContext);
   const invalidate = useThree((state) => state.invalidate);
   const scratch = useMemo(() => ({
     position: new Vector3(),
@@ -38,6 +40,7 @@ export function AdaptiveDpr({
     height: number;
     movingAt: number;
     published: number;
+    pointerMotionAt: number;
   } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const maxDimension = useMemo(() => getMaxTextureSize(gl), [gl]);
@@ -97,6 +100,7 @@ export function AdaptiveDpr({
         width: size.width,
         height: size.height,
         movingAt: -Infinity,
+        pointerMotionAt: -Infinity,
         published: target,
       };
       onChange({ ratio: target, target });
@@ -105,14 +109,23 @@ export function AdaptiveDpr({
 
     const interval = now - state.previous;
     state.previous = now;
-    if (moving) state.movingAt = now;
+    const pointerMotion = controls?.current?.isPointerMotion() === true;
+    const passiveRotation = !pointerMotion &&
+      now - (controls?.current?.lastAutoRotationAt() ?? -Infinity) < MOTION_SAMPLE_GRACE_MS;
+    if (moving) {
+      state.movingAt = now;
+      if (pointerMotion) state.pointerMotionAt = now;
+    }
     const sinceMotion = now - state.movingAt;
     const settled = sinceMotion >= DPR_SETTLE_MS;
     // Input and camera updates can land on different frames, especially
     // with touch or gyro. Ignore short gaps within one continuous gesture.
-    const ratio = settled
+    const allowSubUnity = !multiPass &&
+      (!moving || pointerMotion) && now - state.pointerMotionAt < DPR_SETTLE_MS &&
+      canReduceLargeDrawingBuffer(size.width, size.height, target);
+    const ratio = settled || passiveRotation
       ? state.adaptor.reset(now)
-      : state.adaptor.sample(now, interval, sinceMotion < MOTION_SAMPLE_GRACE_MS);
+      : state.adaptor.sample(now, interval, sinceMotion < MOTION_SAMPLE_GRACE_MS, allowSubUnity);
     if (ratio !== state.published) {
       state.published = ratio;
       onChange({ ratio, target });

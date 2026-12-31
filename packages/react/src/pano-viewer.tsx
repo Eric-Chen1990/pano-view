@@ -125,6 +125,7 @@ import {
 } from "./performance/host";
 import { PanoQualityContext, PanoQualityTraceBridge } from "./performance/quality-context";
 import { AdaptiveDpr, PanoramaDetailDpr, type AdaptiveResolution } from "./performance/adaptive-dpr";
+import { StartupPresentation } from "./performance/startup-presentation";
 import type { PanoQualityTrace } from "./performance/quality-trace";
 import { createMediaRecoveryRegistry } from "./media-recovery";
 import { createMediaLifecycle, MediaLifecycleContext } from "./media-lifecycle";
@@ -1175,6 +1176,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
             <PanoEventBusContext.Provider value={eventBus}>
               <PanoCursorTree cursors={resolvedCursors}>
               <PanoramaViewContext.Provider value={controlsRef}>
+                <StartupPresentation enabled={!introEnabled && !vrActive && !compareActive && !spatialOpen && viewProjection !== "fisheye"}>
                 <PanoContextMenuOverlayContext.Provider
                   value={contextMenuOverlayApi}
                 >
@@ -1269,6 +1271,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </PanoVideoHostContext.Provider>
                   </PanoChromeOverlayContext.Provider>
                 </PanoContextMenuOverlayContext.Provider>
+                </StartupPresentation>
               </PanoramaViewContext.Provider>
               </PanoCursorTree>
             </PanoEventBusContext.Provider>

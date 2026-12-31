@@ -181,6 +181,8 @@ export type PanoramaViewRuntimeHandle = {
    * lock is active. Used by idle timers and AutoRotate pause logic.
    */
   isUserInteracting: () => boolean;
+  isPointerMotion: () => boolean;
+  lastAutoRotationAt: () => number;
   /** Records a user interaction that pauses AutoRotate until resumeDelay. */
   markUserInteraction: () => void;
   /** Latest AutoRotate hold caused by user input or a completed navigation. */
@@ -323,6 +325,7 @@ export const PanoramaViewRuntime = forwardRef<
   const introRef = useRef(introHost);
   introRef.current = introHost;
   const interactionLockCountRef = useRef(0);
+  const autoRotationAtRef = useRef(-Infinity);
   const portalZoomInput = useRef<PortalZoomInput | null>(null);
   const wheelGesture = useRef<{ id: object; at: number } | null>(null);
   const consumedPortalGesture = useRef<object | null>(null);
@@ -1024,6 +1027,9 @@ export const PanoramaViewRuntime = forwardRef<
       },
       isInteractionLocked,
       isUserInteracting,
+      isPointerMotion: () => !gyroActiveRef.current && !activeNavigationRef.current &&
+        !isInteractionLocked() && (interactingRef.current || hasInertia() || rotationBrakeRef.current !== null),
+      lastAutoRotationAt: () => autoRotationAtRef.current,
       markUserInteraction,
       getRotationHold: () =>
         rotationHoldRef.current ? { ...rotationHoldRef.current } : null,
@@ -1171,6 +1177,7 @@ export const PanoramaViewRuntime = forwardRef<
           yaw: nextYaw,
           fov: nextFov,
         };
+        autoRotationAtRef.current = performance.now();
         markDirty();
         return true;
       },

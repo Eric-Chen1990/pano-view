@@ -71,6 +71,11 @@ export function automaticPixelRatio(device: number, width: number, height: numbe
 }
 
 export const DPR_SETTLE_MS = 350;
+const LARGE_DRAWING_BUFFER_PIXELS = 3840 * 2160;
+
+export function canReduceLargeDrawingBuffer(width: number, height: number, target: number) {
+  return target >= 1 && width * height * target ** 2 >= LARGE_DRAWING_BUFFER_PIXELS;
+}
 
 /**
  * Reduce resolution only during camera motion. Keep a trial reduction if it
@@ -104,7 +109,9 @@ export function createDprAdaptor(ceiling: number, floor = 1) {
   return {
     get ratio() { return ratio; },
     reset,
-    sample(now: number, intervalMs: number, moving: boolean) {
+    sample(now: number, intervalMs: number, moving: boolean, allowSubUnity = false) {
+      if (!allowSubUnity && ratio < low) return reset(now);
+      const minimum = allowSubUnity ? Math.min(low, 0.75) : low;
       if (!moving || !Number.isFinite(intervalMs) || intervalMs <= 0 || intervalMs >= 250) {
         clearWindow(now);
         return ratio;
@@ -126,9 +133,11 @@ export function createDprAdaptor(ceiling: number, floor = 1) {
         trial = null;
         if (blocked) return ratio;
       }
-      if (slowShare >= 0.25 && ratio > low + 0.01) {
+      if (slowShare >= 0.25 && ratio > minimum + 0.01) {
         trial = { ratio, average };
-        ratio = Math.max(low, ratio - 0.25);
+        const step = allowSubUnity && ratio <= 1 ? 0.125 : 0.25;
+        const nextFloor = allowSubUnity && ratio > 1 ? Math.max(1, minimum) : minimum;
+        ratio = Math.max(nextFloor, ratio - step);
         nextTrialAt = now + 350;
       }
       return ratio;

@@ -1,3 +1,4 @@
+import { StartupPresentationContext } from "./performance/startup-presentation";
 import { PanoBlurLayer } from "./blur/layer";
 import type { PanoBlurRegion } from "./blur/regions";
 import type { PanoLevelCorrection } from "./level-correction";
@@ -241,6 +242,7 @@ export function SphereSource({
   previewOnly = false,
 }: SphereProps & { previewOnly?: boolean }) {
   const gl = useThree((state) => state.gl);
+  const startup = useContext(StartupPresentationContext);
   const qualityTrace = useContext(PanoQualityContext);
   const qualitySceneId = useContext(PanoQualitySceneContext);
   const compareSide = useContext(CompareSourceSideContext);
@@ -309,10 +311,12 @@ export function SphereSource({
     resolvedPreviewUrl,
     configurePreview,
     onPreviewError,
-    { showPreviewFirst: visible && !compareSide, discardPreview: texture !== null && !previewOnly && !blurRegions?.length },
+    { showPreviewFirst: visible && !compareSide && !startup, discardPreview: texture !== null && !previewOnly && !blurRegions?.length },
   );
+  const startupEligible = visible && !previewOnly && !compareSide;
   const showFullTexture = !previewOnly && showDetail && texture !== null;
   const displayTexture = showFullTexture ? texture : previewTexture;
+  useEffect(() => () => startup?.detach(loadKey), [startup, loadKey]);
   const root = useRef<Group>(null);
   useLittlePlanetSource(visible && !previewOnly && !compareSide && sceneLoad !== null, loadKey, () => root.current);
   const readyRef = useRef(false);
@@ -347,13 +351,21 @@ export function SphereSource({
   }, [displayTexture, failure, load, previewFailure, resolvedPreviewUrl, sceneLoad, src]);
 
   useFrame(() => {
+    const failed = !displayTexture && (!src || failure !== undefined) &&
+      (!resolvedPreviewUrl || previewFailure !== undefined);
+    if (startupEligible && startup && !startup.isFinished()) {
+      startup.stage(loadKey, {
+        drawable: displayTexture !== null,
+        detail: showFullTexture,
+        detailStarted: texture !== null,
+        failed,
+      });
+    }
     if (!qualityTrace?.recording) return;
     const image = displayTexture?.image as { width?: number; height?: number } | undefined;
     const residentBytes = image?.width && image.height
       ? mipmappedTextureBytes(image.width, image.height)
       : 0;
-    const failed = !displayTexture && (!src || failure !== undefined) &&
-      (!resolvedPreviewUrl || previewFailure !== undefined);
     qualityTrace.stage({
       source: "sphere",
       sceneId: qualitySceneId,

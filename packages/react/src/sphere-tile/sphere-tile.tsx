@@ -1,3 +1,4 @@
+import { StartupPresentationContext } from "../performance/startup-presentation";
 import { PanoBlurLayer } from "../blur/layer";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
 import { detailPixelRatio, PanoramaDetailDpr } from "../performance/adaptive-dpr";
@@ -24,8 +25,8 @@ import { tileManagerLimits, useSharedTileTextureManager } from "../tile/texture-
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
 import { createStereoTileView, stereoTileSignature, type TileFrustum } from "../tile/stereo-view";
 import { rankVisibleTiles, tileReservation } from "../tile/selection";
-import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "../tile/texture-hooks";
-import { usePreviewTexture } from "../preview-texture";
+import { configureTilePreviewTexture, useManagedTexture, useStartupTileRequests, useTileDisplay } from "../tile/texture-hooks";
+import { STARTUP_PREVIEW_HEAD_START_MS, usePreviewTexture } from "../preview-texture";
 import { useRegisterCoverage, useRegisterSurface } from "../projection/host";
 import { applySphereTileStereo, stereoEyeFromRender } from "../projection/stereo-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
@@ -269,6 +270,8 @@ function SphereTileSource({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const startup = useContext(StartupPresentationContext);
+  const startupEligible = visible && !portalViewport && !compareSide && loadMode === "full";
   const qualityTrace = useContext(PanoQualityContext);
   const detailTarget = useContext(PanoramaDetailDpr);
   const qualitySceneId = useContext(PanoQualitySceneContext);
@@ -280,7 +283,10 @@ function SphereTileSource({
     effectivePreviewUrl,
     configureTilePreviewTexture,
     onPreviewError,
-    { showPreviewFirst: visible && !compareSide },
+    {
+      showPreviewFirst: visible && !compareSide,
+      detailHeadStartMs: startupEligible && startup && !startup.isFinished() ? STARTUP_PREVIEW_HEAD_START_MS : undefined,
+    },
   );
   const { texture: preview, failure: previewFailure } = previewState;
   const callbacks = useRef({
@@ -315,6 +321,7 @@ function SphereTileSource({
   const loadKey = useMemo(() => ({ manager, loadMode }), [manager, loadMode]);
   const load = useStandaloneSceneLoad(loadKey, visible);
   const sceneLoad = useContext(SceneLoadSourceContext);
+  useEffect(() => () => startup?.detach(loadKey), [startup, loadKey]);
   const readyRef = useRef(false);
   const ready = useCallback(() => {
     if (!readyRef.current) {
@@ -363,6 +370,10 @@ function SphereTileSource({
     level.map(({ address, bounds }) => [address, bounds] as const))), [candidates]);
   const [layers, setLayers] = useState<Layer[]>([]);
   const { loadTiles, showDetail, checkCoverage } = useTileDisplay(previewState, layers, manager, resolveUrl);
+  useStartupTileRequests(
+    startupEligible && startup !== null && !startup.isFinished() && !sceneLoad && !loadTiles && previewState.pending,
+    layers, manager, resolveUrl,
+  );
   const paintedBase = useRef(new Set<string>());
   const handedOffWithBase = useRef(false);
   const baseTileCount = candidates[0]!.length;
@@ -657,6 +668,15 @@ function SphereTileSource({
     const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
       manager.areTexturesLoaded(targetKeys);
     if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (startupEligible && startup && !startup.isFinished()) {
+      startup.stage(loadKey, {
+        drawable: preview !== null || (showDetail && (readyRef.current || targetLoaded)),
+        detail: !initialBaseOnly && targetLoaded &&
+          (detailTarget === null || gl.getPixelRatio() + 0.05 >= detailTarget),
+        detailStarted: !initialBaseOnly && targetKeys.some((key) => manager.getSnapshot(key).texture !== null),
+        failed: targetKeys.some((key) => manager.getSnapshot(key).status === "error"),
+      });
+    }
     if (qualityTrace?.recording && !portalViewport && !compareSide && loadMode !== "preview") {
       const expectedLevel = preferredLevelRef.current ?? null;
       const level = scratch.level >= 0 ? scratch.level : null;

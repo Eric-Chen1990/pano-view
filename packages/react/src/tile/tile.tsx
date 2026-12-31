@@ -1,3 +1,4 @@
+import { StartupPresentationContext } from "../performance/startup-presentation";
 import { PanoBlurLayer } from "../blur/layer";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { detailPixelRatio, PanoramaDetailDpr } from "../performance/adaptive-dpr";
@@ -48,9 +49,9 @@ import { createStereoTileView, stereoTileSignature, type TileFrustum } from "./s
 import { hasTileCoverage, rankVisibleTiles, tileBytes, tileReservation } from "./selection";
 import type { CubeFaceCode, TileAddress, TileProps } from "./types";
 
-import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "./texture-hooks";
+import { configureTilePreviewTexture, useManagedTexture, useStartupTileRequests, useTileDisplay } from "./texture-hooks";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
-import { usePreviewTexture } from "../preview-texture";
+import { STARTUP_PREVIEW_HEAD_START_MS, usePreviewTexture } from "../preview-texture";
 
 const MAX_LOD_UPDATE_INTERVAL_MS = 100;
 const FAST_ROTATION_THRESHOLD_RADIANS = Math.PI / 180;
@@ -502,6 +503,8 @@ export function Tile({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const startup = useContext(StartupPresentationContext);
+  const startupEligible = visible && !portalViewport && !compareSide && loadMode === "full";
   const qualityTrace = useContext(PanoQualityContext);
   const detailTarget = useContext(PanoramaDetailDpr);
   const qualitySceneId = useContext(PanoQualitySceneContext);
@@ -522,7 +525,10 @@ export function Tile({
     effectivePreviewUrl,
     configureTilePreviewTexture,
     onPreviewError,
-    { showPreviewFirst: visible && !compareSide },
+    {
+      showPreviewFirst: visible && !compareSide,
+      detailHeadStartMs: startupEligible && startup && !startup.isFinished() ? STARTUP_PREVIEW_HEAD_START_MS : undefined,
+    },
   );
   const { texture: previewTexture, failure: previewFailure } = previewState;
   const sharedManager = useSharedTileTextureManager();
@@ -573,6 +579,7 @@ export function Tile({
     };
   }, [manager, ownedManager, owner]);
 
+  useEffect(() => () => startup?.detach(loadKey), [startup, loadKey]);
   const readyRef = useRef(false);
   const paintedBase = useRef(new Set<string>());
   const previewUnavailable = !effectivePreviewUrl || !!previewFailure;
@@ -642,6 +649,10 @@ export function Tile({
 
   const [layers, setLayers] = useState<TileLayer[]>([]);
   const { loadTiles, showDetail, checkCoverage } = useTileDisplay(previewState, layers, manager, resolveUrl);
+  useStartupTileRequests(
+    startupEligible && startup !== null && !startup.isFinished() && !sceneLoad && !loadTiles && previewState.pending,
+    layers, manager, resolveUrl,
+  );
   const layerTokenRef = useRef("");
   const [hidden, setHidden] = useState(EMPTY_HIDDEN);
   const hiddenToken = useRef("");
@@ -908,6 +919,15 @@ export function Tile({
     const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
       manager.areTexturesLoaded(targetKeys);
     if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (startupEligible && startup && !startup.isFinished()) {
+      startup.stage(loadKey, {
+        drawable: previewTexture !== null || (showDetail && (readyRef.current || targetLoaded)),
+        detail: !initialBaseOnly && targetLoaded &&
+          (detailTarget === null || gl.getPixelRatio() + 0.05 >= detailTarget),
+        detailStarted: !initialBaseOnly && targetKeys.some((key) => manager.getSnapshot(key).texture !== null),
+        failed: targetKeys.some((key) => manager.getSnapshot(key).status === "error"),
+      });
+    }
     if (qualityTrace?.recording && !portalViewport && !compareSide) {
       const expectedLevel = preferredLevelRef.current;
       const level = currentLevelRef.current;

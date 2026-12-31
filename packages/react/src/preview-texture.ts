@@ -7,6 +7,7 @@ type Renderer = RootState["gl"];
 
 const INITIAL_PREVIEW_TIMEOUT_MS = 1500;
 const INITIAL_PREVIEW_DURATION_MS = 150;
+export const STARTUP_PREVIEW_HEAD_START_MS = 150;
 
 /** A preview already in Three's image cache can reveal the detail layer immediately. */
 export function previewDetailDelayMs(cached: boolean): number {
@@ -27,7 +28,8 @@ export function usePreviewTexture(
   {
     showPreviewFirst = false,
     discardPreview = false,
-  }: { showPreviewFirst?: boolean; discardPreview?: boolean } = {},
+    detailHeadStartMs,
+  }: { showPreviewFirst?: boolean; discardPreview?: boolean; detailHeadStartMs?: number } = {},
 ) {
   const renderer = useThree((state) => state.gl);
   const [showDetail, setShowDetail] = useState(() => !showPreviewFirst || cachedPreviewImage(url));
@@ -109,13 +111,17 @@ export function usePreviewTexture(
 
   useEffect(() => {
     if (showDetail || !sourceUrl || texture) return;
-    const timeout = window.setTimeout(() => setShowDetail(true), INITIAL_PREVIEW_TIMEOUT_MS);
+    const timeout = window.setTimeout(() => setShowDetail(true), detailHeadStartMs ?? INITIAL_PREVIEW_TIMEOUT_MS);
     return () => window.clearTimeout(timeout);
-  }, [showDetail, sourceUrl, texture]);
+  }, [showDetail, sourceUrl, texture, detailHeadStartMs]);
 
   const firstPreviewFrame = useRef<{ textureId: number; at: number } | null>(null);
   useFrame(({ frameloop, invalidate }) => {
     if (showDetail || !texture) return;
+    if (detailHeadStartMs !== undefined) {
+      setShowDetail(true);
+      return;
+    }
     const now = performance.now();
     // Count from the renderer's first opportunity to draw the committed preview.
     if (firstPreviewFrame.current?.textureId !== texture.id) {
