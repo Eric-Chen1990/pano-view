@@ -17,6 +17,12 @@ import {
 import { containEquirectView, verticalFovFromHorizontal } from "../../../shared/equirect-coverage";
 import { commitViewProjection } from "./projection/architectural";
 import { PanoramaProjectionContext } from "./projection/host";
+import {
+  recordResizeFovState,
+  resolveResizeFov,
+  resolveResizeFovMode,
+  type ResizeFovState,
+} from "./resize-fov";
 import { WebVRRuntimeContext } from "./webvr/host";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useXR } from "@react-three/xr";
@@ -181,6 +187,8 @@ export type PanoramaViewRuntimeHandle = {
    * lock is active. Used by idle timers and AutoRotate pause logic.
    */
   isUserInteracting: () => boolean;
+  isPointerMotion: () => boolean;
+  lastAutoRotationAt: () => number;
   /** Records a user interaction that pauses AutoRotate until resumeDelay. */
   markUserInteraction: () => void;
   /** Latest AutoRotate hold caused by user input or a completed navigation. */
@@ -292,6 +300,8 @@ export const PanoramaViewRuntime = forwardRef<
   const projection = useContext(PanoramaProjectionContext);
   const vr = useContext(WebVRRuntimeContext);
   const horizontalApplied = useRef(false);
+  const resizeFovState = useRef<ResizeFovState | null>(null);
+  const resizeFovSize = useRef({ width: 0, height: 0 });
   const projectionSeen = useRef(0);
   const xrSessionRef = useRef(xrSession);
   const pointerRevisionRef = useRef(0);
@@ -323,6 +333,7 @@ export const PanoramaViewRuntime = forwardRef<
   const introRef = useRef(introHost);
   introRef.current = introHost;
   const interactionLockCountRef = useRef(0);
+  const autoRotationAtRef = useRef(-Infinity);
   const portalZoomInput = useRef<PortalZoomInput | null>(null);
   const wheelGesture = useRef<{ id: object; at: number } | null>(null);
   const consumedPortalGesture = useRef<object | null>(null);
@@ -462,6 +473,14 @@ export const PanoramaViewRuntime = forwardRef<
     if (needsFrame) markDirty();
   };
 
+  const rebaseResizeFov = (verticalFov: number, width = resizeFovSize.current.width, height = resizeFovSize.current.height) => {
+    const settings = projection?.settings.current;
+    const enabled = settings?.mode === "perspective" || settings?.mode === undefined;
+    resizeFovState.current = enabled
+      ? recordResizeFovState(resolveResizeFovMode(settings?.resizeFov), width, height, verticalFov)
+      : null;
+  };
+
   const cancelNavigation = () => {
     const navigation = activeNavigationRef.current;
     if (!navigation) {
@@ -474,6 +493,7 @@ export const PanoramaViewRuntime = forwardRef<
       markUserInteraction();
       markDirty();
     }
+    rebaseResizeFov(viewRef.current.fov);
     navigation.resolve({ status: "cancelled" });
   };
 
@@ -576,6 +596,7 @@ export const PanoramaViewRuntime = forwardRef<
       stopVelocity();
       gestureZoomRef.current = null;
     }
+    rebaseResizeFov(nextView.fov);
     markDirty();
   };
 
@@ -638,6 +659,7 @@ export const PanoramaViewRuntime = forwardRef<
 
     if (plan.duration === 0) {
       viewRef.current = target;
+      rebaseResizeFov(target.fov);
       if (gyroReturnRoll === undefined) markNavigationHold();
       return Promise.resolve({ status: "completed" });
     }
@@ -1024,6 +1046,9 @@ export const PanoramaViewRuntime = forwardRef<
       },
       isInteractionLocked,
       isUserInteracting,
+      isPointerMotion: () => !gyroActiveRef.current && !activeNavigationRef.current &&
+        !isInteractionLocked() && (interactingRef.current || hasInertia() || rotationBrakeRef.current !== null),
+      lastAutoRotationAt: () => autoRotationAtRef.current,
       markUserInteraction,
       getRotationHold: () =>
         rotationHoldRef.current ? { ...rotationHoldRef.current } : null,
@@ -1171,6 +1196,7 @@ export const PanoramaViewRuntime = forwardRef<
           yaw: nextYaw,
           fov: nextFov,
         };
+        autoRotationAtRef.current = performance.now();
         markDirty();
         return true;
       },
@@ -1201,6 +1227,9 @@ export const PanoramaViewRuntime = forwardRef<
   useFrame((_, deltaSeconds) => {
     if (!(camera instanceof PerspectiveCamera)) {
       return;
+    }
+    if (size.width > 0 && size.height > 0) {
+      resizeFovSize.current = { width: size.width, height: size.height };
     }
     const delta = Math.min(deltaSeconds, MAX_FRAME_DELTA_SECONDS);
     if (xrSessionRef.current && gl.xr.isPresenting) {
@@ -1272,6 +1301,7 @@ export const PanoramaViewRuntime = forwardRef<
         settledRef.current = true;
         eventBusRef.current.emit("viewsettled", emittedView);
         navigation.resolve({ status: "completed" });
+        rebaseResizeFov(viewRef.current.fov, size.width, size.height);
         dirtyRef.current = false;
       } else {
         settledRef.current = false;
@@ -1391,6 +1421,35 @@ export const PanoramaViewRuntime = forwardRef<
       viewRef.current = { ...viewRef.current, fov };
       targetViewRef.current = { ...targetViewRef.current, fov };
       dirtyRef.current = true;
+    }
+
+    const resizeMode = resolveResizeFovMode(settings?.resizeFov);
+    const resizeEnabled = !deviceProjection && (settings?.mode ?? "perspective") === "perspective";
+    const resized = resolveResizeFov({
+      mode: resizeMode,
+      width: size.width,
+      height: size.height,
+      verticalFov: targetViewRef.current.fov,
+      limits: limitsRef.current.fov,
+      state: resizeFovState.current,
+      enabled: resizeEnabled,
+    });
+    resizeFovState.current = resized.state;
+    if (resized.changed) {
+      viewRef.current = { ...viewRef.current, fov: resized.fov };
+      targetViewRef.current = { ...targetViewRef.current, fov: resized.fov };
+      zoomVelocityRef.current = 0;
+      dirtyRef.current = true;
+      if (contain && coverage) {
+        const contained = containEquirectView(
+          targetViewRef.current,
+          coverage,
+          size.width / Math.max(1, size.height),
+        );
+        if (contained.yaw !== targetViewRef.current.yaw || contained.pitch !== targetViewRef.current.pitch) {
+          targetViewRef.current = contained;
+        }
+      }
     }
 
     if (!dirtyRef.current) {

@@ -1,5 +1,17 @@
 # @ericchen1990/pano-view
 
+## 6.9.0
+
+### Minor Changes
+
+- Add optional `resizeFov` (`"vertical"`, `"horizontal"`, or `"long-edge"`) so a viewer can keep a chosen field of view when the container aspect ratio changes. The default `"vertical"` keeps the previous vertical FOV. Camera state, navigation, events, and FOV limits still use vertical degrees. The option applies to ordinary perspective projection; VR, architectural projection, and fisheye keep the existing vertical FOV.
+
+### Patch Changes
+
+- ef1594b: Keep static panoramas sharp after motion stops. Automatic resolution can use up to 3× pixel density within a drawing buffer budget, and temporary reductions during motion must improve frame pacing. Explicit DPR settings and VR presentation retain their existing behavior. Quality reports now track resolution and tile detail changes after the first visible frame.
+
+  Prefer sharp content on the first display of a regular image panorama, with a short preview fallback and unchanged loading callbacks. Under sustained pointer motion, a large drawing buffer can temporarily use a DPR below 1 when the reduction improves frame pacing. Automatic rotation retains the idle target.
+
 ## 6.8.0
 
 ### Minor Changes

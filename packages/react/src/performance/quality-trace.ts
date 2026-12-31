@@ -10,6 +10,7 @@ export type PanoQualityDeviceGroup =
   | "android-chrome-low"
   | "android-chrome"
   | "iphone-safari"
+  | "iphone-chrome"
   | "desktop"
   | "other";
 export type PanoQualityCoverageState = "observed" | "unverified";
@@ -75,6 +76,16 @@ export type PanoQualityCoverage = {
   automaticFallback: PanoQualityCoverageState;
 };
 
+type PanoQualityChange = {
+  elapsedMs: number;
+  sceneId: string | null;
+  dpr: number;
+  expectedDpr: number | null;
+  level: number | null;
+  expectedLevel: number | null;
+  detailReady: boolean;
+};
+
 export type PanoQualityRun = {
   label: string;
   scenario: PanoQualityScenario;
@@ -83,6 +94,7 @@ export type PanoQualityRun = {
   startedAt: number;
   endedAt: number;
   requests: PanoQualityRequest[];
+  qualityChanges?: PanoQualityChange[];
   interaction: PanoQualityInteraction;
   memory: PanoQualityMemory;
 };
@@ -258,7 +270,9 @@ export function classifyQualityDevice(input: {
   const low = (deviceMemory !== null && deviceMemory <= 4) ||
     (hardwareConcurrency !== null && hardwareConcurrency <= 4);
   let group: PanoQualityDeviceGroup = "other";
-  if (/iPhone|iPod/.test(userAgent) && /Safari/.test(userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(userAgent)) {
+  if (/iPhone|iPod/.test(userAgent) && /CriOS/.test(userAgent)) {
+    group = "iphone-chrome";
+  } else if (/iPhone|iPod/.test(userAgent) && /Safari/.test(userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(userAgent)) {
     group = "iphone-safari";
   } else if (/Android/.test(userAgent) && /Chrome\//.test(userAgent)) {
     group = low ? "android-chrome-low" : "android-chrome";
@@ -383,6 +397,7 @@ export type PanoQualityTrace = {
 export function createPanoQualityTrace(options?: { now?: () => number }): PanoQualityTrace {
   const now = options?.now ?? (() => performance.now());
   let recording = false;
+  let qualityChanges: PanoQualityChange[] = [];
   let label = "";
   let scenario: PanoQualityScenario = "startup";
   let cache: PanoQualityCache = "warm";
@@ -437,16 +452,17 @@ export function createPanoQualityTrace(options?: { now?: () => number }): PanoQu
 
   function apply(stage: PanoQualityStage, at: number) {
     const elapsed = Math.max(0, at - current.startedAt);
+    const sharp = stage.targetReady && dprMet(stage.dpr, expectedDpr) !== false;
     if (current.firstVisibleMs === null && (stage.drawable || stage.targetReady || stage.failed)) {
       current.firstVisibleMs = elapsed;
       rememberQuality(
         stage,
         elapsed,
         stage.targetReady ? sharpOutcome(stage) : stage.failed ? "error" : "preview",
-        stage.targetReady,
+        sharp,
       );
     }
-    if (stage.targetReady && current.sharpMs === null) {
+    if (sharp && current.sharpMs === null) {
       current.sharpMs = elapsed;
       current.unmetMs = null;
       rememberQuality(stage, elapsed, sharpOutcome(stage), true);
@@ -477,6 +493,7 @@ export function createPanoQualityTrace(options?: { now?: () => number }): PanoQu
     begin(input) {
       cancelWaiters();
       recording = true;
+      qualityChanges = [];
       label = input.label;
       scenario = input.scenario;
       cache = input.cache;
@@ -514,7 +531,24 @@ export function createPanoQualityTrace(options?: { now?: () => number }): PanoQu
       pending = [];
       if (!recording) return;
       const chosen = pickStage(staged.filter(matches));
-      if (chosen) apply(chosen, sample.now);
+      if (chosen) {
+        const last = qualityChanges.at(-1);
+        if (!last || last.sceneId !== chosen.sceneId || last.dpr !== chosen.dpr ||
+            last.expectedDpr !== expectedDpr || last.level !== chosen.level ||
+            last.expectedLevel !== chosen.expectedLevel || last.detailReady !== chosen.targetReady) {
+          if (qualityChanges.length === 256) qualityChanges.shift();
+          qualityChanges.push({
+            elapsedMs: Math.max(0, sample.now - startedAt),
+            sceneId: chosen.sceneId,
+            dpr: chosen.dpr,
+            expectedDpr,
+            level: chosen.level,
+            expectedLevel: chosen.expectedLevel,
+            detailReady: chosen.targetReady,
+          });
+        }
+        apply(chosen, sample.now);
+      }
       const intervalMs = lastFrameAt === null ? 0 : Math.max(0, sample.now - lastFrameAt);
       lastFrameAt = sample.now;
       frames.push({
@@ -568,6 +602,7 @@ export function createPanoQualityTrace(options?: { now?: () => number }): PanoQu
         startedAt,
         endedAt: now(),
         requests: requests.map(publishRequest),
+        qualityChanges,
         interaction: summarizeInteraction(frames),
         memory: {
           textureEstimatePeakBytes: texturePeak,
@@ -584,6 +619,7 @@ export function createPanoQualityTrace(options?: { now?: () => number }): PanoQu
     },
     cancel() {
       recording = false;
+      qualityChanges = [];
       pending = [];
       frames = [];
       interaction = false;

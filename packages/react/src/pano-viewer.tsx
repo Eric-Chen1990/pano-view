@@ -7,6 +7,7 @@ import { SpatialHostContext, createSpatialHost } from "./spatial/host";
 import { SpatialPanels } from "./spatial/panel";
 import { SpatialMediaControls } from "./spatial/media-controls";
 import { parseViewLimits, type PanoViewLimits } from "./view-limits";
+import { resolveResizeFovMode, type PanoResizeFov } from "./resize-fov";
 import { Canvas, events as createPointerEvents, type RootStore } from "@react-three/fiber";
 import { CompareChrome } from "./compare/chrome";
 import { aimComparePointer, CompareHostContext, createCompareHost } from "./compare/view";
@@ -124,7 +125,8 @@ import {
   PanoPerformanceHostContext,
 } from "./performance/host";
 import { PanoQualityContext, PanoQualityTraceBridge } from "./performance/quality-context";
-import { AdaptiveDpr } from "./performance/adaptive-dpr";
+import { AdaptiveDpr, PanoramaDetailDpr, type AdaptiveResolution } from "./performance/adaptive-dpr";
+import { StartupPresentation } from "./performance/startup-presentation";
 import type { PanoQualityTrace } from "./performance/quality-trace";
 import { createMediaRecoveryRegistry } from "./media-recovery";
 import { createMediaLifecycle, MediaLifecycleContext } from "./media-lifecycle";
@@ -227,6 +229,13 @@ export type PanoViewerProps = Omit<
   fisheye?: number;
   /** Keep the viewport inside a cropped panorama when the image is large enough. */
   containCoverage?: boolean;
+  /**
+   * Field of view kept when the container aspect ratio changes.
+   * Defaults to `"vertical"`. `"horizontal"` keeps the left-right span.
+   * `"long-edge"` keeps the longer container side, which suits orientation changes.
+   * Camera state, navigation, events, and FOV limits still use vertical degrees.
+   */
+  resizeFov?: PanoResizeFov;
   minFov?: number;
   maxFov?: number;
   controls?: boolean | PanoramaControlsOptions;
@@ -264,7 +273,7 @@ export type PanoViewerProps = Omit<
   onPanoramaPointerMove?: (event: PanoramaPointerEvent) => void;
   /** Reports a drop on the panorama canvas. Use onDragOver to allow dropping. */
   onPanoramaDrop?: (event: PanoramaDropEvent) => void;
-  /** Canvas pixel ratio. Defaults to a capped range of 1–2. */
+  /** Canvas pixel ratio. Omit for adaptive resolution with a budgeted target up to 3. */
   dpr?: number | [number, number];
   /**
    * Optional recorder for first-visible and sharp frame commits.
@@ -383,6 +392,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       architectural = 1,
       fisheye = 1,
       containCoverage = false,
+      resizeFov = "vertical",
       minFov = 30,
       maxFov = 100,
       controls = true,
@@ -442,8 +452,13 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     const vrActive = vrMode !== null;
     const automaticDpr = dpr === undefined;
     const dprRange = useMemo(() => dpr ?? ([1, 2] as [number, number]), [dpr]);
-    const [adaptiveRatio, setAdaptiveRatio] = useState<number | null>(null);
-    const canvasDpr = automaticDpr && !vrActive && adaptiveRatio !== null ? adaptiveRatio : dprRange;
+    const [resolution, setResolution] = useState<AdaptiveResolution | null>(null);
+    const adaptResolution = automaticDpr && !vrActive;
+    const automaticResolution = adaptResolution ? resolution : null;
+    const canvasDpr = automaticResolution?.ratio ?? dprRange;
+    useLayoutEffect(() => {
+      if (!adaptResolution) setResolution(null);
+    }, [adaptResolution]);
     const waitingForVRLandscape = useSyncExternalStore(
       (listener) => subscribeWebVRHost(webVRHost, listener),
       () => isMobileVRWaitingForLandscape(webVRHost.snapshot),
@@ -460,7 +475,8 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
     const projectionRefs = useMemo(createProjectionRefs, []);
-    const projectionKey = `${viewProjection}:${architectural}:${fisheye}:${containCoverage}:${initialView?.fov ?? ""}`;
+    const resolvedResizeFov = resolveResizeFovMode(resizeFov);
+    const projectionKey = `${viewProjection}:${architectural}:${fisheye}:${containCoverage}:${resolvedResizeFov}:${initialView?.fov ?? ""}`;
     const projectionKeyRef = useRef(projectionKey);
     if (projectionKeyRef.current !== projectionKey) {
       projectionKeyRef.current = projectionKey;
@@ -474,6 +490,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       containCoverage,
       initialHorizontalFov: undefined,
       fovLocked: initialView?.fov !== undefined,
+      resizeFov: resolvedResizeFov,
     };
     const introEnabled = littlePlanetIntro !== false;
     const annotationsBlocked = vrActive || modalOpen || compareActive;
@@ -1127,6 +1144,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
         data-pano-viewer=""
         data-pano-vr-waiting-for-landscape={waitingForVRLandscape ? "" : undefined}
         data-pano-renderer={rendererRuntime.backend ?? undefined}
+        data-pano-target-dpr={automaticResolution?.target}
         ref={rootRef}
         aria-label={ariaLabel}
         style={rootStyle}
@@ -1169,6 +1187,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
             <PanoEventBusContext.Provider value={eventBus}>
               <PanoCursorTree cursors={resolvedCursors}>
               <PanoramaViewContext.Provider value={controlsRef}>
+                <StartupPresentation enabled={!introEnabled && !vrActive && !compareActive && !spatialOpen && viewProjection !== "fisheye"}>
                 <PanoContextMenuOverlayContext.Provider
                   value={contextMenuOverlayApi}
                 >
@@ -1223,6 +1242,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                     <PanoContextMenu {...contextMenuChannel.props} />
                   ) : null}
                   <PanoQualityContext.Provider value={qualityTrace}>
+                  <PanoramaDetailDpr.Provider value={automaticResolution?.target ?? null}>
                   <ControlClaimsContext.Provider value={controlClaims}>
                     <SpatialPanels />
                     {vrActive && <PanoVideoVR />}
@@ -1241,10 +1261,11 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </ControlClaimsContext.Provider>
                   <ScreenshotFrame host={screenshot} gpuDraw={rendererRuntime.runtime?.passes.render} isComparing={isComparing} />
                   <PanoPerformanceCollector host={performanceHost} />
-                  {automaticDpr ? (
-                    <AdaptiveDpr dpr={dprRange} enabled={!vrActive} onChange={setAdaptiveRatio} />
+                  {adaptResolution ? (
+                    <AdaptiveDpr multiPass={compareActive || Boolean(spatialOpen) || viewProjection === "fisheye"} onChange={setResolution} />
                   ) : null}
-                  {qualityTrace ? <PanoQualityTraceBridge dpr={canvasDpr} trace={qualityTrace} /> : null}
+                  {qualityTrace ? <PanoQualityTraceBridge dpr={automaticResolution?.target ?? dprRange} trace={qualityTrace} /> : null}
+                  </PanoramaDetailDpr.Provider>
                   </PanoQualityContext.Provider>
                   </ScreenshotContext.Provider>
                   </CompareHostContext.Provider>
@@ -1261,6 +1282,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
                   </PanoVideoHostContext.Provider>
                   </PanoChromeOverlayContext.Provider>
                 </PanoContextMenuOverlayContext.Provider>
+                </StartupPresentation>
               </PanoramaViewContext.Provider>
               </PanoCursorTree>
             </PanoEventBusContext.Provider>

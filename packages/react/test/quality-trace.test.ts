@@ -66,6 +66,20 @@ test("records first visible preview separately from the sharp target commit", as
   assert.equal(run.backend, "webgl");
 });
 
+test("records DPR drops and recovery separately from the first sharp frame", () => {
+  const trace = createPanoQualityTrace({ now: () => 0 });
+  trace.begin({ label: "settle", scenario: "settle", cache: "warm" });
+  trace.setExpectedDpr(3);
+  for (const [now, dpr] of [[100, 2], [200, 3], [300, 2.75], [400, 3]]) {
+    trace.stage(stage({ dpr, level: 4, targetReady: true, settledReady: true }));
+    trace.commitFrame({ now, hidden: false, frameloop: "always", processBytes: null });
+  }
+  const run = trace.finish();
+  assert.equal(run?.requests[0]?.firstVisibleMs, 100);
+  assert.equal(run?.requests[0]?.sharpMs, 200);
+  assert.deepEqual(run?.qualityChanges?.map((change) => change.dpr), [2, 3, 2.75, 3]);
+});
+
 test("a budget-limited settle stays unmet until the expected level is drawn", () => {
   let clock = 0;
   const trace = createPanoQualityTrace({ now: () => clock });

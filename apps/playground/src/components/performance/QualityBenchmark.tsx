@@ -202,7 +202,10 @@ export function QualityBenchmark({
           await sweepView(handle, signal);
           trace.setInteraction(false);
         }
-        if (scenario === "settle") await waitMark(trace, "sharp", 12000, signal);
+        if (scenario === "settle") {
+          trace.request(null);
+          await waitMark(trace, "sharp", 12000, signal);
+        }
       } else if (scenario === "switch") {
         await waitMark(trace, "settled", 20000, signal);
         for (const id of [SWITCH_SCENES[1]?.id, SWITCH_SCENES[0]?.id, SWITCH_SCENES[1]?.id]) {

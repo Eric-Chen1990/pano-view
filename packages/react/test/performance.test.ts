@@ -6,12 +6,89 @@ import {
   PERFORMANCE_IDLE_INTERVAL_MS,
 } from "../src/performance/host";
 import {
+  automaticPixelRatio,
   canCommitTextureUpload,
+  canReduceLargeDrawingBuffer,
   canStartTextureDecode,
   createDprAdaptor,
   createLoadTuning,
   devicePerformance,
 } from "../src/performance/device";
+import { createStartupPresentation } from "../src/performance/startup-presentation";
+
+test("the large-buffer check uses drawing pixels, independently of display scaling", () => {
+  assert.equal(canReduceLargeDrawingBuffer(3840, 2160, 1), true);
+  assert.equal(canReduceLargeDrawingBuffer(1920, 1080, 2), true);
+  assert.equal(canReduceLargeDrawingBuffer(1920, 1080, 1), false);
+  assert.equal(canReduceLargeDrawingBuffer(7680, 4320, 0.9), false);
+});
+
+test("a 4K pointer drag steps below 1 only while the trial improves frame pacing", () => {
+  const adaptive = createDprAdaptor(1);
+  for (let now = 0; now <= 960; now += 40) adaptive.sample(now, 40, true);
+  assert.equal(adaptive.ratio, 1);
+  for (let now = 1000; now <= 1960; now += 40) adaptive.sample(now, 40, true, true);
+  assert.equal(adaptive.ratio, 0.875);
+  for (let now = 2000; now <= 3300; now += 34) adaptive.sample(now, 34, true, true);
+  assert.equal(adaptive.ratio, 0.75);
+  for (let now = 3334; now <= 4750; now += 34) adaptive.sample(now, 34, true, true);
+  assert.equal(adaptive.ratio, 0.875);
+  assert.equal(adaptive.sample(4800, 40, true), 1);
+});
+
+test("startup waits once for detail and releases on timeout or source replacement", () => {
+  const source = {};
+  const preview = { drawable: true, detail: false };
+  let waiting = false;
+  let timeout: (() => void) | undefined;
+  let count = 0;
+  const create = () => createStartupPresentation(
+    (active) => { waiting = active; },
+    (release) => {
+      timeout = release;
+      count++;
+      return () => { timeout = undefined; };
+    },
+  );
+  const first = create();
+  first.stage(source, { ...preview, drawable: false });
+  assert.equal(first.isPending(), true);
+  assert.equal(waiting, false);
+  first.stage(source, preview);
+  first.stage(source, preview);
+  assert.equal(count, 1);
+  assert.equal(waiting, true);
+  timeout?.();
+  assert.equal(waiting, false);
+  first.stage(source, preview);
+  assert.equal(first.isFinished(), true);
+  assert.equal(count, 1);
+
+  const second = create();
+  second.stage(source, preview);
+  second.stage({}, preview);
+  assert.equal(waiting, false);
+  assert.equal(timeout, undefined);
+  assert.equal(second.isPending(), false);
+});
+
+test("an already drawable original skips the startup wait", () => {
+  const presentation = createStartupPresentation(
+    (waiting) => assert.equal(waiting, false),
+    () => assert.fail("A complete frame needs no timer"),
+  );
+  presentation.stage({}, { drawable: true, detail: true });
+  assert.equal(presentation.isFinished(), true);
+});
+
+test("a preview is immediately visible when detail has not started arriving", () => {
+  const presentation = createStartupPresentation(
+    (waiting) => assert.equal(waiting, false),
+    () => assert.fail("A fixed delay cannot improve this preview"),
+  );
+  presentation.stage({}, { drawable: true, detail: false, detailStarted: false });
+  assert.equal(presentation.isFinished(), true);
+});
 
 test("automatic budgets stay standard without device hints and respect data saver", () => {
   assert.equal(devicePerformance({ hardwareConcurrency: 16 }).strong, false);
@@ -25,20 +102,36 @@ test("automatic budgets stay standard without device hints and respect data save
   assert.ok(high.slowNetwork);
 });
 
-test("automatic pixel ratio steps down after sustained slow frames and recovers only while idle", () => {
-  const adaptor = createDprAdaptor(2, 1);
-  for (let now = 0; now <= 1200; now += 40) adaptor.sample(now, 40, true);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 1240; now < 4000; now += 16) adaptor.sample(now, 16, false);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 4000; now < 8000; now += 16) adaptor.sample(now, 16, true);
-  assert.equal(adaptor.ratio, 1.75);
-  for (let now = 8000; now < 12_000; now += 16) adaptor.sample(now, 16, false);
-  assert.equal(adaptor.ratio, 2);
-  const hidden = createDprAdaptor(2, 1);
-  hidden.sample(0, 16, true);
-  hidden.sample(5000, 5000, true);
-  assert.equal(hidden.ratio, 2);
+test("automatic resolution budgets high density without changing the ordinary Retina target", () => {
+  assert.equal(automaticPixelRatio(3, 367, 579, 8192, false), 3);
+  assert.equal(automaticPixelRatio(2, 1440, 900, 8192, false), 2);
+  assert.equal(automaticPixelRatio(3, 1000, 500, 8192, true), 2);
+  assert.ok(Math.abs(automaticPixelRatio(3, 800, 800, 8192, false) - Math.sqrt(3_000_000 / 640_000)) < 0.001);
+  assert.equal(automaticPixelRatio(3, 1200, 600, 2048, false), 2048 / 1200);
+});
+
+test("stationary views hold their target and fixed frame pacing only causes a temporary trial", () => {
+  const idle = createDprAdaptor(2);
+  for (let now = 0; now <= 60_000; now += 40) idle.sample(now, 40, false);
+  assert.equal(idle.ratio, 2);
+
+  const fixedRate = createDprAdaptor(3, 1.5);
+  let lowest = 3;
+  for (let now = 0; now <= 20_000; now += 34) {
+    lowest = Math.min(lowest, fixedRate.sample(now, 34, true));
+  }
+  assert.equal(lowest, 2.75);
+  assert.equal(fixedRate.ratio, 3);
+});
+
+test("motion keeps a DPR reduction that helps and settling restores the target", () => {
+  const moving = createDprAdaptor(3, 1.5);
+  for (let now = 0; now <= 960; now += 40) moving.sample(now, 40, true);
+  assert.equal(moving.ratio, 2.75);
+  for (let now = 990; now <= 3000; now += 30) moving.sample(now, 30, true);
+  assert.equal(moving.ratio, 2.75);
+  assert.equal(moving.reset(3400), 3);
+  assert.equal(moving.sample(8400, 5000, true), 3);
 });
 
 test("decode and upload budgets keep one texture moving", () => {

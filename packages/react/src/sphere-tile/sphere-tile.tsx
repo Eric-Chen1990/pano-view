@@ -1,5 +1,7 @@
+import { StartupPresentationContext } from "../performance/startup-presentation";
 import { PanoBlurLayer } from "../blur/layer";
 import { SceneLoadSourceContext, useStandaloneSceneLoad } from "../scene-load-progress";
+import { detailPixelRatio, PanoramaDetailDpr } from "../performance/adaptive-dpr";
 import { fitImageTexture, getTextureAnisotropy } from "../renderer-capabilities";
 import { cameraInSourceSpace, useLevelRotation } from "../level-rotation";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -23,8 +25,8 @@ import { tileManagerLimits, useSharedTileTextureManager } from "../tile/texture-
 import { getWebVRHotspotView, WebVRRuntimeContext } from "../webvr/host";
 import { createStereoTileView, stereoTileSignature, type TileFrustum } from "../tile/stereo-view";
 import { rankVisibleTiles, tileReservation } from "../tile/selection";
-import { configureTilePreviewTexture, useManagedTexture, useTileDisplay } from "../tile/texture-hooks";
-import { usePreviewTexture } from "../preview-texture";
+import { configureTilePreviewTexture, useManagedTexture, useStartupTileRequests, useTileDisplay } from "../tile/texture-hooks";
+import { STARTUP_PREVIEW_HEAD_START_MS, usePreviewTexture } from "../preview-texture";
 import { useRegisterCoverage, useRegisterSurface } from "../projection/host";
 import { applySphereTileStereo, stereoEyeFromRender } from "../projection/stereo-texture";
 import { DEFAULT_PANORAMA_RADIUS } from "../panorama-radius";
@@ -268,7 +270,10 @@ function SphereTileSource({
   const compareHost = useContext(CompareHostContext);
   const compareSide = useContext(CompareSourceSideContext);
   const portalViewport = useContext(PortalTileViewportContext);
+  const startup = useContext(StartupPresentationContext);
+  const startupEligible = visible && !portalViewport && !compareSide && loadMode === "full";
   const qualityTrace = useContext(PanoQualityContext);
+  const detailTarget = useContext(PanoramaDetailDpr);
   const qualitySceneId = useContext(PanoQualitySceneContext);
   const vr = useContext(WebVRRuntimeContext);
   const introDetail = useContext(CompareIntroDetailContext);
@@ -278,7 +283,10 @@ function SphereTileSource({
     effectivePreviewUrl,
     configureTilePreviewTexture,
     onPreviewError,
-    { showPreviewFirst: visible && !compareSide },
+    {
+      showPreviewFirst: visible && !compareSide,
+      detailHeadStartMs: startupEligible && startup && !startup.isFinished() ? STARTUP_PREVIEW_HEAD_START_MS : undefined,
+    },
   );
   const { texture: preview, failure: previewFailure } = previewState;
   const callbacks = useRef({
@@ -313,6 +321,7 @@ function SphereTileSource({
   const loadKey = useMemo(() => ({ manager, loadMode }), [manager, loadMode]);
   const load = useStandaloneSceneLoad(loadKey, visible);
   const sceneLoad = useContext(SceneLoadSourceContext);
+  useEffect(() => () => startup?.detach(loadKey), [startup, loadKey]);
   const readyRef = useRef(false);
   const ready = useCallback(() => {
     if (!readyRef.current) {
@@ -361,6 +370,10 @@ function SphereTileSource({
     level.map(({ address, bounds }) => [address, bounds] as const))), [candidates]);
   const [layers, setLayers] = useState<Layer[]>([]);
   const { loadTiles, showDetail, checkCoverage } = useTileDisplay(previewState, layers, manager, resolveUrl);
+  useStartupTileRequests(
+    startupEligible && startup !== null && !startup.isFinished() && !sceneLoad && !loadTiles && previewState.pending,
+    layers, manager, resolveUrl,
+  );
   const paintedBase = useRef(new Set<string>());
   const handedOffWithBase = useRef(false);
   const baseTileCount = candidates[0]!.length;
@@ -479,7 +492,7 @@ function SphereTileSource({
     if (!(worldCamera instanceof PerspectiveCamera)) return;
     const camera = cameraInSourceSpace(worldCamera, inverse, sourceCamera);
     const now = performance.now(),
-      dpr = portalViewport ? 1 : gl.getPixelRatio();
+      dpr = portalViewport ? 1 : detailPixelRatio(gl.getPixelRatio(), compareSide ? null : detailTarget);
     manager.sampleFrame(state.clock.elapsedTime * 1000, frame?.session.frameRate);
     const priority = portalViewport ? portalViewport.priority() : visible ? 3 : 2;
     const budget = manager.selectionBudget(owner, priority, budgetShare);
@@ -655,6 +668,15 @@ function SphereTileSource({
     const targetLoaded = showDetail && loadMode === "full" && targetKeys.length > 0 &&
       manager.areTexturesLoaded(targetKeys);
     if (targetLoaded && reporter?.isWaiting()) reporter.reportReady();
+    if (startupEligible && startup && !startup.isFinished()) {
+      startup.stage(loadKey, {
+        drawable: preview !== null || (showDetail && (readyRef.current || targetLoaded)),
+        detail: !initialBaseOnly && targetLoaded &&
+          (detailTarget === null || gl.getPixelRatio() + 0.05 >= detailTarget),
+        detailStarted: !initialBaseOnly && targetKeys.some((key) => manager.getSnapshot(key).texture !== null),
+        failed: targetKeys.some((key) => manager.getSnapshot(key).status === "error"),
+      });
+    }
     if (qualityTrace?.recording && !portalViewport && !compareSide && loadMode !== "preview") {
       const expectedLevel = preferredLevelRef.current ?? null;
       const level = scratch.level >= 0 ? scratch.level : null;

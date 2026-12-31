@@ -10,6 +10,7 @@ import {
   stepAutoRotateSpeed,
 } from "./auto-rotate-motion";
 import { PanoEventBusContext } from "./pano-event-bus";
+import { StartupPresentationContext } from "./performance/startup-presentation";
 import { PanoramaViewContext } from "./panorama-view-runtime";
 
 const DEFAULT_AUTO_ROTATE_SPEED = 18;
@@ -85,6 +86,7 @@ export function AutoRotate({
   fov,
 }: AutoRotateProps) {
   const controlsRef = useContext(PanoramaViewContext);
+  const startup = useContext(StartupPresentationContext);
   const eventBus = useContext(PanoEventBusContext);
   const invalidate = useThree((state) => state.invalidate);
   const elapsedRef = useRef(0);
@@ -159,6 +161,8 @@ export function AutoRotate({
       pause();
       return;
     }
+
+    if (startup?.isPending()) return;
 
     const delta = Math.min(deltaSeconds, AUTO_ROTATE_MAX_FRAME_DELTA_SECONDS);
     const delaySeconds = resolveStartDelay(startDelay) / 1000;

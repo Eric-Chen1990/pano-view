@@ -1,8 +1,10 @@
 import { demoContent } from "../../public-content";
 import { usePlaygroundLanguage } from "../../i18n/language";
 import fullSource from "./BasicsPage.tsx?raw";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  NATURAL_PANO_LOOK,
+  PanoFilter,
   PanoViewer,
   Sphere,
   SphereTile,
@@ -68,14 +70,53 @@ const introEasings = {
   linear: "Linear",
 } as const;
 
-function SourceExample({ source, renderer, frameloop, intro }: {
+const dprOptions = ["auto", "1", "1.5", "2", "2.5", "3", "native"] as const;
+type DprOption = (typeof dprOptions)[number];
+
+function resolveDpr(option: DprOption) {
+  if (option === "auto") return undefined;
+  if (option === "native") return window.devicePixelRatio;
+  return Number(option);
+}
+
+function CanvasStats({ container }: { container: React.RefObject<HTMLDivElement | null> }) {
+  const [stats, setStats] = useState("");
+  useEffect(() => {
+    const root = container.current;
+    if (!root) return;
+    function read() {
+      const viewer = root?.querySelector<HTMLElement>("[data-pano-viewer]");
+      const canvas = viewer?.querySelector("canvas");
+      if (!canvas?.clientWidth || !canvas.clientHeight || !viewer?.dataset.panoRenderer) {
+        setStats("");
+        return;
+      }
+      const actual = (canvas.width / canvas.clientWidth).toFixed(2);
+      const target = Number(viewer.dataset.panoTargetDpr ?? actual).toFixed(2);
+      setStats(`${viewer.dataset.panoRenderer.toUpperCase()} · ${canvas.width} × ${canvas.height} · DPR ${actual} / ${target}`);
+    }
+    const observer = new MutationObserver(read);
+    observer.observe(root, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["width", "height", "data-pano-renderer", "data-pano-target-dpr"],
+    });
+    read();
+    return () => observer.disconnect();
+  }, [container]);
+  return stats ? <p className="px-6 text-sm">{stats}</p> : null;
+}
+
+function SourceExample({ source, renderer, frameloop, intro, dpr, naturalLook }: {
   source: SourceKind;
   renderer: "auto" | "webgl";
   frameloop: "always" | "demand";
   intro: false | PanoLittlePlanetIntroOptions;
+  dpr?: number;
+  naturalLook: boolean;
 }) {
   const { t } = usePlaygroundLanguage();
   const viewer = usePanoViewer();
+  const container = useRef<HTMLDivElement>(null);
   const [displayed, setDisplayed] = useState(source);
   const [error, setError] = useState<string>();
   const [progress, setProgress] = useState<TileLoadProgress>();
@@ -107,26 +148,30 @@ function SourceExample({ source, renderer, frameloop, intro }: {
           {t(error)}
         </p>
       ) : null}
-      <PanoViewer ref={viewer.ref} renderer={renderer} frameloop={frameloop} littlePlanetIntro={intro} aria-label={t("Panorama basics viewer")} style={{ height: playgroundViewerHeight }}>
-        {source === "sphere" || displayed === "sphere" ? (
-          <Sphere
-            {...sphere}
-            visible={displayed === "sphere"}
-            onReady={() => {
-              if (source === "sphere") setDisplayed("sphere");
-            }}
-            onError={() =>
-              source === "sphere" && setError("Full image could not load. Reload to retry.")
-            }
-          />
-        ) : null}
-        {source === "tile" || displayed === "tile" ? (
-          <Tile {...tile} {...tileLoading("tile")} />
-        ) : null}
-        {source === "sphereTile" || displayed === "sphereTile" ? (
-          <SphereTile {...sphereTile} {...tileLoading("sphereTile")} />
-        ) : null}
-      </PanoViewer>
+      <div ref={container}>
+        <PanoViewer dpr={dpr} ref={viewer.ref} renderer={renderer} frameloop={frameloop} littlePlanetIntro={intro} aria-label={t("Panorama basics viewer")} style={{ height: playgroundViewerHeight }}>
+          {naturalLook ? <PanoFilter adjustments={NATURAL_PANO_LOOK} /> : null}
+          {source === "sphere" || displayed === "sphere" ? (
+            <Sphere
+              {...sphere}
+              visible={displayed === "sphere"}
+              onReady={() => {
+                if (source === "sphere") setDisplayed("sphere");
+              }}
+              onError={() =>
+                source === "sphere" && setError("Full image could not load. Reload to retry.")
+              }
+            />
+          ) : null}
+          {source === "tile" || displayed === "tile" ? (
+            <Tile {...tile} {...tileLoading("tile")} />
+          ) : null}
+          {source === "sphereTile" || displayed === "sphereTile" ? (
+            <SphereTile {...sphereTile} {...tileLoading("sphereTile")} />
+          ) : null}
+        </PanoViewer>
+      </div>
+      <CanvasStats container={container} />
       {source !== "sphere" ? (
         <p className="px-6 text-sm" aria-live="polite">{t("Level") + " "}{level}{" " + t("· tiles") + " "}{progress?.loaded ?? 0}/
           {progress?.requested ?? 0}{" " + t("· failed") + " "}{progress?.failed ?? 0}{t(". Counts change as you look around and zoom.")}</p>
@@ -140,6 +185,8 @@ export function BasicsPage() {
   const [source, setSource] = useState<SourceKind>("tile");
   const [renderer, setRenderer] = useState<"auto" | "webgl">("auto");
   const [frameloop, setFrameloop] = useState<"always" | "demand">("always");
+  const [dpr, setDpr] = useState<DprOption>("auto");
+  const [naturalLook, setNaturalLook] = useState(false);
   const [intro, setIntro] = useState(defaultIntro);
   const [playback, setPlayback] = useState<{ key: number; options: false | PanoLittlePlanetIntroOptions }>(
     { key: 0, options: false },
@@ -158,7 +205,7 @@ ${Object.entries(intro).map(([key, value]) => `        ${key}: ${JSON.stringify(
       ? `        ${key}=${JSON.stringify(value)}`
       : `        ${key}={${JSON.stringify(value)}}`)
     .join("\n");
-  const code = `import { PanoViewer, ${component} } from "@ericchen1990/pano-view";
+  const code = `import { PanoViewer, ${component}${naturalLook ? ", PanoFilter, NATURAL_PANO_LOOK" : ""} } from "@ericchen1990/pano-view";
 import "@ericchen1990/pano-view/styles.css";
 
 export function Panorama() {
@@ -166,9 +213,9 @@ export function Panorama() {
     <PanoViewer
       renderer="${renderer}"
       frameloop="${frameloop}"
-${introCode}      style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
+${dpr === "auto" ? "" : `      dpr={${dpr === "native" ? "window.devicePixelRatio" : dpr}}\n`}${introCode}      style={{ height: ${JSON.stringify(playgroundViewerHeight)} }}
     >
-      <${component}
+${naturalLook ? "      <PanoFilter adjustments={NATURAL_PANO_LOOK} />\n" : ""}      <${component}
 ${sourceProps}
       />
     </PanoViewer>
@@ -294,7 +341,24 @@ ${sourceProps}
           </div>
         </div>
       </div>
-      <SourceExample key={`${renderer}:${frameloop}:${playback.key}`} source={source} renderer={renderer} frameloop={frameloop} intro={playback.options} />
+      <div className={pageControlsClassName}>
+        <label className={controlLabelClassName}>
+          {t("Canvas resolution")}
+          <select className={controlInputClassName} value={dpr}
+            onChange={(event) => setDpr(event.currentTarget.value as DprOption)}>
+            {dprOptions.map((value) => (
+              <option key={value} value={value}>
+                {value === "auto" ? t("Auto") : value === "native" ? t("Device pixel ratio") : `${value}×`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={`${controlLabelClassName} flex-row items-center gap-2`}>
+          <input type="checkbox" checked={naturalLook} onChange={(event) => setNaturalLook(event.currentTarget.checked)} />
+          {t("Natural clarity")}
+        </label>
+      </div>
+      <SourceExample dpr={resolveDpr(dpr)} naturalLook={naturalLook} key={`${renderer}:${frameloop}:${playback.key}`} source={source} renderer={renderer} frameloop={frameloop} intro={playback.options} />
       <p className="px-6 text-sm text-muted-2">{t("Single-image previews resolve beside the image. Cube and spherical tile previews and templates resolve below baseUrl. Use the template and multires values from your converted files.")}</p>
       <ExampleCode
         key={source}

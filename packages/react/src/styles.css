@@ -60,6 +60,10 @@
   outline: none;
 }
 
+.pano-viewer canvas[data-pano-startup-waiting] {
+  opacity: 0;
+}
+
 .pano-chrome-overlay {
   inset: 0;
   pointer-events: none;
