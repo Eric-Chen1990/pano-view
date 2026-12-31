@@ -10,9 +10,11 @@ import {
   canCommitTextureUpload,
   canReduceLargeDrawingBuffer,
   canStartTextureDecode,
+  createAdaptiveDprState,
   createDprAdaptor,
   createLoadTuning,
   devicePerformance,
+  syncAdaptiveDprViewport,
 } from "../src/performance/device";
 import { createStartupPresentation } from "../src/performance/startup-presentation";
 
@@ -122,6 +124,45 @@ test("stationary views hold their target and fixed frame pacing only causes a te
   }
   assert.equal(lowest, 2.75);
   assert.equal(fixedRate.ratio, 3);
+});
+
+test("size-only viewport changes keep the published DPR and skip React updates", () => {
+  let state = createAdaptiveDprState(2, 1200, 800, 0);
+  state.published = 1.5;
+  state.adaptor = createDprAdaptor(2, 1, 1.5);
+  const sizes = [
+    [1188, 794],
+    [1176, 788],
+    [1164, 782],
+    [1152, 776],
+  ] as const;
+  for (const [width, height] of sizes) {
+    const synced = syncAdaptiveDprViewport(state, { now: 16, target: 2, width, height });
+    assert.equal(synced.notify, false);
+    assert.equal(synced.created, false);
+    assert.equal(synced.state.published, 1.5);
+    assert.equal(synced.state.adaptor.ratio, 1.5);
+    assert.equal(synced.state.target, 2);
+    state = synced.state;
+  }
+  assert.equal(state.width, 1152);
+  assert.equal(state.height, 776);
+});
+
+test("a new automatic target reclamps DPR without bouncing back to the ceiling", () => {
+  const state = createAdaptiveDprState(3, 800, 600, 0, 2.75);
+  const lowered = syncAdaptiveDprViewport(state, { now: 16, target: 2, width: 1400, height: 900 });
+  assert.equal(lowered.notify, true);
+  assert.equal(lowered.state.published, 2);
+  assert.equal(lowered.state.target, 2);
+  assert.equal(lowered.state.adaptor.ratio, 2);
+
+  const raised = syncAdaptiveDprViewport(lowered.state, { now: 32, target: 3, width: 800, height: 600 });
+  assert.equal(raised.notify, true);
+  assert.equal(raised.state.published, 2);
+  assert.equal(raised.state.target, 3);
+  assert.equal(raised.state.adaptor.ratio, 2);
+  assert.equal(raised.state.adaptor.reset(400), 3);
 });
 
 test("motion keeps a DPR reduction that helps and settling restores the target", () => {

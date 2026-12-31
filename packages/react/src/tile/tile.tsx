@@ -57,6 +57,23 @@ const MAX_LOD_UPDATE_INTERVAL_MS = 100;
 const FAST_ROTATION_THRESHOLD_RADIANS = Math.PI / 180;
 const FAST_FOV_THRESHOLD_DEGREES = 0.5;
 const VIEW_CHANGE_EPSILON = 0.0001;
+const LARGE_VIEWPORT_DELTA = 0.2;
+
+/** First layout, orientation flips, and large jumps still refresh cube LOD immediately. */
+export function cubeViewportLodIsImmediate(
+  previous: { width: number; height: number },
+  next: { width: number; height: number },
+): boolean {
+  if (!(previous.width > 0 && previous.height > 0 && next.width > 0 && next.height > 0)) {
+    return true;
+  }
+  if ((previous.width >= previous.height) !== (next.width >= next.height)) {
+    return true;
+  }
+  const widthDelta = Math.abs(next.width - previous.width) / previous.width;
+  const heightDelta = Math.abs(next.height - previous.height) / previous.height;
+  return widthDelta >= LARGE_VIEWPORT_DELTA || heightDelta >= LARGE_VIEWPORT_DELTA;
+}
 
 export function decideTileLodUpdate(input: {
   loadMode: "full" | "preview" | "base";
@@ -65,6 +82,7 @@ export function decideTileLodUpdate(input: {
   lastUpdateAt: number;
   visibilityDirty: boolean;
   viewportChanged: boolean;
+  viewportImmediate?: boolean;
   projectionChanged?: boolean;
   rotationDelta: number;
   fovDelta: number;
@@ -89,7 +107,7 @@ export function decideTileLodUpdate(input: {
   const immediate =
     input.visibilityDirty ||
     loadModeChanged ||
-    input.viewportChanged ||
+    (input.viewportChanged && input.viewportImmediate !== false) ||
     movingQuickly;
   if (
     !immediate &&
@@ -772,10 +790,12 @@ export function Tile({
       ? Math.abs(camera.fov - lastVisibilityFovRef.current)
       : Infinity;
     const lastViewport = lastViewportRef.current;
-    const viewportChanged =
+    const sizeChanged =
       lastViewport.width !== size.width ||
-      lastViewport.height !== size.height ||
-      lastViewport.dpr !== pixelRatio;
+      lastViewport.height !== size.height;
+    const dprChanged = lastViewport.dpr !== pixelRatio;
+    const viewportChanged = sizeChanged || dprChanged;
+    const viewportImmediate = dprChanged || cubeViewportLodIsImmediate(lastViewport, size);
     const prepareIntro = baseFits && introDetail?.isPending() === true;
     const initialBaseOnly = prepareIntro || (useFullBase && baseFits && !readyRef.current);
     const updateLod = decideTileLodUpdate({
@@ -785,6 +805,7 @@ export function Tile({
       lastUpdateAt: lastUpdateAtRef.current,
       visibilityDirty: visibilityDirtyRef.current || selectionChanged || trackedBaseOnlyRef.current !== initialBaseOnly,
       viewportChanged,
+      viewportImmediate,
       projectionChanged: !lastVisibilityProjectionRef.current.equals(camera.projectionMatrix),
       rotationDelta,
       fovDelta,

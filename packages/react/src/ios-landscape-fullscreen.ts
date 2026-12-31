@@ -76,8 +76,38 @@ type ActiveSession = {
   holders: Set<IphoneFullscreenHolder>;
   orientationCleanup: (() => void) | null;
   remeasureTimer: number;
+  followUpFrame: number;
   restoreViewportFit: (() => void) | null;
 };
+
+/** Collapse same-frame viewport notifications into one layout pass. */
+export function createFrameCoalescer(
+  requestFrame: (callback: FrameRequestCallback) => number,
+  cancelFrame: (id: number) => void,
+) {
+  let frame = 0;
+  let pending: (() => void) | null = null;
+  return {
+    schedule(callback: () => void) {
+      pending = callback;
+      if (frame) return;
+      frame = requestFrame(() => {
+        frame = 0;
+        const next = pending;
+        pending = null;
+        next?.();
+      });
+    },
+    cancel() {
+      if (frame) cancelFrame(frame);
+      frame = 0;
+      pending = null;
+    },
+    get scheduled() {
+      return frame !== 0;
+    },
+  };
+}
 
 const globalListeners = new Set<() => void>();
 
@@ -514,7 +544,11 @@ function syncSessionLayout(
     }
     syncSessionLayout(session, { followUp: true });
   }, REMEASURE_DELAY_MS);
-  window.requestAnimationFrame(() => {
+  if (session.followUpFrame) {
+    window.cancelAnimationFrame(session.followUpFrame);
+  }
+  session.followUpFrame = window.requestAnimationFrame(() => {
+    session.followUpFrame = 0;
     if (activeSession !== session) {
       return;
     }
@@ -536,11 +570,20 @@ export function skipLandscapeFullscreenSwipe(element: HTMLElement): void {
 }
 
 function attachSessionListeners(session: ActiveSession): void {
+  const coalescer = createFrameCoalescer(
+    (callback) => window.requestAnimationFrame(callback),
+    (id) => window.cancelAnimationFrame(id),
+  );
   const onChange = () => {
     if (activeSession !== session) {
       return;
     }
-    syncSessionLayout(session);
+    coalescer.schedule(() => {
+      if (activeSession !== session) {
+        return;
+      }
+      syncSessionLayout(session);
+    });
   };
   window.addEventListener("resize", onChange);
   const orientation = window.screen.orientation;
@@ -550,6 +593,7 @@ function attachSessionListeners(session: ActiveSession): void {
   window.visualViewport?.addEventListener("resize", onChange);
   window.visualViewport?.addEventListener("scroll", onChange);
   session.orientationCleanup = () => {
+    coalescer.cancel();
     window.removeEventListener("resize", onChange);
     orientation?.removeEventListener?.("change", onChange);
     window.removeEventListener("orientationchange", onChange);
@@ -565,6 +609,10 @@ function endSession(session: ActiveSession): void {
   }
   activeSession = null;
   window.clearTimeout(session.remeasureTimer);
+  if (session.followUpFrame) {
+    window.cancelAnimationFrame(session.followUpFrame);
+    session.followUpFrame = 0;
+  }
   session.orientationCleanup?.();
   session.orientationCleanup = null;
   if (session.holders.has("vr")) setVrPageCover(session.element, false);
@@ -623,6 +671,7 @@ export function acquireIphoneLandscapeFullscreen(
     holders: new Set([holder]),
     orientationCleanup: null,
     remeasureTimer: 0,
+    followUpFrame: 0,
     restoreViewportFit: holder === "vr" ? coverIphoneViewport() : null,
   };
   activeSession = session;
