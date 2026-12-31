@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, type RefObject } from "reac
 import type { EquirectCoverage } from "../../../../shared/equirect-coverage";
 import type { ViewProjectionMode } from "../../../../shared/view-projection";
 import type { Object3D } from "three";
+import type { PanoResizeFov } from "../resize-fov";
 
 export type ProjectionSettings = {
   mode: ViewProjectionMode;
@@ -13,6 +14,8 @@ export type ProjectionSettings = {
   /** Set when the viewer initial view did not choose a vertical FOV. */
   initialHorizontalFov?: number;
   fovLocked: boolean;
+  /** Defaults to vertical, which keeps the camera FOV across resizes. */
+  resizeFov: PanoResizeFov;
 };
 
 export type PanoramaProjectionRefs = {
@@ -36,6 +39,7 @@ export function createProjectionRefs(): PanoramaProjectionRefs {
         containCoverage: false,
         revision: 0,
         fovLocked: false,
+        resizeFov: "vertical",
       },
     },
     sceneContain: { current: undefined },

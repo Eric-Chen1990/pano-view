@@ -1085,6 +1085,7 @@ await viewer.zoomTo(48, { duration: 400, easing: "linear" });
 - `navigation` — 命令式 `lookTo` / `moveTo` / `zoomTo` / `lookToHotspot` 在省略 `duration` 时的默认值：`speed`（峰值视口高度/秒，默认 `0.8`）、`acceleration` / `deceleration`（视口高度/秒²，默认 `1.2` / `0.8`）、`minDuration` / `maxDuration`（默认 `300` / `5000` 毫秒）、`easing`、`flyOut`（默认 `false`）。单次调用的同名选项会覆盖这些默认值。
 - `minFov` / `maxFov` — 默认 `30` / `100`。未单独配置 `viewLimits.fov` 时作为 FOV 上下限。
 - `viewLimits` — 相机中心的 yaw / pitch / fov 范围；场景级限制会覆盖对应轴。详见[相机中心范围](#相机中心范围)。
+- `resizeFov` — 容器宽高比变化时保持的视角。默认 `"vertical"`，保持垂直视角。`"horizontal"` 尽量保持左右可见范围。`"long-edge"` 保持容器较长一边的视角，适合横竖屏切换。`initialView.fov`、`getView()`、导航、事件和 FOV 限制仍使用垂直角度。只作用于普通透视投影；VR、建筑投影和鱼眼沿用原来的垂直视角。
 - `dpr` — 画布像素比。省略时，普通全景会按设备像素比和画布面积选择静止时的目标，最高为 3。视角持续移动且掉帧时，短暂尝试降低 0.25，帧时间改善后才保留这一档。视角稳定后恢复目标。显式传入数值或区间会关闭性能自适应。VR 使用配置值。瓦片层级同时受画布分辨率和纹理预算影响。 绘制缓冲区至少达到 4K 像素量时，持续拖动且触及常规运动下限，可以用较小步幅试探低于 1 的档位。自动旋转保持静止分辨率目标。
 - `frameloop` — 支持 `"always"`（默认）和 `"demand"`。见[如何选择帧循环模式](#如何选择帧循环模式)。
 - `controls` — `false` 关掉全部用户输入。对象可配置共享项与 `mouse` / `touch` / `keyboard` 通道；通道细节见[鼠标、触控与键盘控件](#鼠标触控与键盘控件)。共享项中：`enabled` 默认 `true`，`inertia` 默认 `true`，`invert` 默认 `false`，`bouncingLimits` 默认 `false`，`frictionStop` 默认 `0.01`，`rotateSpeed` 默认 `0.35`，`zoomSpeed` 默认 `0.08`，`rotateDamping` / `zoomDamping` 默认 `14` / `16`。`fovSpeed` 省略时不额外限速；滚轮每次请求的 FOV 变化限制在 `±fovSpeed`，键盘按键按「度/秒 × 帧时间」再与 `fovSpeed` 比较。

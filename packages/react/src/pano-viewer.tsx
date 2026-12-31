@@ -7,6 +7,7 @@ import { SpatialHostContext, createSpatialHost } from "./spatial/host";
 import { SpatialPanels } from "./spatial/panel";
 import { SpatialMediaControls } from "./spatial/media-controls";
 import { parseViewLimits, type PanoViewLimits } from "./view-limits";
+import { resolveResizeFovMode, type PanoResizeFov } from "./resize-fov";
 import { Canvas, events as createPointerEvents, type RootStore } from "@react-three/fiber";
 import { CompareChrome } from "./compare/chrome";
 import { aimComparePointer, CompareHostContext, createCompareHost } from "./compare/view";
@@ -228,6 +229,13 @@ export type PanoViewerProps = Omit<
   fisheye?: number;
   /** Keep the viewport inside a cropped panorama when the image is large enough. */
   containCoverage?: boolean;
+  /**
+   * Field of view kept when the container aspect ratio changes.
+   * Defaults to `"vertical"`. `"horizontal"` keeps the left-right span.
+   * `"long-edge"` keeps the longer container side, which suits orientation changes.
+   * Camera state, navigation, events, and FOV limits still use vertical degrees.
+   */
+  resizeFov?: PanoResizeFov;
   minFov?: number;
   maxFov?: number;
   controls?: boolean | PanoramaControlsOptions;
@@ -384,6 +392,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       architectural = 1,
       fisheye = 1,
       containCoverage = false,
+      resizeFov = "vertical",
       minFov = 30,
       maxFov = 100,
       controls = true,
@@ -466,7 +475,8 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
     );
     const introHost = useMemo(createLittlePlanetIntroHost, []);
     const projectionRefs = useMemo(createProjectionRefs, []);
-    const projectionKey = `${viewProjection}:${architectural}:${fisheye}:${containCoverage}:${initialView?.fov ?? ""}`;
+    const resolvedResizeFov = resolveResizeFovMode(resizeFov);
+    const projectionKey = `${viewProjection}:${architectural}:${fisheye}:${containCoverage}:${resolvedResizeFov}:${initialView?.fov ?? ""}`;
     const projectionKeyRef = useRef(projectionKey);
     if (projectionKeyRef.current !== projectionKey) {
       projectionKeyRef.current = projectionKey;
@@ -480,6 +490,7 @@ export const PanoViewer = forwardRef<PanoViewerHandle, PanoViewerProps>(
       containCoverage,
       initialHorizontalFov: undefined,
       fovLocked: initialView?.fov !== undefined,
+      resizeFov: resolvedResizeFov,
     };
     const introEnabled = littlePlanetIntro !== false;
     const annotationsBlocked = vrActive || modalOpen || compareActive;
