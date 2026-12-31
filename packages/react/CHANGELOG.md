@@ -1,5 +1,15 @@
 # @ericchen1990/pano-view
 
+## 7.0.0
+
+### Major Changes
+
+- 3327ebf: Update to Three.js r188 and build against React Three Fiber 9.8.2. Consumers of the React viewer should update their Three.js peer dependency to r188.
+
+### Patch Changes
+
+- Coalesce rapid viewport and resize updates, refresh tile detail immediately after large viewport or orientation changes, and skip redundant adaptive resolution updates when only the drawing size changes.
+
 ## 6.9.0
 
 ### Minor Changes
