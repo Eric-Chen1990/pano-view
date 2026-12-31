@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { resolvePanoColorAdjustments } from "../pano-filter/adjustments";
+import { PANO_ADJUSTMENT_RANGES, resolvePanoColorAdjustments, type PanoColorAdjustments } from "../pano-filter/adjustments";
 import {
   FILTER_CATEGORIES, FILTER_LABELS, getFilterStyleParameters, resolveFilterStyleValues,
   type PanoFilterStyleParams,
@@ -8,10 +8,12 @@ import type { PanoFilterProps } from "../pano-filter/pano-filter";
 import { clampPanoFilterIntensity, type PanoFilterPreset } from "../pano-filter/presets";
 
 const ADJUSTMENTS = [
-  { key: "exposure", label: "Exposure", limit: 2, unit: " EV" },
-  { key: "saturation", label: "Saturation", limit: 1, unit: "" },
-  { key: "contrast", label: "Contrast", limit: 1, unit: "" },
-  { key: "clarity", label: "Clarity", limit: 1, unit: "" },
+  { key: "exposure", label: "Exposure", unit: " EV" },
+  { key: "saturation", label: "Saturation", unit: "" },
+  { key: "contrast", label: "Contrast", unit: "" },
+  { key: "clarity", label: "Clarity", unit: "" },
+  { key: "sharpen", label: "Sharpen", unit: "" },
+  { key: "blur", label: "Blur panorama", unit: "" },
 ] as const;
 
 const CREATIVE_PRESETS = FILTER_CATEGORIES.filter(({ id }) => id !== "tone").flatMap(({ presets }) => [...presets]);
@@ -38,7 +40,7 @@ function Thumbnail({ src }: { src: string }) {
     onError={() => setFailed(true)} />;
 }
 
-function Slider({ label, value, min, max, step = 0.01, display, onChange }: {
+function Slider({ label, value, min, max, step = 0.01, display, onChange, onFocus, onBlur }: {
   label: string;
   value: number;
   min: number;
@@ -46,18 +48,40 @@ function Slider({ label, value, min, max, step = 0.01, display, onChange }: {
   step?: number;
   display: string | number;
   onChange: (value: number) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   return (
     <label className="pano-filter-slider">
       <span>{label}</span>
       <span className="pano-filter-slider-value" aria-hidden="true">{display}</span>
       <input type="range" aria-label={label} value={value} min={min} max={max} step={step}
+        onFocus={onFocus} onBlur={onBlur}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
     </label>
   );
 }
 
 const english = (label: string) => label;
+
+export type PanoColorAdjustmentSlidersProps = {
+  value?: PanoColorAdjustments;
+  onChange: (value: PanoColorAdjustments) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  translate?: (message: string) => string;
+};
+
+/** Shared SDR adjustment inputs for filter panels and project authoring. */
+export function PanoColorAdjustmentSliders({ value, onChange, onFocus, onBlur, translate: t = english }: PanoColorAdjustmentSlidersProps) {
+  const adjustments = resolvePanoColorAdjustments(value);
+  return ADJUSTMENTS.map(({ key, label, unit }) => {
+    const [min, max] = PANO_ADJUSTMENT_RANGES[key];
+    return <Slider key={key} label={t(label)} value={adjustments[key]} display={adjustments[key].toFixed(2) + unit}
+      min={min} max={max} onFocus={onFocus} onBlur={onBlur}
+      onChange={(next) => onChange({ ...value, [key]: next })} />;
+  });
+}
 
 export type PanoFilterPreviewModesProps = Pick<PanoFilterControlsProps, "value" | "onChange" | "translate" | "className">;
 
@@ -83,7 +107,6 @@ export function PanoFilterControls({
   const [browsed, setBrowsed] = useState<{ category: FilterCategory; atPreset: PanoFilterPreset }>();
   const category = (browsed?.atPreset === preset ? browsed.category : getCategory(preset)) ?? "painting";
   const previousParams = useRef(new Map<PanoFilterPreset, PanoFilterStyleParams>());
-  const adjustments = resolvePanoColorAdjustments(value.adjustments);
   const intensity = clampPanoFilterIntensity(value.intensity);
   const parameters = getFilterStyleParameters(preset);
   const styleValues = resolveFilterStyleValues(preset, value.styleParams);
@@ -161,11 +184,9 @@ export function PanoFilterControls({
           </fieldset>
         )}
         <details>
-          <summary>{t("Color adjustments")}</summary>
-          {ADJUSTMENTS.map(({ key, label, limit, unit }) => (
-            <Slider key={key} label={t(label)} value={adjustments[key]} display={adjustments[key].toFixed(2) + unit}
-              min={-limit} max={limit} onChange={(next) => onChange({ ...value, adjustments: { ...value.adjustments, [key]: next } })} />
-          ))}
+          <summary>{t("Picture adjustments")}</summary>
+          <PanoColorAdjustmentSliders value={value.adjustments} translate={t}
+            onChange={(adjustments) => onChange({ ...value, adjustments })} />
         </details>
         <button type="button" className="pano-filter-secondary-action pano-filter-reset" onClick={reset}>{t("Reset filters")}</button>
       </div>

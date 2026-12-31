@@ -227,7 +227,7 @@ export const PLAYGROUND_ROUTES: readonly PlaygroundExampleRoute[] = [
   },
   {
     path: "/filters",
-    jsonExample: "none",
+    jsonExample: "project",
     navLabel: "Filters",
     group: "media",
     Component: FilterPage,

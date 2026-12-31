@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from "react";
 import {
   isLazyPanoProject, projectFloorMap, PanoMapOverlay, PanoGeoMapOverlay,
-  PanoOverlay, PanoSceneLoadProgress, PanoViewer, PanoPlayerChrome, PanoVisitSession,
+  PanoFilter, PanoOverlay, PanoSceneLoadProgress, PanoViewer, PanoPlayerChrome, PanoVisitSession,
   ProjectScenes, resolvePlayerChrome, usePanoUiTranslation, usePanoViewer, useGuidedTourController,
   AutoRotate, BackgroundAudio, Gyro, WebVR, PanoEvents, playerDeviceForSize, resolvePlayerAppearance,
   type LazyPanoProject, type LoadedPanoProject, type PanoGeoMapSource,
@@ -105,6 +105,7 @@ export function PanoPlayer({
       renderer={renderer} littlePlanetIntro={!skipOpening && settings?.introAnimation}
       controls={playback.dragSpeed === undefined ? undefined : { rotateSpeed: playback.dragSpeed * 0.35 }}
       aria-label={project.title ?? "Panorama tour"}>
+      {settings?.adjustments ? <PanoFilter adjustments={settings.adjustments} /> : null}
       <PanoVisitSession enabled />
       {sessionStarted || !settings?.introAnimation ? <ProjectScenes project={project} device={device} activeSceneId={sceneId} onActiveSceneIdChange={navigate}
         onSceneReady={onSceneReady} useProjectPlayback transition="dissolve" onCustomAction={onCustomAction}

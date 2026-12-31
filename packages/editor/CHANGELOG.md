@@ -1,5 +1,13 @@
 # @ericchen1990/pano-editor
 
+## 6.1.0
+
+### Minor Changes
+
+- Add optional `sharpen` (`0` to `1`) and `blur` (`0` to `1`) panorama adjustments. Sharpen enhances fine edges. Blur applies screen-space Gaussian blur; strong values use a smaller target. When blur is on, sharpening and clarity sample the blurred image. Hotspots and controls stay sharp. Existing projects stay unchanged until an author sets the new fields. Save the same values as `player.adjustments` in `project.json`.
+
+  The editor adds project-wide Picture adjustments with original-image preview and reset. The exported player applies `player.adjustments` to every scene.
+
 ## 6.0.0
 
 ### Patch Changes

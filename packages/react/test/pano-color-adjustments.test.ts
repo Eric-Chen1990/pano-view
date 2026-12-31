@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
 import { FILTER_CATEGORIES, getFilterStyleParameters } from "../src/pano-filter/catalog";
 import { createPanoFilterHost, setPanoFilterSnapshot } from "../src/pano-filter/host";
-import { clarityBufferSize } from "../src/pano-filter/clarity-pass";
+import { clarityBufferSize, fineDetailBufferSize } from "../src/pano-filter/clarity-pass";
+import { createGaussianKernel, gaussianBufferScale, panoBlurSigma } from "../src/pano-filter/gaussian-blur";
+import { loadPanoProject, parsePanoProject } from "../src/data";
 import {
   isPanoFilterActive,
   PANO_FILTER_PRESETS,
@@ -20,15 +22,35 @@ test("adjustments default to neutral and normalize each finite value independent
   assert.equal(resolvePanoFilterSnapshot({}).adjustments, null);
   assert.equal(isPanoFilterActive(resolvePanoFilterSnapshot({ adjustments: {} })), false);
   const snapshot = resolvePanoFilterSnapshot({
-    adjustments: { exposure: 12, saturation: -2, contrast: NaN, clarity: 0.35 },
+    adjustments: { exposure: 12, saturation: -2, contrast: NaN, clarity: 0.35, sharpen: 2, blur: -0.5 },
     intensity: 0,
   });
   assert.deepEqual(snapshot.adjustments, {
-    exposure: 2, saturation: -1, contrast: 0, clarity: 0.35,
+    exposure: 2, saturation: -1, contrast: 0, clarity: 0.35, sharpen: 1, blur: 0,
   });
   assert.equal(isPanoFilterActive(snapshot), true);
   assert.equal(isPanoFilterActive({ ...snapshot, enabled: false }), false);
   assert.equal(resolvePanoFilterSnapshot({ adjustments: { exposure: Infinity } }).adjustments?.exposure, 0);
+  assert.equal(resolvePanoFilterSnapshot({ adjustments: { sharpen: -1 } }).adjustments?.sharpen, 0);
+  assert.equal(isPanoFilterActive(resolvePanoFilterSnapshot({ adjustments: { sharpen: 0.3 } })), true);
+  assert.equal(isPanoFilterActive(resolvePanoFilterSnapshot({ adjustments: { blur: 0.3 } })), true);
+});
+
+test("project picture adjustments round-trip through both loaders and reject invalid values", async () => {
+  const scene = { id: "room", source: { type: "sphere", src: "room.jpg", previewUrl: "preview.jpg" } };
+  const adjustments = { exposure: -0.3, saturation: 0, contrast: 0.1, clarity: -0.2, sharpen: 0.4, blur: 0.6 };
+  const definition = { schemaVersion: 2, scenes: [scene], player: { adjustments } };
+  const parsed = parsePanoProject(JSON.parse(JSON.stringify(definition)));
+  assert.deepEqual(parsed.player?.adjustments, adjustments);
+  for (const mode of ["eager", "lazy"] as const) {
+    const project = await loadPanoProject(parsed, { baseUrl: "https://example.test/tour/", mode });
+    assert.deepEqual(project.player?.adjustments, adjustments);
+  }
+  assert.equal(parsePanoProject({ schemaVersion: 1, scenes: [scene] }).player, undefined);
+  for (const invalid of [{ sharpen: -0.1 }, { sharpen: 1.1 }, { blur: 1.1 }, { exposure: Infinity }, { clarity: "1" }, { sharpness: 0.2 }]) {
+    assert.throws(() => parsePanoProject({ ...definition, player: { adjustments: invalid } }), /player\.adjustments/);
+  }
+  assert.throws(() => parsePanoProject({ ...definition, scenes: [{ ...scene, playback: { adjustments } }] }), /playback/);
 });
 
 test("adjustments run after texture decode and before the legacy preset and matrix", () => {
@@ -66,6 +88,38 @@ test("clarity buffers are half-size and bounded per view", () => {
   const [width, height] = clarityBufferSize(4096, 2160);
   assert.ok(width * height <= 524_288);
   assert.ok(Math.abs(width / height - 4096 / 2160) < 0.01);
+});
+
+test("sharpen and blur retain fine detail with a bounded screen-space target", () => {
+  assert.deepEqual(fineDetailBufferSize(1280, 720), [1280, 720]);
+  assert.deepEqual(fineDetailBufferSize(1, 1), [1, 1]);
+  const [width, height] = fineDetailBufferSize(4096, 2160);
+  assert.ok(width * height <= 2_097_152);
+  assert.ok(Math.abs(width / height - 4096 / 2160) < 0.01);
+});
+
+test("Gaussian tap pairs preserve normalized weights and the requested spread", () => {
+  const kernel = createGaussianKernel();
+  for (const sigma of [1.5, 4, 8]) {
+    kernel.update(sigma);
+    let sum = kernel.center;
+    let variance = 0;
+    for (const { x: offset, y: weight } of kernel.pairs.slice(0, kernel.count)) {
+      const first = Math.floor(offset);
+      const fraction = offset - first;
+      sum += 2 * weight;
+      variance += 2 * weight * ((1 - fraction) * first ** 2 + fraction * (first + 1) ** 2);
+    }
+    assert.ok(Math.abs(sum - 1) < 1e-12);
+    assert.ok(Math.abs(Math.sqrt(variance) / sigma - 1) < 0.03);
+  }
+  kernel.update(0);
+  assert.equal(kernel.count, 0);
+  assert.equal(kernel.center, 1);
+  assert.equal(panoBlurSigma(1), 24);
+  assert.equal(gaussianBufferScale(8), 1);
+  assert.equal(gaussianBufferScale(24), 0.25);
+  assert.equal(gaussianBufferScale(48), 0.125);
 });
 
 test("every named look belongs to one category and has a WebGL implementation", () => {

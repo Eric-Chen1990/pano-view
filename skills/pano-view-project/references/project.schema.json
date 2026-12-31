@@ -335,6 +335,42 @@
     "Player": {
       "type": "object",
       "properties": {
+        "adjustments": {
+          "type": "object",
+          "properties": {
+            "exposure": {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            },
+            "saturation": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "contrast": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "clarity": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "sharpen": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "blur": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
         "autoRotate": {
           "type": "boolean"
         },

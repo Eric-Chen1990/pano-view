@@ -6,7 +6,10 @@ import { useContext, useLayoutEffect, useMemo } from "react";
 import { ArrayCamera, DataTexture, Matrix4, Vector2, Vector3, Vector4, type Camera } from "three";
 import type { WebGPUShaderModules } from "../webgpu-frame";
 import { createWebGPUShaderNoise } from "../webgpu-noise";
-import { PanoFilterHostContext, usePanoFilterCompare, usePanoFilterSnapshot } from "./host";
+import { SHARPEN_DELTA_LIMIT } from "./adjustments";
+import { CLARITY_DELTA_LIMIT, CLARITY_GAIN, claritySignal } from "./clarity-curve";
+import { panoBlurSigma } from "./gaussian-blur";
+import { PanoFilterHostContext, usePanoFilterCompare, usePanoFilterSnapshot, type PanoWebGPUDetailView } from "./host";
 import type { PanoBasicMaterialProps } from "./pano-basic-material";
 import type { AppliedPanoFilterPreset, PanoColorMatrix } from "./presets";
 
@@ -105,6 +108,8 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
   const hasAdjustments = Boolean(adjust);
   const hasChromaKey = Boolean(chromaKey);
   const hasClarity = Boolean(adjust?.clarity);
+  const hasSharpen = Boolean(adjust?.sharpen);
+  const hasBlur = Boolean(adjust?.blur);
 
   const material = useMemo(() => {
     const { Fn, If, cameraIndex, clamp, dot, exp2, float, max, mix, output, screenCoordinate,
@@ -114,43 +119,87 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
     const strength = uniform(1);
     const style = uniform(new Vector3());
     const values = uniform(new Vector4());
+    const sharpen = uniform(0);
+    const blur = uniform(0);
     const transform = uniform(new Matrix4());
     const offset = uniform(new Vector4());
     // A mapped materialColor includes texture alpha at runtime in r185.
     const rgba = modules.tsl.materialColor as unknown as Node<"vec4">;
     let color = rgba.rgb;
 
-    if (hasClarity) {
+    function sampleDetail(
+      views: Map<Camera, PanoWebGPUDetailView> | undefined,
+      read: (sample: (x: number, y: number) => Node<"vec4">) => Node<"vec4">,
+      minScreenStep = 0,
+    ) {
       const eyeSamples = [0, 1].map((index) => {
         const lumaMap = texture(EMPTY);
         const texel = uniform(new Vector2());
         const viewport = uniform(new Vector4(0, 0, 1, 1)).onObjectUpdate(({ camera }) => {
           const rendered = camera as Camera | null;
           const eye = rendered instanceof ArrayCamera ? rendered.cameras[index] : rendered;
-          const view = eye && host?.webgpuClarityViews.get(eye);
+          const view = eye && views?.get(eye);
           lumaMap.value = view?.target.texture ?? EMPTY;
           if (view) texel.value.copy(view.texel);
           return view?.viewport;
         });
         const uv = screenCoordinate.sub(viewport.xy).div(viewport.zw);
-        return () => {
-          const sample = (x: number, y: number) =>
-            lumaMap.sample(uv.add(texel.mul(vec2(x, y)))).level(float(0));
-          return sample(-2, -2).add(sample(2, -2), sample(-2, 2), sample(2, 2));
-        };
+        const step = minScreenStep ? max(texel, vec2(minScreenStep).div(viewport.zw)) : texel;
+        return () => read((x, y) => lumaMap.sample(uv.add(step.mul(vec2(x, y)))).level(float(0)));
       });
-      const neighbors = Fn(() => {
+      return Fn(() => {
         const samples = vec4(0).toVar();
         If(cameraIndex.equal(1), () => { samples.assign(eyeSamples[1]()); })
           .Else(() => { samples.assign(eyeSamples[0]()); });
         return samples;
       })() as Node<"vec4">;
+    }
+
+    if (hasBlur) {
+      const softened = sampleDetail(host?.webgpuDetailViews, (sample) => sample(0, 0));
+      color = softened.a.greaterThan(0.001)
+        .select(mix(color, softened.rgb.div(max(softened.a, 0.001)), blur), color);
+    }
+
+    if (hasClarity) {
+      const clarityViews = hasBlur ? host?.webgpuDetailViews : host?.webgpuClarityViews;
+      const signal = sampleDetail(clarityViews, (sample) => {
+        const sampleSignal = (x: number, y: number) => {
+          const pixel = sample(x, y).toVar();
+          if (!hasBlur) return pixel.ra;
+          const luma = dot(pixel.rgb, lumaWeights).div(max(pixel.a, 0.001));
+          return vec2(claritySignal(luma).mul(pixel.a), pixel.a);
+        };
+        const center = sampleSignal(0, 0).toVar();
+        const neighbors = sampleSignal(-2, -2)
+          .add(sampleSignal(2, -2), sampleSignal(-2, 2), sampleSignal(2, 2));
+        return vec4(center, neighbors);
+      }, hasBlur ? 2 : 0);
       const linear = dot(color, lumaWeights);
-      const luma = (sRGBTransferOETF(vec4(vec3(linear), 1)) as Node<"vec4">).r;
-      const delta = clamp(luma.sub(neighbors.r.div(max(neighbors.a, 0.001))), -0.15, 0.15);
-      const adjusted = clamp(luma.add(values.w.mul(4, luma, luma.oneMinus(), delta)), 0, 1);
+      const delta = clamp(signal.x.mul(signal.w).sub(signal.z).mul(0.25), -CLARITY_DELTA_LIMIT, CLARITY_DELTA_LIMIT);
+      const adjusted = clamp(linear.add(values.w.mul(CLARITY_GAIN, delta)), 0, 1);
+      const scaled = linear.greaterThan(0.0001)
+        .select(color.mul(adjusted.div(max(linear, 0.0001))), vec3(adjusted));
+      const peak = max(scaled.r, max(scaled.g, scaled.b));
+      const corrected = peak.greaterThan(1).select(
+        mix(vec3(adjusted), scaled, adjusted.oneMinus().div(max(peak.sub(adjusted), 0.0001))), scaled,
+      );
+      color = signal.y.greaterThanEqual(0.999).and(delta.notEqual(0)).select(corrected, color);
+    }
+
+    if (hasSharpen) {
+      const detail = sampleDetail(host?.webgpuDetailViews, (sample) => {
+        const center = sample(0, 0).toVar();
+        const neighbors = sample(-1, 0).add(sample(1, 0), sample(0, -1), sample(0, 1)).toVar();
+        return vec4(dot(center.rgb, lumaWeights), center.a, dot(neighbors.rgb, lumaWeights).mul(0.25), neighbors.a);
+      });
+      const linear = dot(color, lumaWeights);
+      const luma = sRGBTransferOETF(vec4(linear, detail.x, detail.z, 1)) as Node<"vec4">;
+      const delta = clamp(luma.g.sub(luma.b), -SHARPEN_DELTA_LIMIT, SHARPEN_DELTA_LIMIT);
+      const adjusted = clamp(luma.r.add(delta.mul(sharpen)), 0, 1);
       const ratio = (sRGBTransferEOTF(vec4(vec3(adjusted), 1)) as Node<"vec4">).r.div(max(linear, 0.0001));
-      color = color.mul(neighbors.a.greaterThanEqual(0.001).and(linear.greaterThan(0.0001)).select(ratio, 1));
+      const covered = detail.y.greaterThanEqual(0.999).and(detail.w.greaterThanEqual(3.999));
+      color = color.mul(covered.and(linear.greaterThan(0.0001)).select(ratio, 1));
     }
 
     if (hasAdjustments) {
@@ -175,8 +224,8 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
       filteredOutput = viewportUV.x.lessThan(split).select(vec4(rgba.rgb, output.a), filteredOutput);
     }
     if (compare || hasMatrix) material.outputNode = filteredOutput;
-    return { material, strength, style, values, transform, offset, key };
-  }, [artistic, compare, hasChromaKey, hasAdjustments, hasClarity, hasMatrix, host, modules]);
+    return { material, strength, style, values, sharpen, blur, transform, offset, key };
+  }, [artistic, compare, hasChromaKey, hasAdjustments, hasBlur, hasClarity, hasSharpen, hasMatrix, host, modules]);
 
   useLayoutEffect(() => {
     // The node pipeline uses a different binding for an absent map, a poster, and a video texture.
@@ -187,7 +236,11 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
     if (chromaKey) material.key?.value.set(chromaKey.cb, chromaKey.cr, chromaKey.threshold, chromaKey.smoothing);
     material.strength.value = intensity;
     material.style.value.set(...styleValues);
-    if (adjust) material.values.value.set(adjust.exposure, adjust.saturation, adjust.contrast, adjust.clarity);
+    if (adjust) {
+      material.values.value.set(adjust.exposure, adjust.saturation, adjust.contrast, adjust.clarity);
+      material.sharpen.value = adjust.sharpen;
+      material.blur.value = Math.min(1, panoBlurSigma(adjust.blur));
+    }
     if (matrix) matrixValues(matrix, material.transform.value, material.offset.value);
     invalidate();
   }, [adjust, chromaKey, intensity, invalidate, material, matrix, styleValues]);

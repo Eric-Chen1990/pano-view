@@ -14,7 +14,7 @@ import {
   type Texture,
   type WebGLProgramParametersWithUniforms,
 } from "three";
-import { markPanoClaritySource } from "./clarity-pass";
+import { markPanoClaritySource, type PanoClarityView } from "./clarity-pass";
 import { PanoFilterHostContext, usePanoFilterCompare, usePanoFilterSnapshot } from "./host";
 import {
   injectPanoColorAdjustmentsShader,
@@ -23,6 +23,7 @@ import {
   injectPanoFilterCompareShader,
 } from "./shaders";
 import type { PanoColorMatrix } from "./presets";
+import { panoBlurSigma } from "./gaussian-blur";
 
 export type PanoBasicMaterialProps = {
   map?: Texture | null;
@@ -109,6 +110,11 @@ function WebGLPanoBasicMaterial({
     uPanoClarityMap: { value: null as Texture | null },
     uPanoClarityViewport: { value: EMPTY_VIEWPORT },
     uPanoClarityTexel: { value: EMPTY_TEXEL },
+    uPanoSharpen: { value: 0 },
+    uPanoBlur: { value: 0 },
+    uPanoDetailMap: { value: null as Texture | null },
+    uPanoDetailViewport: { value: EMPTY_VIEWPORT },
+    uPanoDetailTexel: { value: EMPTY_TEXEL },
   } : null, [hasAdjustments]);
   const onBeforeCompile = useMemo(() => {
     const compile = (shader: WebGLProgramParametersWithUniforms) => {
@@ -149,22 +155,29 @@ function WebGLPanoBasicMaterial({
       adjustmentUniforms.uPanoAdjustments.value.set(
         adjustments.exposure, adjustments.saturation, adjustments.contrast, adjustments.clarity,
       );
+      adjustmentUniforms.uPanoSharpen.value = adjustments.sharpen;
+      adjustmentUniforms.uPanoBlur.value = Math.min(1, panoBlurSigma(adjustments.blur));
     }
     invalidate();
   }, [chromaKey, keyUniform, matrix, invalidate, snapshot.intensity, snapshot.styleValues, styleUniform, adjustments, intensityUniform, matrixUniform, offsetUniform, adjustmentUniforms]);
   const bindView = useMemo<MeshBasicMaterial["onBeforeRender"] | undefined>(() => {
     if ((!adjustmentUniforms && !compare) || !host) return undefined;
     const viewport = new Vector4();
+    const matches = (view: PanoClarityView | undefined, output: PanoClarityView["output"]) =>
+      view && view.output === output && view.viewport.equals(viewport) ? view : undefined;
     return (renderer, _scene, camera) => {
       renderer.getCurrentViewport(viewport);
       if (compare) compareUniform.value = viewport.x + viewport.z * host.split.get();
       if (!adjustmentUniforms) return;
-      const view = host.clarityViews.get(camera);
-      const active = view && view.output === renderer.getRenderTarget() &&
-        view.viewport.equals(viewport);
-      adjustmentUniforms.uPanoClarityMap.value = active ? view.target.texture : null;
-      adjustmentUniforms.uPanoClarityViewport.value = active ? view.viewport : EMPTY_VIEWPORT;
-      adjustmentUniforms.uPanoClarityTexel.value = active ? view.texel : EMPTY_TEXEL;
+      const output = renderer.getRenderTarget();
+      const clarity = matches(host.clarityViews.get(camera), output);
+      const detail = matches(host.detailViews.get(camera), output);
+      adjustmentUniforms.uPanoClarityMap.value = clarity?.target.texture ?? null;
+      adjustmentUniforms.uPanoClarityViewport.value = clarity?.viewport ?? EMPTY_VIEWPORT;
+      adjustmentUniforms.uPanoClarityTexel.value = clarity?.texel ?? EMPTY_TEXEL;
+      adjustmentUniforms.uPanoDetailMap.value = detail?.target.texture ?? null;
+      adjustmentUniforms.uPanoDetailViewport.value = detail?.viewport ?? EMPTY_VIEWPORT;
+      adjustmentUniforms.uPanoDetailTexel.value = detail?.texel ?? EMPTY_TEXEL;
     };
   }, [host, adjustmentUniforms, compare, compareUniform]);
   return (

@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../shared/viewer-config";
+import { PANO_ADJUSTMENT_RANGES, type PanoColorAdjustments } from "../pano-filter/adjustments";
 import { mapResource, resolveResource, type AssetUrlResolver } from "./viewer";
 import type { PanoPlayerDevice } from "../player-skin";
 
@@ -71,6 +72,8 @@ export type PanoPlaybackSettings = {
 };
 
 export type PanoPlayerSettings = PanoPlaybackSettings & {
+  /** Project-wide SDR panorama adjustments. Omit for the original image. */
+  adjustments?: PanoColorAdjustments;
   brandTitle?: string;
   brandSubtitle?: string;
   copyright?: string;
@@ -120,13 +123,21 @@ const playbackRules: Record<keyof PanoPlaybackSettings, Rule> = {
   audioFadeMs: bounded(0, 10000), audioDuckVolume: bounded(0, 1), transition: choices(...PLAYER_TRANSITIONS), transitionDuration: bounded(0, 10),
   defaultFov: bounded(5, 175), dragSpeed: bounded(0.1, 3),
 };
-const settingsRules: Record<Exclude<keyof PanoPlayerSettings, "devices" | "appearance">, Rule> = {
+const settingsRules: Record<Exclude<keyof PanoPlayerSettings, "devices" | "appearance" | "adjustments">, Rule> = {
   ...playbackRules,
   brandTitle: "text", brandSubtitle: "text", logo: "asset", brandUrl: "link", copyright: "text", cover: "asset",
   introTitle: "text", introButton: "text", startScreen: "boolean", introAnimation: "boolean", startTour: "boolean",
   hint: "text", gyro: "boolean", vr: "boolean", audioAutoplay: "boolean", zoomStep: bounded(1, 40), directionStep: bounded(1, 90),
   loopNavigation: "boolean", pauseTourWithPopup: "boolean", loadDelay: bounded(0, 10000), loadLabel: "text",
 };
+const adjustmentRules = {
+  exposure: bounded(...PANO_ADJUSTMENT_RANGES.exposure),
+  saturation: bounded(...PANO_ADJUSTMENT_RANGES.saturation),
+  contrast: bounded(...PANO_ADJUSTMENT_RANGES.contrast),
+  clarity: bounded(...PANO_ADJUSTMENT_RANGES.clarity),
+  sharpen: bounded(...PANO_ADJUSTMENT_RANGES.sharpen),
+  blur: bounded(...PANO_ADJUSTMENT_RANGES.blur),
+} satisfies Record<keyof PanoColorAdjustments, Rule>;
 
 function parseRule(value: unknown, rule: Rule, path: string, draft: boolean): unknown {
   const fail = (): never => { throw new Error(`${path}: invalid player setting`); };
@@ -174,7 +185,11 @@ export function parsePlaybackSettings(value: unknown, path: string, draft = fals
 export function parsePlayerSettings(value: unknown, draft = false): PanoPlayerSettings | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new Error("player: expected an object");
-  const settings: PanoPlayerSettings = parseFields(value, settingsRules, "player", draft, ["appearance", "devices"]);
+  const settings: PanoPlayerSettings = parseFields(value, settingsRules, "player", draft, ["appearance", "devices", "adjustments"]);
+  if (value.adjustments !== undefined) {
+    const adjustments = parseFields(value.adjustments, adjustmentRules, "player.adjustments", draft);
+    if (Object.keys(adjustments).length) settings.adjustments = adjustments;
+  }
   if (value.appearance !== undefined) {
     const general = parseFields(value.appearance, appearanceRules, "player.appearance", draft);
     if (Object.keys(general).length) settings.appearance = general;

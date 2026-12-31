@@ -100,10 +100,12 @@ export function FilterExample() {
 | `saturation` | `-1` 到 `1` | 从灰度画面到增强色彩。 |
 | `contrast` | `-1` 到 `1` | 以显示空间的中灰为中心，减弱或增强对比度。 |
 | `clarity` | `-1` 到 `1` | 柔化或增强中间调的局部对比。 |
+| `sharpen` | `0` 到 `1` | 增强细边缘。 |
+| `blur` | `0` 到 `1` | 对全景应用高斯模糊，从轻微柔化到明显背景虚化。 |
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
-  <PanoFilter adjustments={{ exposure: 0.3, saturation: 0.15, contrast: 0.1, clarity: 0.25 }} />
+  <PanoFilter adjustments={{ exposure: 0.3, saturation: 0.15, contrast: 0.1, clarity: 0.25, sharpen: 0.2 }} />
   <PanoVideo src="/panoramas/room-360.mp4" />
 </PanoViewer>
 ```
@@ -112,6 +114,9 @@ export function FilterExample() {
 
 调色参数只作用于全景源，在艺术预设和颜色矩阵之前生效，并独立于 `intensity`。
 清晰度从每个视图的低分辨率全景缓冲中取样；缓冲不可用时，曝光、饱和度与对比度仍可使用。
-宿主可按需将参数对象保存为 JSON 并复用。
+清晰度在同一线性亮度域比较中间调样本，以减少整体亮度变化。高斯模糊对拼好的全景进行横向和纵向两遍卷积，
+强模糊使用较小的缓冲控制 GPU 开销。启用模糊后，清晰度和锐化从模糊后的全景取样。热点和控件保持清晰。
+素材已经在转换阶段锐化时，可从较低的强度开始对照。
+将参数保存到 `project.json` 的 `player.adjustments` 后，`PanoPlayer` 会将同一组参数应用到整个项目。
 
 内置艺术效果使用屏幕空间边缘与世界空间颗粒，避免立方体瓦片出现滤镜接缝。启用滤镜时，场景过渡快照会捕获带滤镜的全景。

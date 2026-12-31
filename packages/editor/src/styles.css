@@ -357,6 +357,14 @@
 .pne-player-panel-list button { text-align: start; }
 .pne-content-style { min-inline-size: 0; margin: 0.5rem 0.75rem; }
 .pne-content-style .pne-fields { padding-inline: 0; }
+.pne-root .pano-filter-slider { gap: 0 8px; }
+.pne-root .pano-filter-slider + .pano-filter-slider { margin-top: 0; }
+.pne-root .pano-filter-slider input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--pne-accent);
+}
 .pne-toolbar-config-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, auto);

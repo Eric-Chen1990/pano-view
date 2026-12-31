@@ -118,10 +118,12 @@ listed ranges, and non-finite values are treated as zero.
 | `saturation` | `-1` to `1` | Ranges from grayscale to more saturated color. |
 | `contrast` | `-1` to `1` | Reduces or increases contrast around display-space middle gray. |
 | `clarity` | `-1` to `1` | Softens or enhances local midtone contrast. |
+| `sharpen` | `0` to `1` | Enhances fine edges. |
+| `blur` | `0` to `1` | Applies Gaussian blur, from a soft look to strong background blur. |
 
 ```tsx
 <PanoViewer style={{ height: 560 }}>
-  <PanoFilter adjustments={{ exposure: 0.3, saturation: 0.15, contrast: 0.1, clarity: 0.25 }} />
+  <PanoFilter adjustments={{ exposure: 0.3, saturation: 0.15, contrast: 0.1, clarity: 0.25, sharpen: 0.2 }} />
   <PanoVideo src="/panoramas/room-360.mp4" />
 </PanoViewer>
 ```
@@ -133,9 +135,15 @@ mobile frame time. Any non-zero `clarity` adds one luminance buffer draw.
 
 Color adjustments apply to the panorama source before the preset and color
 matrix, independently of `intensity`. Clarity samples the assembled panorama
-in a low-resolution GPU pass per view. If that buffer is unavailable, exposure,
-saturation, and contrast still apply. Hosts can store and reuse the adjustment
-object as JSON.
+in a low-resolution GPU pass per view. It compares midtone-weighted linear
+luminance samples to limit changes in overall brightness. Gaussian blur runs
+two screen-space passes over the assembled panorama. Strong blur uses a smaller
+target to bound GPU cost. When blur is enabled, sharpening and clarity sample
+the blurred image. Hotspots and controls stay sharp.
+Exposure, saturation, and contrast still apply if a detail buffer is unavailable. Start with a low sharpening value on sources
+that already have sharpening baked in. To apply the same adjustments through
+a tour, save the object as `player.adjustments` in `project.json` and load it
+with `PanoPlayer`.
 
 Built-in artistic looks use screen-space edges and world-space grain so cube
 tiles do not show filter seams. Scene-transition snapshots capture the filtered

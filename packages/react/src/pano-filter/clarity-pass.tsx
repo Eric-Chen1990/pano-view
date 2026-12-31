@@ -4,6 +4,7 @@ import {
   ArrayCamera,
   Camera,
   Color,
+  LinearSRGBColorSpace,
   Mesh,
   MeshBasicMaterial,
   Scene,
@@ -13,22 +14,34 @@ import {
   type WebGLRenderer,
 } from "three";
 import { SPATIAL_UI_MASK } from "../spatial/render-layer";
+import type { PanoFilterHost } from "./host";
+import { CLARITY_SIGNAL_GLSL } from "./clarity-curve";
+import { createWebGLGaussianBlur, gaussianBufferScale, panoBlurSigma } from "./gaussian-blur";
 
 const panoramaMaterials = new WeakSet<MeshBasicMaterial>();
-const MAX_CLARITY_PIXELS = 524_288;
+
+export type PanoDetailSettings = { clarity: boolean; detail: boolean; blur: boolean };
 
 export function markPanoClaritySource(material: MeshBasicMaterial | null): void {
   if (material) panoramaMaterials.add(material);
 }
 
 export function clarityBufferSize(width: number, height: number): [number, number] {
-  const scale = Math.min(0.5, Math.sqrt(MAX_CLARITY_PIXELS / (width * height)));
-  const bufferWidth = Math.max(1, Math.floor(width * scale));
+  return detailBufferSize(width, height, 0.5, 524_288);
+}
+
+export function fineDetailBufferSize(width: number, height: number, maxScale = 1): [number, number] {
+  return detailBufferSize(width, height, maxScale, 2_097_152);
+}
+
+function detailBufferSize(width: number, height: number, maxScale: number, maxPixels: number): [number, number] {
+  const scale = Math.min(maxScale, Math.sqrt(maxPixels / (width * height)));
+  const bufferWidth = Math.min(maxPixels, Math.max(1, Math.floor(width * scale)));
   return [
-    Math.min(MAX_CLARITY_PIXELS, bufferWidth),
+    bufferWidth,
     Math.max(1, Math.min(
       Math.floor(height * scale),
-      Math.floor(MAX_CLARITY_PIXELS / bufferWidth),
+      Math.floor(maxPixels / bufferWidth),
     )),
   ];
 }
@@ -41,44 +54,53 @@ export type PanoClarityView = {
   complete?: boolean;
 };
 
-function createClaritySource(source: Mesh): Mesh<Mesh["geometry"], MeshBasicMaterial> {
+function createDetailSource(source: Mesh, luminanceOnly: boolean): Mesh<Mesh["geometry"], MeshBasicMaterial> {
   const material = new MeshBasicMaterial({ toneMapped: false });
+  material.customProgramCacheKey = () => luminanceOnly ? "pano-detail-luminance" : "pano-detail-color";
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <colorspace_fragment>",
-      `float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-       gl_FragColor = sRGBTransferOETF(vec4(vec3(luma), 1.0));`,
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${CLARITY_SIGNAL_GLSL}`)
+      .replace("#include <colorspace_fragment>", luminanceOnly
+        ? `float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+           gl_FragColor = vec4(panoClaritySignal(luma), 0.0, 0.0, 1.0);`
+        : "gl_FragColor.a = 1.0;");
   };
   const mesh = new Mesh(source.geometry, material);
   mesh.matrixAutoUpdate = false;
   mesh.matrixWorldAutoUpdate = false;
+  // Video and sphere tiles select their stereo texture region in this hook.
+  mesh.onBeforeRender = (...args) => source.onBeforeRender(...args);
   return mesh;
 }
 
-export function PanoClarityPass({ views }: { views: Map<Camera, PanoClarityView> }) {
+export function PanoClarityPass({ host, clarity, detail, blur }: { host: PanoFilterHost } & PanoDetailSettings) {
   const scene = useThree((state) => state.scene);
   const canvas = useThree((state) => state.gl.domElement);
 
   useLayoutEffect(() => {
-    const lumaScene = new Scene();
     // The MobileVR render wrapper treats perspective cameras as stereo entry
     // points. This camera uses the final per-eye matrices without re-entering it.
     const cameraCopy = new Camera();
     cameraCopy.matrixWorldAutoUpdate = false;
-    const proxies = new Map<Mesh, ReturnType<typeof createClaritySource>>();
-    const buffers: PanoClarityView[] = [];
+    const passes = [
+      ...(clarity ? [{ views: host.clarityViews, getSize: clarityBufferSize, luminanceOnly: true }] : []),
+      ...(detail ? [{ views: host.detailViews, getSize: fineDetailBufferSize, luminanceOnly: false }] : []),
+    ].map((pass) => ({
+      ...pass, scene: new Scene(), proxies: new Map<Mesh, ReturnType<typeof createDetailSource>>(),
+      buffers: [] as PanoClarityView[],
+    }));
     const viewport = new Vector4();
     const logicalViewport = new Vector4();
     const logicalScissor = new Vector4();
     const clearColor = new Color();
     const previous = scene.onBeforeRender;
+    let gaussian: ReturnType<typeof createWebGLGaussianBlur> | undefined;
 
     const prepare: Scene["onBeforeRender"] = function (renderer, _root, camera) {
       // Three's Scene hook receives the render target as its fourth argument.
       // Forward the call as-is because its shared Object3D type describes meshes.
       Reflect.apply(previous, scene, arguments);
-      views.clear();
+      for (const { views } of passes) views.clear();
       if (renderer.getContext().isContextLost()) return;
       const cameras = camera instanceof ArrayCamera ? camera.cameras : [camera];
       if (cameras.every((view) => view.layers.mask === SPATIAL_UI_MASK)) return;
@@ -91,33 +113,37 @@ export function PanoClarityPass({ views }: { views: Map<Camera, PanoClarityView>
         if (!panoramaMaterials.has(original) || !original.map || !original.visible ||
             !cameras.some((view) => source.layers.test(view.layers))) return;
 
-        let proxy = proxies.get(source);
-        if (!proxy) {
-          proxy = createClaritySource(source);
-          proxies.set(source, proxy);
+        for (const { scene: detailScene, proxies, luminanceOnly } of passes) {
+          let proxy = proxies.get(source);
+          if (!proxy) {
+            proxy = createDetailSource(source, luminanceOnly);
+            proxies.set(source, proxy);
+          }
+          proxy.geometry = source.geometry;
+          proxy.matrixWorld.copy(source.matrixWorld);
+          proxy.layers.mask = source.layers.mask;
+          proxy.renderOrder = source.renderOrder;
+          proxy.frustumCulled = source.frustumCulled;
+          proxy.material.depthTest = original.depthTest;
+          proxy.material.depthWrite = original.depthWrite;
+          proxy.material.side = original.side;
+          proxy.material.alphaTest = original.alphaTest;
+          if (proxy.material.map !== original.map) {
+            proxy.material.map = original.map;
+            proxy.material.needsUpdate = true;
+          }
+          detailScene.add(proxy);
         }
-        proxy.geometry = source.geometry;
-        proxy.matrixWorld.copy(source.matrixWorld);
-        proxy.layers.mask = source.layers.mask;
-        proxy.renderOrder = source.renderOrder;
-        proxy.frustumCulled = source.frustumCulled;
-        proxy.material.depthTest = original.depthTest;
-        proxy.material.depthWrite = original.depthWrite;
-        proxy.material.side = original.side;
-        if (proxy.material.map !== original.map) {
-          proxy.material.map = original.map;
-          proxy.material.needsUpdate = true;
-        }
-        lumaScene.add(proxy);
       });
-      for (const [source, proxy] of proxies) {
-        if (!proxy.parent) {
-          proxy.material.dispose();
-          proxies.delete(source);
+      for (const { proxies } of passes) {
+        for (const [source, proxy] of proxies) {
+          if (!proxy.parent) {
+            proxy.material.dispose();
+            proxies.delete(source);
+          }
         }
       }
-      if (!lumaScene.children.length) return;
-      while (buffers.length > cameras.length) buffers.pop()?.target.dispose();
+      if (!passes.some(({ scene }) => scene.children.length)) return;
 
       const savedTarget = renderer.getRenderTarget();
       const savedFace = renderer.getActiveCubeFace();
@@ -135,41 +161,55 @@ export function PanoClarityPass({ views }: { views: Map<Camera, PanoClarityView>
         renderer.xr.enabled = false;
         renderer.autoClear = false;
         renderer.setClearColor(0, 0);
-        cameras.forEach((viewCamera, index) => {
-          const viewRect = viewCamera.viewport ?? viewport;
-          if (viewRect.z <= 0 || viewRect.w <= 0) return;
-          const [width, height] = clarityBufferSize(viewRect.z, viewRect.w);
-          const view = buffers[index] ??= {
-            target: new WebGLRenderTarget(1, 1),
-            viewport: new Vector4(),
-            texel: new Vector2(),
-            output: savedTarget,
-          };
-          const resized = view.target.width !== width || view.target.height !== height;
-          if (resized) view.target.setSize(width, height);
-          if (!resized && view.complete === false) return;
-          renderer.setRenderTarget(view.target);
-          const context = renderer.getContext();
-          if (resized || view.complete === undefined) {
-            view.complete = context.checkFramebufferStatus(context.FRAMEBUFFER) === context.FRAMEBUFFER_COMPLETE;
+        for (const { views, getSize, buffers, scene: detailScene, luminanceOnly } of passes) {
+          while (buffers.length > cameras.length) {
+            const { target } = buffers.pop()!;
+            gaussian?.release(target);
+            target.dispose();
           }
-          if (!view.complete) return;
+          const sigma = blur && !luminanceOnly
+            ? panoBlurSigma(host.snapshot.adjustments?.blur ?? 0) * renderer.getPixelRatio() : 0;
+          cameras.forEach((viewCamera, index) => {
+            const viewRect = viewCamera.viewport ?? viewport;
+            if (viewRect.z <= 0 || viewRect.w <= 0) return;
+            const [width, height] = getSize(viewRect.z, viewRect.w, gaussianBufferScale(sigma));
+            const view = buffers[index] ??= {
+              target: new WebGLRenderTarget(1, 1, { colorSpace: LinearSRGBColorSpace }),
+              viewport: new Vector4(),
+              texel: new Vector2(),
+              output: savedTarget,
+            };
+            const resized = view.target.width !== width || view.target.height !== height;
+            if (resized) view.target.setSize(width, height);
+            if (!resized && view.complete === false) return;
+            renderer.setRenderTarget(view.target);
+            const context = renderer.getContext();
+            if (resized || view.complete === undefined) {
+              view.complete = context.checkFramebufferStatus(context.FRAMEBUFFER) === context.FRAMEBUFFER_COMPLETE;
+            }
+            if (!view.complete) return;
 
-          cameraCopy.layers.mask = viewCamera.layers.mask;
-          cameraCopy.matrixWorld.copy(viewCamera.matrixWorld);
-          cameraCopy.matrixWorldInverse.copy(viewCamera.matrixWorldInverse);
-          cameraCopy.projectionMatrix.copy(viewCamera.projectionMatrix);
-          cameraCopy.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
-          renderer.clear();
-          renderer.render(lumaScene, cameraCopy);
+            cameraCopy.layers.mask = viewCamera.layers.mask;
+            cameraCopy.userData.panoStereoEye = viewCamera.userData.panoStereoEye ?? (cameras.length === 2 ? index : undefined);
+            cameraCopy.matrixWorld.copy(viewCamera.matrixWorld);
+            cameraCopy.matrixWorldInverse.copy(viewCamera.matrixWorldInverse);
+            cameraCopy.projectionMatrix.copy(viewCamera.projectionMatrix);
+            cameraCopy.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
+            renderer.clear();
+            renderer.render(detailScene, cameraCopy);
+            if (sigma > 0) {
+              gaussian ??= createWebGLGaussianBlur(renderer);
+              gaussian.render(view.target, sigma * width / viewRect.z, sigma * height / viewRect.w);
+            }
 
-          view.viewport.copy(viewRect);
-          view.texel.set(1 / width, 1 / height);
-          view.output = savedTarget;
-          views.set(viewCamera, view);
-        });
+            view.viewport.copy(viewRect);
+            view.texel.set(1 / width, 1 / height);
+            view.output = savedTarget;
+            views.set(viewCamera, view);
+          });
+        }
       } finally {
-        lumaScene.clear();
+        for (const { scene } of passes) scene.clear();
         renderer.setRenderTarget(savedTarget, savedFace, savedMipLevel);
         // setRenderTarget(null) floors fractional DPR coordinates, while
         // setViewport rounds them. Restore the caller's screen viewport.
@@ -183,18 +223,21 @@ export function PanoClarityPass({ views }: { views: Map<Camera, PanoClarityView>
       }
     };
     const resetBufferStatus = () => {
-      for (const view of buffers) view.complete = undefined;
+      for (const { buffers } of passes) for (const view of buffers) view.complete = undefined;
     };
     canvas.addEventListener("webglcontextrestored", resetBufferStatus);
     scene.onBeforeRender = prepare;
     return () => {
       if (scene.onBeforeRender === prepare) scene.onBeforeRender = previous;
       canvas.removeEventListener("webglcontextrestored", resetBufferStatus);
-      views.clear();
-      for (const { material } of proxies.values()) material.dispose();
-      for (const { target } of buffers) target.dispose();
+      gaussian?.dispose();
+      for (const { views, buffers, proxies } of passes) {
+        views.clear();
+        for (const { target } of buffers) target.dispose();
+        for (const { material } of proxies.values()) material.dispose();
+      }
     };
-  }, [canvas, scene, views]);
+  }, [canvas, scene, host, clarity, detail, blur]);
 
   return null;
 }

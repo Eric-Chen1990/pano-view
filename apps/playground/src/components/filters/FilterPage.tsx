@@ -213,11 +213,18 @@ export function FilterPage() {
           <PanoFilterControls value={filter} onChange={setFilter} thumbnails={THUMBNAILS} translate={t} showPreviewModes={false}
             className="border-t border-line lg:h-[clamp(420px,68dvh,640px)] lg:overflow-y-auto lg:border-t-0 lg:border-l" />
         </div>
-        <ExampleCode react={{
-          blurb: t("Copy the current style, adjustments, and comparison settings."),
-          code: snippet,
-          label: "PanoFilter",
-        }} />
+        <ExampleCode
+          react={{
+            blurb: t("Copy the current style, adjustments, and comparison settings."),
+            code: snippet,
+            label: "PanoFilter",
+          }}
+          json={{ format: "project", files: [{
+            label: t("Picture adjustments"),
+            blurb: t("Copy player.adjustments into an existing project.json to apply these settings to every scene."),
+            value: { player: { adjustments: filter.adjustments ?? {} } },
+          }] }}
+        />
       </section>
       <SiteFooter label="@ericchen1990/pano-view · panorama filters" />
     </main>

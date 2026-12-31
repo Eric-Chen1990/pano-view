@@ -1,6 +1,8 @@
 import { creativePanoFilterBody, creativePanoFilterFunction } from "./creative-glsl";
 import type { WebGLProgramParametersWithUniforms } from "three";
 import type { AppliedPanoFilterPreset } from "./presets";
+import { SHARPEN_DELTA_LIMIT } from "./adjustments";
+import { CLARITY_DELTA_LIMIT, CLARITY_GAIN, CLARITY_SIGNAL_GLSL } from "./clarity-curve";
 
 const GLSL_FILTER_COMMON = `
 float panoHash(vec2 p) {
@@ -215,29 +217,77 @@ uniform vec4 uPanoAdjustments;
 uniform sampler2D uPanoClarityMap;
 uniform vec4 uPanoClarityViewport;
 uniform vec2 uPanoClarityTexel;
+uniform float uPanoSharpen;
+uniform float uPanoBlur;
+uniform sampler2D uPanoDetailMap;
+uniform vec4 uPanoDetailViewport;
+uniform vec2 uPanoDetailTexel;
 
-vec3 panoAdjustLocalContrast(vec3 color, float amount) {
-  vec2 uv = (gl_FragCoord.xy - uPanoClarityViewport.xy) / uPanoClarityViewport.zw;
-  vec2 stepUv = 2.0 * uPanoClarityTexel;
-  vec4 neighbors =
-    texture2D(uPanoClarityMap, uv + vec2(-stepUv.x, -stepUv.y)) +
-    texture2D(uPanoClarityMap, uv + vec2( stepUv.x, -stepUv.y)) +
-    texture2D(uPanoClarityMap, uv + vec2(-stepUv.x,  stepUv.y)) +
-    texture2D(uPanoClarityMap, uv + vec2( stepUv.x,  stepUv.y));
-  if (neighbors.a < 0.001) return color;
-
+vec3 panoApplyLumaDelta(vec3 color, float delta) {
   float linearLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  if (linearLuma <= 0.0001) return color;
-  float luma = sRGBTransferOETF(vec4(vec3(linearLuma), 1.0)).r;
-  float delta = clamp(luma - neighbors.r / neighbors.a, -0.15, 0.15);
-  float midtones = 4.0 * luma * (1.0 - luma);
-  float adjusted = clamp(luma + amount * midtones * delta, 0.0, 1.0);
-  return color * (sRGBTransferEOTF(vec4(vec3(adjusted), 1.0)).r / linearLuma);
+  float adjusted = clamp(linearLuma + delta, 0.0, 1.0);
+  vec3 scaled = linearLuma > 0.0001 ? color * (adjusted / linearLuma) : vec3(adjusted);
+  float peak = max(scaled.r, max(scaled.g, scaled.b));
+  return peak > 1.0 ? mix(vec3(adjusted), scaled, (1.0 - adjusted) / max(peak - adjusted, 0.0001)) : scaled;
+}
+
+${CLARITY_SIGNAL_GLSL}
+
+vec3 panoApplyClarity(vec3 color, vec2 center, vec2 neighbors) {
+  if (center.y < 0.999) return color;
+  float delta = clamp(0.25 * (center.x * neighbors.y - neighbors.x), -${CLARITY_DELTA_LIMIT}, ${CLARITY_DELTA_LIMIT});
+  return delta == 0.0 ? color : panoApplyLumaDelta(color, uPanoAdjustments.w * ${CLARITY_GAIN} * delta);
+}
+
+vec2 panoClarityFromColor(vec4 sampleColor) {
+  float luma = dot(sampleColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(sampleColor.a, 0.001);
+  return vec2(panoClaritySignal(luma) * sampleColor.a, sampleColor.a);
 }
 
 vec3 applyPanoAdjustments(vec3 color) {
   if (uPanoAdjustments.w != 0.0 && uPanoClarityViewport.z > 0.0) {
-    color = panoAdjustLocalContrast(color, uPanoAdjustments.w);
+    vec2 uv = (gl_FragCoord.xy - uPanoClarityViewport.xy) / uPanoClarityViewport.zw;
+    vec2 stepUv = 2.0 * uPanoClarityTexel;
+    vec4 center = texture2D(uPanoClarityMap, uv);
+    vec4 neighbors =
+      texture2D(uPanoClarityMap, uv + vec2(-stepUv.x, -stepUv.y)) +
+      texture2D(uPanoClarityMap, uv + vec2( stepUv.x, -stepUv.y)) +
+      texture2D(uPanoClarityMap, uv + vec2(-stepUv.x,  stepUv.y)) +
+      texture2D(uPanoClarityMap, uv + vec2( stepUv.x,  stepUv.y));
+    color = panoApplyClarity(color, center.ra, neighbors.ra);
+  }
+  if ((uPanoSharpen > 0.0 || uPanoBlur > 0.0) && uPanoDetailViewport.z > 0.0) {
+    vec2 uv = (gl_FragCoord.xy - uPanoDetailViewport.xy) / uPanoDetailViewport.zw;
+    vec4 center = texture2D(uPanoDetailMap, uv);
+    if (uPanoBlur > 0.0 && center.a > 0.001) {
+      color = mix(color, center.rgb / center.a, uPanoBlur);
+      if (uPanoAdjustments.w != 0.0) {
+        vec2 stepUv = max(2.0 * uPanoDetailTexel, 4.0 / uPanoDetailViewport.zw);
+        vec2 neighbors =
+          panoClarityFromColor(texture2D(uPanoDetailMap, uv + vec2(-stepUv.x, -stepUv.y))) +
+          panoClarityFromColor(texture2D(uPanoDetailMap, uv + vec2( stepUv.x, -stepUv.y))) +
+          panoClarityFromColor(texture2D(uPanoDetailMap, uv + vec2(-stepUv.x,  stepUv.y))) +
+          panoClarityFromColor(texture2D(uPanoDetailMap, uv + vec2( stepUv.x,  stepUv.y)));
+        color = panoApplyClarity(color, panoClarityFromColor(center), neighbors);
+      }
+    }
+
+    if (uPanoSharpen > 0.0 && center.a >= 0.999) {
+      vec2 texel = uPanoDetailTexel;
+      vec4 neighbors =
+        texture2D(uPanoDetailMap, uv - vec2(texel.x, 0.0)) +
+        texture2D(uPanoDetailMap, uv + vec2(texel.x, 0.0)) +
+        texture2D(uPanoDetailMap, uv - vec2(0.0, texel.y)) +
+        texture2D(uPanoDetailMap, uv + vec2(0.0, texel.y));
+      vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+      float linearLuma = dot(color, weights);
+      if (neighbors.a >= 3.999 && linearLuma > 0.0001) {
+        vec3 luma = sRGBTransferOETF(vec4(linearLuma, dot(center.rgb, weights), 0.25 * dot(neighbors.rgb, weights), 1.0)).rgb;
+        float detail = clamp(luma.g - luma.b, -${SHARPEN_DELTA_LIMIT}, ${SHARPEN_DELTA_LIMIT});
+        float adjusted = clamp(luma.r + uPanoSharpen * detail, 0.0, 1.0);
+        color *= sRGBTransferEOTF(vec4(vec3(adjusted), 1.0)).r / linearLuma;
+      }
+    }
   }
   color *= exp2(uPanoAdjustments.x);
   if (uPanoAdjustments.y != 0.0 || uPanoAdjustments.z != 0.0) {
@@ -255,7 +305,8 @@ vec3 applyPanoAdjustments(vec3 color) {
       `#include <map_fragment>
 if (uPanoAdjustments.x != 0.0 || uPanoAdjustments.y != 0.0 ||
     uPanoAdjustments.z != 0.0 ||
-    (uPanoAdjustments.w != 0.0 && uPanoClarityViewport.z > 0.0)) {
+    (uPanoAdjustments.w != 0.0 && uPanoClarityViewport.z > 0.0) ||
+    ((uPanoSharpen > 0.0 || uPanoBlur > 0.0) && uPanoDetailViewport.z > 0.0)) {
   diffuseColor.rgb = applyPanoAdjustments(diffuseColor.rgb);
 }`,
     );
