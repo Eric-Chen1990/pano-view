@@ -124,7 +124,7 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
     const transform = uniform(new Matrix4());
     const offset = uniform(new Vector4());
     // A mapped materialColor includes texture alpha at runtime in r185.
-    const rgba = modules.tsl.materialColor as unknown as Node<"vec4">;
+    const rgba = (modules.tsl.materialColor as unknown as Node<"vec4">).toVar();
     let color = rgba.rgb;
 
     function sampleDetail(
@@ -213,7 +213,14 @@ export function WebGPUPanoBasicMaterial({ target, modules, chromaKey, ...props }
     if (artistic !== "none") color = mix(color, look(artistic, color, style, modules.tsl), strength);
     const key = hasChromaKey ? uniform(new Vector4()) : null;
     const alpha = key ? rgba.a.mul(webGPUChromaKeyAlpha(modules.tsl, rgba, key)) : rgba.a;
-    if (artistic !== "none" || hasAdjustments || key) material.colorNode = vec4(color, alpha);
+    if (artistic !== "none" || hasAdjustments || key) {
+      material.colorNode = Fn(() => {
+        // Sample before per-pixel branches so implicit mip derivatives stay valid
+        // even when adjacent fragments disagree on the clarity correction.
+        rgba.toStack();
+        return vec4(color, alpha);
+      })();
+    }
     let filteredOutput = output as Node<"vec4">;
     if (hasMatrix) {
       const display = sRGBTransferOETF(output) as Node<"vec4">;
