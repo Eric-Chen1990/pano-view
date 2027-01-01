@@ -1,5 +1,11 @@
 # @ericchen1990/pano-view
 
+## 7.1.1
+
+### Patch Changes
+
+- Keep WebGPU panorama materials sampling with valid mip derivatives when clarity or picture adjustments take different paths on neighboring pixels.
+
 ## 7.1.0
 
 ### Minor Changes
