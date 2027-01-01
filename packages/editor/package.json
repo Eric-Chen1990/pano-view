@@ -43,9 +43,9 @@
   },
   "devDependencies": {
     "@ericchen1990/pano-view": "workspace:*",
-    "@react-three/drei": "^10.0.0",
+    "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@react-three/xr": "^6.6.30",
+    "@react-three/xr": "^6.6.32",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@types/three": "^0.188.0",

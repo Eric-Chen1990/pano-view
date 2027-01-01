@@ -96,9 +96,9 @@
     "pack:check": "npm pack --dry-run && node test/pack-smoke.mjs"
   },
   "devDependencies": {
-    "@react-three/drei": "^10.0.0",
+    "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@react-three/xr": "^6.6.30",
+    "@react-three/xr": "^6.6.32",
     "@types/howler": "^2.2.13",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
