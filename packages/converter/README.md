@@ -69,7 +69,7 @@ bun add @ericchen1990/pano-converter
 
 </details>
 
-Requires Node.js >=20.19. Cubemap conversion and cubemap-to-equirectangular reconstruction additionally require an external FFmpeg executable with the `v360` filter. Install it with your OS package manager; set `ffmpegPath` or `FFMPEG_PATH` if it is not on `PATH`. Equirectangular and planar operations do not use FFmpeg.
+Requires Node.js >=22. Cubemap conversion and cubemap-to-equirectangular reconstruction additionally require an external FFmpeg executable with the `v360` filter. Install it with your OS package manager; set `ffmpegPath` or `FFMPEG_PATH` if it is not on `PATH`. Equirectangular and planar operations do not use FFmpeg.
 
 Sharp is a normal runtime dependency, external to the JS bundle. Its optional packages select the native binary for the installation OS/CPU/libc. Install dependencies on the deployment target or configure your package manager for cross-target installation; do not copy macOS/Windows `node_modules` into Linux. Both Linux glibc and musl require their matching binaries. See [Sharp installation](https://sharp.pixelplumbing.com/install/). This package does not bundle FFmpeg or native binaries.
 
@@ -514,7 +514,7 @@ pano-convert restore <manifest.json|image.dzi> --output <directory> [options]
 
 Each invocation processes one local file. URLs, stdin and directory/batch inputs are not supported; use a shell loop for multiple files with a separate output directory for each. Relative paths resolve from the current working directory. Quote paths containing spaces and tile templates. For a project installation, prefix the examples below with your package manager's runner, such as `pnpm exec pano-convert`.
 
-Use Node.js >=20.19 with Sharp installed for your platform. Cubemap conversion and restoration require an external FFmpeg build containing `v360`. Check it before running:
+Use Node.js >=22 with Sharp installed for your platform. Cubemap conversion and restoration require an external FFmpeg build containing `v360`. Check it before running:
 
 ```sh
 node --version

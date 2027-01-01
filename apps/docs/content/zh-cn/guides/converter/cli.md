@@ -83,7 +83,7 @@ pano-convert restore <manifest.json|image.dzi> --output <directory> [options]
 
 每次命令处理一个本地文件，不接受 URL、stdin 或目录批量输入。批量处理时由 Shell 循环调用，并为每个文件使用独立输出目录。相对路径以当前工作目录为基准；含空格的路径与瓦片模板需要加引号。项目内安装时，将下文的 `pano-convert` 换成对应包管理器的运行命令，例如 `pnpm exec pano-convert`。
 
-需要 Node.js >=20.19，以及匹配当前平台的 Sharp。立方体转换和立方体还原还需要外部 FFmpeg，且必须带 `v360` 滤镜。运行前可检查：
+需要 Node.js >=22，以及匹配当前平台的 Sharp。立方体转换和立方体还原还需要外部 FFmpeg，且必须带 `v360` 滤镜。运行前可检查：
 
 ```sh
 node --version

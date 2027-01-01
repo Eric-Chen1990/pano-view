@@ -68,7 +68,7 @@ Shared options:
   -v, --version                 Show version
 
 Dependencies:
-  Node.js >=20.19 and Sharp. Cube conversion/restoration also need external
+  Node.js >=22 and Sharp. Cube conversion/restoration also need external
   FFmpeg with v360; equirectangular and planar operations do not use FFmpeg.
 
 Examples:

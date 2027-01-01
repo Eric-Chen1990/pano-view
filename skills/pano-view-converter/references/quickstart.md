@@ -1,6 +1,6 @@
 # Local image conversion quickstart
 
-Install `@ericchen1990/pano-converter` using the host's package manager and check the installed release's prerequisites. Current releases require Node.js 20.19 or later and a Sharp build for the execution platform. Cube conversion and restoration require FFmpeg with `v360`. Check with `ffmpeg -filters` and use `--ffmpeg-path` (CLI), `ffmpegPath` (Node.js), or `FFMPEG_PATH` if needed.
+Install `@ericchen1990/pano-converter` using the host's package manager and check the installed release's prerequisites. Current releases require Node.js 22 or later and a Sharp build for the execution platform. Cube conversion and restoration require FFmpeg with `v360`. Check with `ffmpeg -filters` and use `--ffmpeg-path` (CLI), `ffmpegPath` (Node.js), or `FFMPEG_PATH` if needed.
 
 | Projection | Input | Output to render |
 | --- | --- | --- |
