@@ -1,5 +1,11 @@
 # @ericchen1990/pano-converter
 
+## 0.6.0
+
+### Minor Changes
+
+- c1995cd: Require Node.js 22 or later. Type declarations and the published CLI now match that runtime floor.
+
 ## 0.5.0
 
 ### Minor Changes

@@ -83,7 +83,7 @@ pano-convert restore <manifest.json|image.dzi> --output <directory> [options]
 
 Each invocation processes one local file. URLs, stdin and directory/batch inputs are not supported; use a shell loop for multiple files with a separate output directory for each. Relative paths resolve from the current working directory. Quote paths containing spaces and tile templates. For a project installation, prefix the examples below with your package manager's runner, such as `pnpm exec pano-convert`.
 
-Use Node.js >=20.19 with Sharp installed for your platform. Cubemap conversion and restoration require an external FFmpeg build containing `v360`. Check it before running:
+Use Node.js >=22 with Sharp installed for your platform. Cubemap conversion and restoration require an external FFmpeg build containing `v360`. Check it before running:
 
 ```sh
 node --version

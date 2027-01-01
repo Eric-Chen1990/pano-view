@@ -64,7 +64,7 @@ bun add @ericchen1990/pano-converter
 
 </details>
 
-需要 Node.js >=20.19。立方体转换和立方体还原为球面需要外部 FFmpeg，且必须包含 `v360` 滤镜。通过系统包管理器安装；可用 `ffmpegPath` 或 `FFMPEG_PATH` 指定程序路径。球面和平面操作无需 FFmpeg。
+需要 Node.js >=22。立方体转换和立方体还原为球面需要外部 FFmpeg，且必须包含 `v360` 滤镜。通过系统包管理器安装；可用 `ffmpegPath` 或 `FFMPEG_PATH` 指定程序路径。球面和平面操作无需 FFmpeg。
 
 Sharp 是运行时依赖，不内联到 JavaScript 构建产物中。包管理器根据安装目标的操作系统、CPU、Linux libc 选择可选原生包。请在部署目标安装依赖，或正确配置跨平台安装；不要将 macOS/Windows 的 `node_modules` 复制到 Linux。glibc 和 musl 需要各自的二进制。详见 [Sharp 安装说明](https://sharp.pixelplumbing.com/install/)。本包不分发 FFmpeg 或原生二进制。
 
@@ -511,7 +511,7 @@ pano-convert restore <manifest.json|image.dzi> --output <directory> [options]
 
 每次命令处理一个本地文件，不接受 URL、stdin 或目录批量输入。批量处理时由 Shell 循环调用，并为每个文件使用独立输出目录。相对路径以当前工作目录为基准；含空格的路径与瓦片模板需要加引号。项目内安装时，将下文的 `pano-convert` 换成对应包管理器的运行命令，例如 `pnpm exec pano-convert`。
 
-需要 Node.js >=20.19，以及匹配当前平台的 Sharp。立方体转换和立方体还原还需要外部 FFmpeg，且必须带 `v360` 滤镜。运行前可检查：
+需要 Node.js >=22，以及匹配当前平台的 Sharp。立方体转换和立方体还原还需要外部 FFmpeg，且必须带 `v360` 滤镜。运行前可检查：
 
 ```sh
 node --version
